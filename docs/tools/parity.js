@@ -10,6 +10,8 @@
  * Exits with 1 on any difference at all: a beat, the bar, the colours, or one tile.
  * Every song the app wrote is checked (song1, song2...). The fourth must be there: it is the only one whose
  * beat the level maker would get wrong (two thirds of its speed) without the check for beats cut in three.
+ * The fifth is the one with held notes of known lengths, where a hold's length comes from following its note.
+ * (In the analyzer check, "bright1" is no brightness: it holds how long each note rings.)
  */
 'use strict';
 const fs = require('fs');

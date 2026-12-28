@@ -365,7 +365,8 @@ object LevelGenerator {
         val raw = a.flux[part.ordinal]
         // Lanes go by pitch. For a split-off instrument that plays notes, the pitch of the note itself is
         // used where one was heard; drums go by how bright the hit was (kick left, cymbals right).
-        val brightness = if (stem == null || stem == "drums") a.bright[part.ordinal]
+        // (The drums-and-bass part is as bright as the whole: its own slot in [Analysis.bright] holds [Analysis.ring].)
+        val brightness = if (stem == null || stem == "drums") a.bright[if (part == Part.MELODY) 2 else 0]
         else FloatArray(n) { if (a.flux[2][it] > 0f) a.bright[2][it] else a.bright[0][it] }
         val env = FloatArray(n)
         for (i in 0 until n) {
@@ -546,10 +547,27 @@ object LevelGenerator {
                 for (k in from..to) sum += a.energy[k]
                 return sum / (to - from + 1) / max(0.001f, a.energy[min(n - 1, h.frame + 2)]) > 0.72f
             }
+            /**
+             * How long the note that starts at this hit goes on sounding, in ms: the longest of the notes the
+             * analyzer followed from the steps around the hit. -1 when the analysis is an old one that followed none.
+             */
+            fun lasts(): Int {
+                var end = -1
+                for (x in max(0, h.frame - 1)..min(n - 1, h.frame + 2)) {
+                    if (a.ring[x] < 0f) end = max(end, x + (-a.ring[x]).toInt() - 1)
+                }
+                return if (end < 0) -1 else ((end - h.frame) * hop).toInt()
+            }
             val next = if (i + 1 < chosen.size) times[i + 1] else durationMs
             val gap = next - t
-            if (gap >= max(700f, minGap * 1.6f) && rings(gap)) holds[i] = min(gap - 300, 2400)
-            else if (h.strength >= big && a.flux[2][h.frame] > 0f) {
+            if (gap >= max(700f, minGap * 1.6f) && rings(gap)) {
+                // Where a note was followed for 400 ms or more, the hold ends where that note stops, when that is
+                // before the next tile. Where none was (a drum hit, say) the hold keeps the length of the gap.
+                var length = min(gap - 300, 2400)
+                val sounded = lasts()
+                if (sounded >= 400 && sounded < length) length = sounded
+                holds[i] = length
+            } else if (h.strength >= big && a.flux[2][h.frame] > 0f) {
                 // Every difficulty, the harder the more (an easier one wants the note to ring for longer before
                 // it makes a hold of it): a sung or played note (not a drum) that rings on. It is held until the next big sound
                 // (one as strong as most tiles, or one that makes the music clearly louder) or until it has
@@ -568,8 +586,14 @@ object LevelGenerator {
                 val rang = ((f - h.frame) * hop).toInt()
                 // Below Expert the hold also ends before the next tile, so it never pushes one out of its place.
                 val room = if (difficulty == Difficulty.EXPERT) until else min(until, next)
-                val length = min(min(room - t - 250, rang), 2400)
+                var length = min(min(room - t - 250, rang), 2400)
                 val atLeast = when (difficulty) { Difficulty.EXPERT -> 350; Difficulty.HARD -> 500; Difficulty.NORMAL -> 700; Difficulty.EASY -> 900 }
+                // Better, where a note was followed for 400 ms or more: until that note stops, if that still makes a hold.
+                val sounded = lasts()
+                if (sounded >= 400) {
+                    val truer = min(min(room - t - 250, sounded), 2400)
+                    if (truer >= atLeast) length = truer
+                }
                 if (length >= atLeast) holds[i] = length
             }
 

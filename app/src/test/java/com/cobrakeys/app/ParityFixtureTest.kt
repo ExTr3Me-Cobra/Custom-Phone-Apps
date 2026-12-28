@@ -199,6 +199,53 @@ class ParityFixtureTest {
         return out
     }
 
+    /** A note that is held: [hz] with two overtones at nearly the same loudness for [lenMs], then gone within 80 ms. */
+    private fun tone(out: FloatArray, atMs: Double, hz: Double, amp: Double, lenMs: Int, fadeInMs: Int = 5) {
+        val start = (atMs * sr / 1000.0).toInt()
+        val len = lenMs * sr / 1000
+        val release = sr * 8 / 100
+        val attack = fadeInMs * sr / 1000
+        for (i in 0 until len + release) {
+            if (start + i >= out.size) break
+            val s = i.toDouble() / sr
+            val env = minOf(1.0, i.toDouble() / attack) * exp(-s * 0.2) * (if (i > len) 1.0 - (i - len).toDouble() / release else 1.0)
+            out[start + i] += (amp * env * (sin(2 * PI * hz * s) + 0.4 * sin(4 * PI * hz * s) + 0.2 * sin(6 * PI * hz * s))).toFloat()
+        }
+    }
+
+    /** One held note of song 5: when it starts, how long it really sounds, and what goes on around it. */
+    private class Held(val at: Int, val len: Int, val kind: String)
+
+    /**
+     * (e) Held notes of known lengths, one every four seconds, each stopping well before the next:
+     * "plain" with silence after it; "drums" struck together with a loud drum hit, with drum hits going on
+     * after the note has stopped; "second" with another instrument swelling in during the note and
+     * playing on for long after it. Three faint short notes fill the end of every four seconds.
+     */
+    private fun song5(): Pair<FloatArray, List<Held>> {
+        val out = FloatArray(50 * sr)
+        val held = ArrayList<Held>()
+        val kinds = listOf("plain", "drums", "second")
+        val lens = intArrayOf(1200, 1100, 2000, 1000, 1900, 1400, 1500, 1300, 1000, 1700, 1600, 1200)
+        val semis = intArrayOf(0, 7, 3, 10, 5, 12, 8, 16, 14, 4, 9, 6)
+        for (p in 0 until 12) {
+            val at = 1000 + p * 4000
+            val kind = kinds[p % 3]
+            val hz = note(semis[p])
+            tone(out, at.toDouble(), hz, 0.5, lens[p])
+            if (kind == "drums") {
+                thump(out, at.toDouble(), 1.0, p)
+                var d = at + lens[p] + 400
+                while (d < at + 3300) { thump(out, d.toDouble(), 0.25, p + d); d += 500 }
+            }
+            // The second instrument sits between the note's overtones, so the two never share a pitch.
+            if (kind == "second") tone(out, at + 400.0, hz * 2.6697, 0.45, 2700, 400)
+            for (q in 0 until 3) tone(out, at + 3300.0 + q * 200, note(24 + q * 2), 0.12, 90)
+            held += Held(at, lens[p], kind)
+        }
+        return Pair(out, held)
+    }
+
     private fun writeFloats(file: File, vararg arrays: FloatArray) {
         val buf = ByteBuffer.allocate(arrays.sumOf { it.size } * 4).order(ByteOrder.LITTLE_ENDIAN)
         for (a in arrays) for (v in a) buf.putFloat(v)
@@ -244,6 +291,7 @@ class ParityFixtureTest {
         // The fourth song's beat must come out at its real speed, not at two thirds of it.
         val fast = LevelGenerator.beats(build(4, song4(), dir))
         assertEquals(60000f / 174f, (fast.last() - fast.first()) / (fast.size - 1), 5f)
+        build(5, song5().first, dir)
         // What the analyzer heard in the first song, to check the web version's analyzer on its own:
         // a small text file with the sizes, and the numbers themselves (flux 0..2, bright 0..2, energy).
         File(dir, "song1.analysis.json").writeText(
@@ -259,5 +307,50 @@ class ParityFixtureTest {
         }
         File(dir, "themes.json").writeText(themes.toString())
         assertTrue(File(dir, "song3.json").length() > 0)
+    }
+
+    /** How long the analyzer says the note that starts at [atMs] goes on sounding, in ms. */
+    private fun followed(a: Analysis, atMs: Int): Int {
+        val middle = ((atMs * sr / 1000.0 - AudioAnalyzer.FRAME / 2) / AudioAnalyzer.HOP).toInt()
+        var steps = 0f
+        for (f in middle - 3..middle + 3) steps = maxOf(steps, -a.ring[f] - 1f)
+        return (steps * a.hopMs).toInt()
+    }
+
+    /**
+     * A hold lasts as long as the note that started it, not as long as the music around it stays loud.
+     * Before notes were followed, song 5's "second" notes were all held for the full 2400 ms (the other
+     * instrument kept the music loud), and its "drums" notes were not held at all (the drum hit made the
+     * start so loud that the note seemed to have died at once).
+     */
+    @Test
+    fun holdsEndWhereTheirNotesEnd() {
+        val (audio, held) = song5()
+        val a = analyze(audio)
+        // The note's 80 ms of dying away counts as sounding, hence "a little over".
+        for (h in held) assertEquals("${h.kind} note at ${h.at} ms, followed", h.len + 60f, followed(a, h.at).toFloat(), 90f)
+        val levels = Levels.make(a, audio.size * 1000 / sr)
+        for ((d, notes) in levels) {
+            val got = held.map { h -> notes.firstOrNull { kotlin.math.abs(it.t - h.at) <= 40 } }
+            println("$d: " + held.indices.joinToString("  ") { "${held[it].kind} ${held[it].len}: ${got[it]?.hold ?: "no tile"}" })
+            // No hold outlasts its note or stops far short of it, on any difficulty.
+            for ((i, n) in got.withIndex()) if (n != null && n.hold > 0) assertEquals("$d ${held[i].kind} at ${held[i].at}", held[i].len + 60f, n.hold.toFloat(), 90f)
+            // The notes struck together with a loud drum hit are held, on every difficulty.
+            for ((i, n) in got.withIndex()) if (held[i].kind == "drums") assertTrue("$d drums at ${held[i].at}", n != null && n.hold > 0)
+            // Expert holds every one of them.
+            if (d == com.cobrakeys.app.level.Difficulty.EXPERT) for ((i, n) in got.withIndex()) assertTrue("$d ${held[i].kind} at ${held[i].at}", n != null && n.hold > 0)
+        }
+
+        // Loud drums all the way under the notes (a hit every quarter of a second): each note is still
+        // followed to its own end. (No difficulty makes holds of these: every drum hit is a tile, and a hold
+        // ends before the next tile.)
+        val busy = FloatArray(20 * sr)
+        val under = listOf(Held(2000, 1200, ""), Held(8000, 1800, ""), Held(14000, 900, ""))
+        for ((i, h) in under.withIndex()) tone(busy, h.at.toDouble(), note(intArrayOf(3, 10, 7)[i]), 0.5, h.len)
+        var d = 100
+        var k = 0
+        while (d < 19500) { thump(busy, d.toDouble(), 1.0, k); d += 250; k++ }
+        val b = analyze(busy)
+        for (h in under) assertEquals("under drums, note at ${h.at} ms, followed", h.len + 60f, followed(b, h.at).toFloat(), 90f)
     }
 }

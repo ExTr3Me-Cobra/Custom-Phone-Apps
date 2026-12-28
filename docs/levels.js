@@ -64,6 +64,10 @@
 
   var FRAME = 1024, HOP = 256, BANDS = 36, LAG = 3;
   var SAMPLE_RATE = 22050;
+  // Following notes to their end (see "How long each note rings"): how many steps a note is followed for at
+  // most (2.5 s), how many notes may start on one step, the steps that set a note's level (its first 116 ms),
+  // and how far it may dip (about 150 ms) before it counts as over.
+  var RING_STEPS = 216, RING_NOTES = 3, RING_START = 10, RING_DIP = 13, RING_SLOTS = RING_STEPS * RING_NOTES;
 
   /** Fft.transform: in place, the length a power of two. */
   function fft(re, im) {
@@ -121,9 +125,15 @@
     var diff = new Float32Array(BANDS), sorted = new Float32Array(BANDS);
     var tuneFrom = max(10, trunc(200.0 * FRAME / sampleRate));
     var tuneTo = min(FRAME / 2 - 12, trunc(4500.0 * FRAME / sampleRate));
-    var mag = new Float32Array(FRAME / 2), magSum = new Float32Array(FRAME / 2 + 1);
+    var magSum = new Float32Array(FRAME / 2 + 1);
     var lnFrom = f(log(tuneFrom));
     var lnSpan = max(F0_1, f(f(log(tuneTo)) - f(log(tuneFrom))));
+    // The notes being followed: up to RING_NOTES that started on each of the last RING_STEPS steps.
+    var noteBin = new Int32Array(RING_NOTES), noteRise = new Float32Array(RING_NOTES);
+    var ringBin = new Int32Array(RING_SLOTS).fill(-1), ringTop = new Float32Array(RING_SLOTS);
+    var ringGone = new Int32Array(RING_SLOTS), ringLast = new Int32Array(RING_SLOTS);
+    var magHistory = [];
+    for (i = 0; i <= LAG; i++) magHistory.push(new Float32Array(FRAME / 2));
 
     // Bands are spaced like piano keys (evenly in pitch) from 60 Hz to 10 kHz.
     var lo = 60.0;
@@ -139,7 +149,18 @@
     var flux = [new Float32Array(total), new Float32Array(total), new Float32Array(total)];
     var bright = [new Float32Array(total), new Float32Array(total), new Float32Array(total)];
     var energy = new Float32Array(total);
+    var ring = bright[1];
 
+    var oldMag, q;
+    /** Keeps the spike at bin k (now m high) if it is one of the RING_NOTES that grew the most on this step. */
+    function note(k, m) {
+      var grown = f(m - max(oldMag[k], max(oldMag[k - 1], oldMag[k + 1])));
+      // Only a spike that is mostly new: at least half of it was not there three steps ago.
+      if (grown <= noteRise[RING_NOTES - 1] || grown < f(m * 0.5) || k + (k >> 6) + 11 > FRAME / 2) return;
+      q = RING_NOTES - 1;
+      while (q > 0 && grown > noteRise[q - 1]) { noteRise[q] = noteRise[q - 1]; noteBin[q] = noteBin[q - 1]; q--; }
+      noteRise[q] = grown; noteBin[q] = k;
+    }
     for (var frames = 0; frames < total; frames++) {
       var base = frames * HOP;
       for (i = 0; i < FRAME; i++) {
@@ -150,6 +171,7 @@
       var cur = history[frames % (LAG + 1)];
       cur.fill(0);
       var curLog = logHistory[frames % (LAG + 1)];
+      var mag = magHistory[frames % (LAG + 1)];
       magSum[0] = 0;
       var m;
       for (bin = 0; bin < FRAME / 2; bin++) {
@@ -166,6 +188,7 @@
         sum = f(sum + cur[b]);
       }
       var rise = 0, weighted = 0, beat = 0, tune = 0, tuneWeighted = 0;
+      for (q = 0; q < RING_NOTES; q++) { noteBin[q] = -1; noteRise[q] = 0; }
       if (frames >= LAG) {
         var old = history[(frames - LAG) % (LAG + 1)];
         for (b = 0; b < BANDS; b++) {
@@ -184,9 +207,11 @@
 
         // The "tune" share counts only sharp spikes in the spectrum that have just risen.
         var oldLog = logHistory[(frames - LAG) % (LAG + 1)];
+        oldMag = magHistory[(frames - LAG) % (LAG + 1)];
         for (k = tuneFrom; k <= tuneTo; k++) {
           m = mag[k];
           if (m < mag[k - 1] || m < mag[k + 1]) continue;
+          note(k, m);
           var around = f(f(f(f(magSum[k + 11] - magSum[k + 3]) + magSum[k - 2]) - magSum[k - 10]) / 16);
           if (m < f(around * 3)) continue;
           var before = max(oldLog[k], max(oldLog[k - 1], oldLog[k + 1]));
@@ -200,13 +225,56 @@
       flux[0][frames] = rise;
       bright[0][frames] = rise > 0 ? f(f(weighted / rise) / (BANDS - 1)) : 0.5;
       flux[1][frames] = beat;
-      bright[1][frames] = bright[0][frames];
+
+      // How long each note rings. The peaks of the spectrum that grew the most on this step (up to
+      // RING_NOTES of them) are taken as the notes that start here, and from now on each one's own narrow
+      // strip of the spectrum is watched (a little wider for high notes, whose pitch wavers across more
+      // bins). A note is over once its strip no longer stands clear of the spectrum either side of it, or
+      // has sunk to a quarter of its level in its first RING_START steps, for RING_DIP steps more than not
+      // (so a drum hit or a short dip does not end it). Drums and other instruments play elsewhere in the
+      // spectrum and leave the strip alone. ring[step] ends up as -1 when no note started on that step,
+      // otherwise -1 - (the steps the longest of its notes lasted). (Before, bright[1] was a copy of
+      // bright[0], which is never negative: that is how an analysis without this is told apart.)
+      var slot = (frames % RING_STEPS) * RING_NOTES;
+      ring[frames] = -1;
+      if (frames >= RING_STEPS) {
+        for (q = 0; q < RING_NOTES; q++) if (ringBin[slot + q] >= 0) ring[frames - RING_STEPS] = min(ring[frames - RING_STEPS], -2 - ringLast[slot + q]);
+      }
+      for (q = 0; q < RING_NOTES; q++) { ringBin[slot + q] = noteBin[q]; ringTop[slot + q] = 0; ringGone[slot + q] = 0; ringLast[slot + q] = 0; }
+      for (var s = 0; s < RING_STEPS * RING_NOTES; s++) {
+        k = ringBin[s];
+        if (k < 0) continue;
+        var age = (frames - trunc(s / RING_NOTES) + RING_STEPS) % RING_STEPS;
+        var w = 1 + (k >> 6);
+        var level = mag[k - w];
+        for (b = k - w + 1; b <= k + w; b++) if (mag[b] > level) level = mag[b];
+        if (age < RING_START) {
+          if (level > ringTop[s]) ringTop[s] = level;
+          ringLast[s] = age;
+          continue;
+        }
+        var beside = f(f(f(f(magSum[k + w + 10] - magSum[k + w + 2]) + magSum[k - w - 1]) - magSum[k - w - 9]) / 16);
+        if (level >= f(ringTop[s] * 0.25) && level >= f(beside * 2.5)) {
+          if (ringGone[s] > 0) ringGone[s]--;
+          if (ringGone[s] === 0) ringLast[s] = age;
+        } else if (++ringGone[s] >= RING_DIP) {
+          ring[frames - age] = min(ring[frames - age], -2 - ringLast[s]);
+          ringBin[s] = -1;
+        }
+      }
       flux[2][frames] = tune;
       bright[2][frames] = tune > 0 ? f(f(f(tuneWeighted / tune) - lnFrom) / lnSpan) : 0.5;
       energy[frames] = sum;
       if (onProgress && (frames & 127) === 127) onProgress(frames / total);
     }
+    // The notes still being followed when the song ends lasted until their last good step.
+    for (var s2 = 0; s2 < RING_STEPS * RING_NOTES; s2++) {
+      if (ringBin[s2] < 0) continue;
+      var born = total - 1 - (total - 1 - trunc(s2 / RING_NOTES) + RING_STEPS) % RING_STEPS;
+      ring[born] = min(ring[born], -2 - ringLast[s2]);
+    }
     if (onProgress) onProgress(1);
+    // (bright[1] holds how long each note rings, not a brightness: see above.)
     return { hopMs: f(f(HOP * 1000) / sampleRate), flux: flux, bright: bright, energy: energy, size: total };
   }
 
@@ -697,6 +765,18 @@
     var prevTime = -100000;
     var lane, length, e, ff;
     var step120 = toInt(f(120 / hop));
+    var ring = a.bright[1];
+    /**
+     * How long the note that starts at hit h goes on sounding, in ms: the longest of the notes the analyzer
+     * followed from the steps around the hit. -1 when the analysis is an old one that followed none.
+     */
+    function lasts(h) {
+      var end = -1;
+      for (var x = max(0, h.frame - 1); x <= min(n - 1, h.frame + 2); x++) {
+        if (ring[x] < 0) end = max(end, x + toInt(-ring[x]) - 1);
+      }
+      return end < 0 ? -1 : toInt(f((end - h.frame) * hop));
+    }
     for (i = 0; i < count; i++) {
       h = chosen[i];
       t = times[i];
@@ -731,8 +811,14 @@
           rings = f(f(rSum / (rTo - rFrom + 1)) / max(F0_001, energy[min(n - 1, h.frame + 2)])) > F0_72;
         }
       }
-      if (rings) holds[i] = min(gap - 300, 2400);
-      else if (h.strength >= big && a.flux[2][h.frame] > 0) {
+      if (rings) {
+        // Where a note was followed for 400 ms or more, the hold ends where that note stops, when that is
+        // before the next tile. Where none was (a drum hit, say) the hold keeps the length of the gap.
+        length = min(gap - 300, 2400);
+        var sounded = lasts(h);
+        if (sounded >= 400 && sounded < length) length = sounded;
+        holds[i] = length;
+      } else if (h.strength >= big && a.flux[2][h.frame] > 0) {
         // A sung or played note (not a drum) that rings on is held until the next big sound or until it
         // has faded to half, whichever comes first.
         k = i + 1;
@@ -752,6 +838,12 @@
         var room = EXPERT ? until : min(until, next);
         length = min(min(room - t - 250, rang), 2400);
         var atLeast = EXPERT ? 350 : (HARD ? 500 : (NORMAL ? 700 : 900));
+        // Better, where a note was followed for 400 ms or more: until that note stops, if that still makes a hold.
+        var sounded2 = lasts(h);
+        if (sounded2 >= 400) {
+          var truer = min(min(room - t - 250, sounded2), 2400);
+          if (truer >= atLeast) length = truer;
+        }
         if (length >= atLeast) holds[i] = length;
       }
 
@@ -943,7 +1035,7 @@
 
   // ------------------------------------------------------------------ Levels.kt (make, encode)
 
-  var MAKER = 3;
+  var MAKER = 4;
 
   /** The saved level document for a song, as Levels.encode writes it (parsed). */
   function makeDoc(a, durationMs, themeText) {
