@@ -94,6 +94,11 @@
   #profileBody .stat:first-of-type { border-radius: 14px 14px 0 0; } #profileBody .stat:last-of-type { border-radius: 0 0 14px 14px; }
   #profileBody .stat span { color: #a9b8b0; } #profileBody .stat span { flex: none; } #profileBody .stat b { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .rank { display: flex; align-items: center; gap: 12px; background: #131c17; border-radius: 14px; padding: 10px 14px; margin-top: 8px; animation: rankIn .35s ease-out both; }
+  .fd { position: relative; flex: none; display: inline-flex; }
+  .dot { position: absolute; box-sizing: border-box; top: -1px; right: -1px; width: 13px; height: 13px; border-radius: 50%; border: 2px solid #9fb0a7; background: transparent; }
+  .dot.on { background: #2ee66b; border-color: #2ee66b; box-shadow: 0 0 6px rgba(46,230,107,.8); }
+  #profileBody .hero .dot { top: 7px; right: 7px; width: 22px; height: 22px; border-width: 3px; }
+  .rank.first .face1 .dot { left: auto; top: 4px; right: 4px; width: 18px; height: 18px; margin: 0; border-width: 3px; animation: none; }
   .rank .pos { width: 22px; flex: none; text-align: center; font-weight: 800; color: #7f9488; }
   .rank img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; background: #0a0f0c; }
   .rank b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
@@ -648,7 +653,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 123;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 124;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -742,7 +747,7 @@ async function wipe(id) {
       for (const path of mine) {
         const m = /^scores\/[^/]+\/([a-z0-9-]{1,24})\.json$/.exec(path); if (!m) continue;
         const doc = await (await gh('/contents/' + path, { raw: true })).json(), keepAt = 'plays/' + m[1] + '/deleted-' + id + '.json';
-        const sha = await putFile(keepAt, textBytes(JSON.stringify({ song: id, title: about.title || '', artist: about.artist || '', name: doc.name || m[1], best: doc.best || {}, levels: doc.levels || '', deleted: Date.now() })), t[keepAt]);
+        const sha = await putFile(keepAt, textBytes(JSON.stringify({ song: id, title: about.title || '', artist: about.artist || '', name: doc.name || m[1], best: Object.fromEntries(Object.entries(doc.best || {}).filter(([k]) => doc.era >= ERA || !OLD_KEY.test(k))), levels: doc.levels || '', deleted: Date.now() })), t[keepAt]);
         if (!sha) throw new Error('its scores could not be kept, try again');
       }
     }
@@ -784,6 +789,7 @@ let longSongs = {};
 let statsBy = stored('statsBy', {});      // player -> their game logs boiled down (see sumPlays)
 mod = stored('mod', mod);
 let cards = stored('cards', {});          // player -> their card: { name, proud: { id, key, title } }
+let goneBy = stored('goneBy', {});        // player -> what their best scores on deleted songs come to: { n, songs, top: { score, k, title } }
 let gamesBy = stored('gamesBy', {});      // player -> finished games, as last read from the game logs
 let leaders = stored('leaders', {});      // song -> { NORMAL: { who, name, score }, ... }
 let scoreDocs = stored('scoreDocs', {});  // fingerprint of a scores file -> what it says
@@ -858,6 +864,17 @@ async function people(t) {
       stats[m[1]] = addSums(stats[m[1]], sum);
     }
     keep('playSums', now); gamesBy = games; keep('gamesBy', games); longSongs = long; statsBy = stats; keep('statsBy', stats); }
+  // Best scores on songs that have since been deleted (plays/<player>/deleted-<song>.json): they still count for their player.
+  { const had = stored('goneDocs', {}), now = {}, by = {}; let whole = true;
+    for (const path in t) {
+      const m = /^plays\/([a-z0-9-]{1,24})\/deleted-([A-Za-z0-9_-]{4,64})\.json$/.exec(path); if (!m || isAcc(m[2]) || t['songs/' + m[2] + '/audio.m4a']) continue;      // (added again since: the song's own scores count)
+      let one = had[t[path]];
+      if (!one) try { const doc = await (await gh('/contents/' + path, { raw: true })).json(); one = { title: String(doc.title || '').slice(0, 120), best: {} };
+        for (const [k, v] of Object.entries(doc.best || {})) if (/^(NORMAL|HARD|EXPERT)(@1\.5)?$/.test(k) && v > 0 && v <= 5e7) one.best[k] = +v; } catch (e) { whole = false; continue; }
+      now[t[path]] = one; const g = by[m[1]] = by[m[1]] || { n: 0, songs: 0, top: null }; if (Object.keys(one.best).length) g.songs++;
+      for (const k in one.best) { g.n += one.best[k]; if (!g.top || one.best[k] > g.top.score) g.top = { score: one.best[k], k, title: one.title }; }
+    }
+    keep('goneDocs', whole ? now : { ...had, ...now }); if (whole) { goneBy = by; keep('goneBy', by); } }
   // Each player's card, people/<player>.json: the score they chose as their proudest, for their profile.
   try {
     const had = stored('cardDocs', {}), now = {}, by = {};
@@ -2697,7 +2714,7 @@ function rankRows(i) {
   for (const id in board) for (const k in board[id]) for (const o of board[id][k]) P(o.who, o.name);      // everyone who has a score,
   for (const who in faces) P(who); for (const who in gamesBy) P(who);                                     // a picture or a game on record
   if (localStorage.who) P(me(), localStorage.who);
-  if (i === 0) { for (const id in board) for (const k in board[id]) if (!/^EASY/.test(k)) for (const o of board[id][k]) P(o.who).n += o.score; }
+  if (i === 0) { for (const id in board) for (const k in board[id]) if (!/^EASY/.test(k)) for (const o of board[id][k]) P(o.who).n += o.score; for (const who in goneBy) P(who).n += goneBy[who].n; }      // a deleted song's scores still count
   else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier && !e.failed && !e.duel).length; }      // and this device's games not yet sent
   else if (i === 3) { for (const who in statsBy) P(who).n = statsBy[who].duelWon || 0; if (localStorage.who) P(me()).n += sumPlays(plays).duelWon || 0; }
   else for (const id in board) {      // a crown for each difficulty of each song a player leads, and one more for the song itself
@@ -2707,15 +2724,56 @@ function rankRows(i) {
   return Object.values(players).map(p => ({ ...p, name: shownName(p.who, p.who === me() ? localStorage.who : p.name) }))
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
 }
+// Who has the game open. Each phone with the game on screen keeps a mark beside the library, a branch called
+// online/<player> that points at an empty note GitHub has dated. It holds nothing of the library and has no history.
+// The mark is renewed every two minutes and taken away when the game is left; one older than five minutes counts as gone.
+const HERE_EVERY = 120000, HERE_GONE = 300000;
+const here = { at: 0, busy: false, skew: 0, seen: {}, dates: {}, timer: null };      // skew: how far this phone's clock is from GitHub's
+const isOn = who => who === me() ? !!localStorage.who && navigator.onLine !== false : here.seen[who] > Date.now() + here.skew - HERE_GONE;
+const dotOf = who => `<i class="dot${isOn(who) ? ' on' : ''}" data-on="${esc(who)}" role="img" aria-label="${isOn(who) ? 'Online' : 'Offline'}"></i>`;
+const faceDot = who => `<span class="fd"><img src="${faceOf(who)}" alt="" draggable="false">${dotOf(who)}</span>`;
+async function hereBeat() {
+  if (document.hidden || !localStorage.libKey || !localStorage.who || here.busy || Date.now() - here.at < HERE_EVERY - 5000) return;
+  here.busy = true; here.at = Date.now();      // an attempt counts, so trouble does not make it ask again and again
+  try {
+    const note = () => gh('/git/commits', { method: 'POST', ok: [404, 422], body: JSON.stringify({ message: 'online', tree: localStorage.hereTree || '0', parents: [] }) });
+    let r = localStorage.hereTree ? await note() : null;
+    if (!r || !r.ok) { localStorage.hereTree = (await (await gh('/git/trees', { method: 'POST', body: JSON.stringify({ tree: [{ path: 'online', mode: '100644', type: 'blob', content: '.' }] }) })).json()).sha; r = await note(); }
+    if (!r.ok) return;
+    const doc = await r.json(), ref = 'heads/online/' + me(), when = Date.parse(((doc.committer || {}).date) || ''); if (when) here.skew = when - Date.now();
+    if (document.hidden) return;
+    const up = await gh('/git/refs/' + ref, { method: 'PATCH', ok: [404, 409, 422], body: JSON.stringify({ sha: doc.sha, force: true }) });
+    if (!up.ok) await gh('/git/refs', { method: 'POST', ok: [409, 422], body: JSON.stringify({ ref: 'refs/' + ref, sha: doc.sha }) });
+    if (document.hidden) hereGone();      // left while it was being made
+  } catch (e) {} finally { here.busy = false; }
+}
+function hereGone() {
+  if (!here.at || !localStorage.libKey || !localStorage.who) return; here.at = 0;
+  gh('/git/refs/heads/online/' + me(), { method: 'DELETE', ok: [404, 409, 422], keepalive: true }).catch(() => {});
+}
+/** Looks who is on, and colours the dots on screen. Only while a page with dots is open. */
+async function hereLook() {
+  if (document.hidden || !localStorage.libKey || !document.querySelector('.screen.on [data-on], #ranks.on [data-on], #profile.on [data-on]')) return;
+  try {
+    const list = await (await gh('/git/matching-refs/heads/online/')).json(), seen = {}, dates = {};
+    await Promise.all((Array.isArray(list) ? list : []).slice(0, 60).map(async o => {
+      const m = /^refs\/heads\/online\/([a-z0-9-]{1,24})$/.exec(o.ref || ''), sha = (o.object || {}).sha; if (!m || !/^[0-9a-f]{40,64}$/.test(sha || '')) return;
+      const at = here.dates[sha] || Date.parse(((await (await gh('/git/commits/' + sha)).json()).committer || {}).date) || 0; dates[sha] = at; seen[m[1]] = at; }));
+    here.seen = seen; here.dates = dates;
+  } catch (e) {}
+  document.querySelectorAll('[data-on]').forEach(el => { const on = isOn(el.dataset.on); el.classList.toggle('on', on); el.setAttribute('aria-label', on ? 'Online' : 'Offline'); });
+}
+setTimeout(hereBeat, 3000); setInterval(hereBeat, 15000); setInterval(hereLook, 20000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) hereGone(); else { hereBeat(); hereLook(); } }); addEventListener('pagehide', hereGone);
 function showRanks(i) {
   rankAt = (i + RANKS.length) % RANKS.length; const R = RANKS[rankAt], rows = rankRows(rankAt);
   $('rankTitle').textContent = R.title; $('rankSub').style.display = 'none';
   $('rankDots').innerHTML = RANKS.map((r, k) => `<i${k === rankAt ? ' class="on"' : ''}></i>`).join('');
   $('rankList').innerHTML = rows.length ? rows.map((p, k) => k === 0 && p.n > 0
-    ? `<div data-who="${esc(p.who)}" class="rank first${p.who === me() ? ' mine' : ''}"><span class="tag">1ST PLACE</span><span class="face1"><i style="background-image:url(&quot;${CROWN}&quot;)"></i><img src="${faceOf(p.who)}" alt="" draggable="false"></span><b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`
-    : `<div data-who="${esc(p.who)}" class="rank${p.who === me() ? ' mine' : ''}" style="animation-delay:${Math.min(k, 12) * 40}ms"><span class="pos">${k + 1}</span><img src="${faceOf(p.who)}" alt="" draggable="false"><b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`).join('')
+    ? `<div data-who="${esc(p.who)}" class="rank first${p.who === me() ? ' mine' : ''}"><span class="tag">1ST PLACE</span><span class="face1"><i style="background-image:url(&quot;${CROWN}&quot;)"></i><img src="${faceOf(p.who)}" alt="" draggable="false">${dotOf(p.who)}</span><b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`
+    : `<div data-who="${esc(p.who)}" class="rank${p.who === me() ? ' mine' : ''}" style="animation-delay:${Math.min(k, 12) * 40}ms"><span class="pos">${k + 1}</span>${faceDot(p.who)}<b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`).join('')
     : '<div class="dim" style="margin-top:14px">No players yet.</div>';
-  $('ranks').scrollTo(0, 0);
+  $('ranks').scrollTo(0, 0); setTimeout(hereLook, 0);
 }
 // ---------------------------------------------------------------- 1v1
 // A 1v1 lives in the library as a folder, duels/<from>.<to>.<id>/: invite.json (who, which song, which difficulty)
@@ -3230,20 +3288,22 @@ async function showProfile(who) {
   // Scores, from everyone's best scores.
   let played = 0, top = null;
   for (const id in board) { let any = false; for (const k in board[id]) for (const o of board[id][k]) if (o.who === who) { any = true; if (!/^EASY/.test(k) && (!top || o.score > top.score)) top = { score: o.score, id, k }; } if (any) played++; }
-  const topSong = top && songs.find(x => x.id === top.id);
+  const past = goneBy[who]; if (past) { played += past.songs; if (past.top && (!top || past.top.score > top.score)) top = past.top; }
+  const topSong = top && (top.id ? songs.find(x => x.id === top.id) : top.title ? { title: top.title } : null);
   // Games, from their game log (and, for this player, the games this device has yet to send).
   const S = addSums(addSums(null, statsBy[who] || sumPlays([])), mine ? sumPlays(plays) : sumPlays([]));
   for (const id in S.by) { const x = songs.find(x => x.id === id); if (x) S.ms += S.by[id] * songMs(x); }      // games logged before lengths were noted: the song's length as this device knows it
   const hits = S.perfect + S.great + S.good, most = Object.entries(S.songs).sort((a, b) => b[1][0] - a[1][0])[0], fav = Object.entries(S.keys).sort((a, b) => b[1] - a[1])[0];
   const mostSong = most && (songs.find(x => x.id === most[0]) || { title: most[1][1] });
   const stat = (label, value) => `<div class="stat"><span>${label}</span><b>${value}</b></div>`, ranked = (n, p) => N(n) + (n > 0 && p ? ' · ' + placeWord(p) : '');
-  $('profileBody').innerHTML = `<div class="hero"><img src="${faceOf(who)}" alt="" draggable="false"><h1>${esc(at[0].name)}</h1></div>
+  $('profileBody').innerHTML = `<div class="hero">${faceDot(who)}<h1>${esc(at[0].name)}</h1></div>
     <h3 style="margin-top:0">Proudest score</h3>${badge}
     <h3>Scores</h3><div>${stat('Total score', ranked(at[0].n, place[0]))}${stat('Crowns held', ranked(at[2].n, place[2]))}${stat('Songs with a score', N(played))}${stat('Highest score', top ? N(top.score) : '0')}${top ? stat('Scored on', esc((topSong ? topSong.title : 'A deleted song') + ' · ' + keyName(top.k))) : ''}</div>
     <h3>Games</h3><div>${stat('Games finished', ranked(S.n, place[1]))}${stat('Runs failed', N(S.failed))}${stat('Time played', spanOf(S.ms))}${stat('Longest streak', N(S.streak))}${stat('Five star games', N(S.fives))}${mostSong ? stat('Most played song', esc(mostSong.title) + ' · ' + N(most[1][0])) : ''}${fav ? stat('Favorite difficulty', esc(keyName(fav[0]))) : ''}</div>
     <h3>1v1</h3><div>${stat('Matches played', N(S.duels))}${stat('Won', ranked(S.duelWon || 0, place[3]))}${stat('Lost', N(S.duelLost))}</div>
     <h3>Tiles</h3><div>${stat('Tiles hit', N(hits))}${stat('Perfect', N(S.perfect) + (hits ? ' · ' + Math.round(100 * S.perfect / hits) + '%' : ''))}${stat('Great', N(S.great))}${stat('Good', N(S.good))}${stat('Tiles missed', N(S.missed))}${stat('Wrong taps', N(S.wrong))}${stat('Hit rate', hits + S.missed ? Math.round(1000 * hits / (hits + S.missed)) / 10 + '%' : '0%')}</div>
     <div class="dim" style="margin-top:12px">Failed runs are counted on their own line and add to nothing else.</div>`;
+  setTimeout(hereLook, 0);
   // Someone else's proudest score can be challenged: the same song, on the same difficulty and speed.
   const tag = $('proudBadge');
   if (tag && !mine && pick) tag.onclick = async () => {

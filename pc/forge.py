@@ -1416,6 +1416,130 @@ def clean_old_status():
                             gh_delete(f'previews/{video}.m4a', previews[video + '.m4a'], f'{reqid}: tidied')
 
 
+# ------------------------------------------------------------------ deleted means deleted
+#
+# GitHub keeps every file a library ever had in its history, so a deleted song would live on there. After a
+# song is deleted (or swapped for another source) this PC finishes the job: whatever is left of the song goes,
+# the copies on this PC go, and the library's history is replaced by a single entry holding what is in it now.
+# The players' scores on a deleted song are kept, as numbers only, under plays/<player>/.
+
+_CLEAN = {'on': True, 'next': None, 'seen': None}
+CLEAN_AFTER = 60                    # seconds: a phone deletes a song file by file, and is given time to finish
+
+
+def clean_state() -> dict:
+    try:
+        doc = json.loads((home() / 'library-songs.json').read_text('utf-8'))
+        return doc if isinstance(doc, dict) and isinstance(doc.get('songs'), list) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def clean_state_save(songs):
+    path = home() / 'library-songs.json'
+    path.with_suffix('.tmp').write_text(json.dumps({'repo': library_config()[0], 'songs': sorted(songs)}), 'utf-8')
+    path.with_suffix('.tmp').replace(path)
+
+
+def clean_look(top: list):
+    """Notices that a song has gone since the last look, also one deleted while this PC was off."""
+    if not _CLEAN['on'] or _CLEAN['next'] is not None:
+        return
+    entry = next((e for e in top if isinstance(e, dict) and e.get('name') == 'songs' and e.get('type') == 'dir'), None)
+    mark = entry.get('sha') if entry else ''
+    if mark == _CLEAN['seen']:
+        return
+    now = set()
+    if entry:
+        status, _, doc = gh('GET', f'/git/trees/{mark}?recursive=1')
+        if status != 200 or not isinstance(doc, dict) or not isinstance(doc.get('tree'), list) or doc.get('truncated'):
+            return
+        now = {e['path'].split('/')[0] for e in doc['tree'] if isinstance(e, dict) and str(e.get('path')).endswith('/audio.m4a')}      # no sound: no song
+    known = clean_state()
+    if known.get('repo') != library_config()[0] or set(known['songs']) - now:       # (the first time ever counts too)
+        _CLEAN['next'] = time.time() + CLEAN_AFTER
+    elif set(known['songs']) != now:
+        clean_state_save(now)
+    _CLEAN['seen'] = mark
+
+
+def clean_library():
+    """Removes what is left of songs that are gone, keeping the players' scores, and then the history."""
+    with _BOX_LOCK:
+        if _BOX['active']:
+            return False                        # a song is being added: a little later
+    status, _, doc = gh('GET', f'/git/trees/{BRANCH}?recursive=1', timeout=60)
+    if status != 200 or not isinstance(doc, dict) or not isinstance(doc.get('tree'), list) or doc.get('truncated'):
+        return False
+    files = {str(e.get('path')): e.get('sha') for e in doc['tree'] if isinstance(e, dict) and e.get('type') == 'blob'}
+    live = {p.split('/')[1] for p in files if p.startswith('songs/') and p.endswith('/audio.m4a') and p.count('/') == 2}
+    live = {i for i in live if not i.endswith('-acc') or i[:-4] in live}      # an Accurate copy goes with its song
+    gone = 0
+    for path, sha in sorted(files.items()):
+        part = path.split('/')
+        if part[0] not in ('songs', 'scores', 'ghosts', 'stems') or len(part) < 3 or not SONG_ID.fullmatch(part[1]) or part[1] in live:
+            continue
+        if part[0] == 'scores' and len(part) == 3 and part[2].endswith('.json') and PLAYER.fullmatch(part[2][:-5]):
+            keep_at = f'plays/{part[2][:-5]}/deleted-{part[1]}.json'
+            if keep_at not in files:
+                scores, _ = gh_read(path)
+                best = scores.get('best') if isinstance(scores, dict) and isinstance(scores.get('best'), dict) else {}
+                # (Expert scores without the mark are from before that board was started afresh.)
+                best = {k: v for k, v in best.items() if not k.startswith('EXPERT') or (scores.get('era') or 0) >= 1}
+                if best:
+                    about = gh_read(f'songs/{part[1]}/meta.json')[0] if f'songs/{part[1]}/meta.json' in files else None
+                    about = about if isinstance(about, dict) else {}
+                    gh_write(keep_at, json.dumps({'song': part[1], 'title': about.get('title') or '', 'artist': about.get('artist') or '',
+                                                  'name': scores.get('name') or part[2][:-5], 'best': best, 'levels': scores.get('levels') or '',
+                                                  'deleted': now_ms()}).encode('utf-8'), f'Keep the scores of {part[1]}')
+        gh_delete(path, sha, f'Delete {part[1]}')
+        gone += 1
+    if not forget_history():
+        return False
+    # This PC's own copies: finished songs are only kept so that asking again is quick.
+    for name in ('songs', 'stems'):
+        folder = home() / name
+        for one in list(folder.iterdir()) if folder.is_dir() else []:
+            if not any(j.folder == one and j.state in ('waiting', 'working') for j in list(JOBS.values())):
+                shutil.rmtree(one, ignore_errors=True)
+    clean_state_save(live)
+    log('deleted songs are gone for good:', gone, 'leftover files and the old history removed')
+    return True
+
+
+def forget_history() -> bool:
+    """Replaces the library's history by one entry holding exactly what is in it now. The swap is only made if
+    nothing was saved in the meantime (GitHub compares and swaps in one step), so no phone's score can be lost."""
+    _, _, about = gh('GET', '')
+    node = about.get('node_id') if isinstance(about, dict) else None
+    repo, token = library_config()
+    for attempt in range(6):
+        with _WRITE_LOCK:
+            status, _, ref = gh('GET', f'/git/ref/heads/{BRANCH}')
+            head = ref['object']['sha'] if status == 200 and isinstance(ref, dict) else None
+            status, _, commit = gh('GET', f'/git/commits/{head}') if head else (0, None, None)
+            if status != 200 or not isinstance(commit, dict) or not node:
+                return False
+            if not commit.get('parents'):
+                return True                     # there is no history
+            status, _, made = gh('POST', '/git/commits', {'message': 'Cobra Keys library', 'tree': commit['tree']['sha'], 'parents': []})
+            if status != 201 or not isinstance(made, dict):
+                return False
+            status, _, data = github('POST', '/graphql', token, {
+                'query': 'mutation($i: UpdateRefsInput!) { updateRefs(input: $i) { clientMutationId } }',
+                'variables': {'i': {'repositoryId': node, 'refUpdates': [
+                    {'name': f'refs/heads/{BRANCH}', 'beforeOid': head, 'afterOid': made['sha'], 'force': True}]}}})
+        try:
+            answer = json.loads(data.decode('utf-8'))
+        except ValueError:
+            answer = {}
+        if status == 200 and isinstance(answer, dict) and not answer.get('errors') and (answer.get('data') or {}).get('updateRefs'):
+            return True
+        log('the history could not be replaced this time:', status, json.dumps(answer.get('errors') if isinstance(answer, dict) else '')[:300])
+        time.sleep(CONFLICT_PAUSE)              # someone saved something just then: again, with that in it
+    return False
+
+
 def check_mailbox(threads: bool = True) -> float:
     """Looks in the library once for new requests. Returns how many seconds to wait before the next look.
     Never raises: whatever is wrong is noted for the status page."""
@@ -1469,6 +1593,21 @@ def check_mailbox(threads: bool = True) -> float:
             except Exception as e:  # noqa: BLE001 - notifications must never stop the mailbox
                 log('notifications check failed:', type(e).__name__, str(e)[:120])
                 _BOX['etag'] = None             # looked at again on the next round
+            try:
+                clean_look(top)                 # has a song been deleted?
+            except GitHubError:
+                raise
+            except Exception as e:  # noqa: BLE001 - tidying must never stop the mailbox
+                log('looking for deleted songs failed:', type(e).__name__, str(e)[:120])
+        if _CLEAN['next'] is not None and time.time() >= _CLEAN['next']:
+            _CLEAN['next'] = time.time() + 600      # should it not work out: again in ten minutes
+            try:
+                if clean_library():
+                    _CLEAN['next'] = _CLEAN['seen'] = None
+            except GitHubError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                log('clearing out deleted songs failed:', type(e).__name__, str(e)[:120])
         if time.time() - _BOX['cleaned'] > 3600:
             _BOX['cleaned'] = time.time()
             clean_old_status()

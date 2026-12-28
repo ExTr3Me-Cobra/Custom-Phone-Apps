@@ -252,6 +252,7 @@ def pc(tmp_path, monkeypatch):
     monkeypatch.setenv('COBRA_FORGE_HOME', str(tmp_path))
     monkeypatch.setattr(forge, 'JOBS', {})
     monkeypatch.setattr(forge, 'LIBRARY', {'ok': None, 'message': 'Not checked yet.', 'at': 0.0})
+    monkeypatch.setattr(forge, '_CLEAN', {'on': False, 'next': None, 'seen': None})     # only its own test clears out songs
     monkeypatch.setattr(forge, '_BOX', {'etag': None, 'repo_ok': None, 'active': set(), 'tries': {}, 'given_up': set(),
                                         'cleaned': time.time(), 'for': None, 'trouble': None})
     monkeypatch.setattr(forge, 'CONFLICT_PAUSE', 0)
@@ -912,6 +913,7 @@ def test_the_mailbox_with_the_real_queue_and_threads(pc, fakes, hub, monkeypatch
     monkeypatch.setenv('COBRA_FORGE_HOME', pc.folder)
     monkeypatch.setattr(forge, 'CONFLICT_PAUSE', 0)
     monkeypatch.setattr(forge, 'github', hub)
+    monkeypatch.setattr(forge, '_CLEAN', {'on': False, 'next': None, 'seen': None})     # only its own test clears out songs
     monkeypatch.setattr(forge, '_BOX', {'etag': None, 'repo_ok': None, 'active': set(), 'tries': {}, 'given_up': set(),
                                         'cleaned': time.time(), 'for': None, 'trouble': None})
     go = threading.Event()
@@ -1542,3 +1544,164 @@ def test_a_song_in_the_library_is_split_into_its_instruments_for_cobra(pc, fakes
     hub.put('requests/r0000005.json', {'stems': '../../etc', 'by': 'Cobra'})
     forge.check_mailbox(threads=False)
     assert hub.get('status/r0000004.json')['state'] == 'error' and hub.get('status/r0000005.json')['state'] == 'error'
+
+
+class HistoryGitHub(FakeGitHub):
+    """The same stand-in, which also keeps a history the way GitHub does."""
+
+    def __init__(self):
+        super().__init__()
+        self.history, self.trees, self.late, self.refuse = {}, {}, None, False      # late: something saved at the worst moment
+        self.head = None
+        self.snap()
+
+    def snap(self):
+        tree, head = 't%d' % len(self.trees), 'c%d' % len(self.history)
+        self.trees[tree] = dict(self.files)
+        self.history[head] = {'tree': {'sha': tree}, 'parents': [{'sha': self.head}] if self.head else []}
+        self.head = head
+
+    def everything(self):
+        """Every file that can still be reached, from the newest entry all the way back."""
+        found, at = [], self.head
+        while at:
+            found += self.trees[self.history[at]['tree']['sha']].items()
+            at = self.history[at]['parents'][0]['sha'] if self.history[at]['parents'] else None
+        return found
+
+    def put(self, path, doc):
+        super().put(path, doc)
+        self.snap()
+
+    def drop(self, *paths):
+        for p in paths:
+            del self.files[p]
+        self.version += 1
+        self.snap()
+
+    def __call__(self, method, path, token, body=None, headers=None, timeout=30):
+        base = f'/repos/{self.repo}'
+
+        def answer(status, doc):
+            return status, {}, json.dumps(doc).encode()
+        if path == '/graphql':
+            assert token == self.token
+            up = body['variables']['i']['refUpdates'][0]
+            assert body['variables']['i']['repositoryId'] == 'NODE' and up['force'] is True and up['name'] == 'refs/heads/main'
+            if self.refuse:
+                return answer(200, {'errors': [{'message': 'no'}]})
+            if self.late:
+                late, self.late = self.late, None
+                self.put(*late)
+            if up['beforeOid'] != self.head:
+                return answer(200, {'data': {'updateRefs': None}, 'errors': [{'message': 'is at another commit'}]})
+            self.head = up['afterOid']
+            self.version += 1
+            return answer(200, {'data': {'updateRefs': {'clientMutationId': None}}})
+        if path == base:
+            return answer(200, {'full_name': self.repo, 'node_id': 'NODE', 'permissions': {'push': True}})
+        if path == base + '/git/ref/heads/main':
+            return answer(200, {'object': {'sha': self.head}})
+        if path.startswith(base + '/git/commits'):
+            if method == 'POST':
+                sha = 'c%d' % len(self.history)
+                self.history[sha] = {'tree': {'sha': body['tree']}, 'parents': body['parents']}
+                return answer(201, {'sha': sha})
+            return answer(200, self.history[path.rsplit('/', 1)[1]])
+        if path == base + '/git/trees/main?recursive=1':
+            return answer(200, {'tree': [{'path': p, 'type': 'blob', 'sha': self.sha(d)} for p, d in self.files.items()], 'truncated': False})
+        if path.startswith(base + '/git/trees/'):
+            return answer(200, {'tree': [{'path': p[6:], 'type': 'blob'} for p in self.files if p.startswith('songs/')]})
+        had = dict(self.files)
+        out = super().__call__(method, path, token, body, headers, timeout)
+        if had != self.files:
+            self.snap()
+        return out
+
+
+@pytest.fixture
+def past(pc, fakes, hub, monkeypatch):
+    lib = HistoryGitHub()
+    monkeypatch.setattr(forge, 'github', lib)
+    monkeypatch.setattr(forge, 'CLEAN_AFTER', 0)
+    monkeypatch.setattr(forge, 'CONFLICT_PAUSE', 0)
+    forge._CLEAN['on'] = True
+
+    def song(i, sound):
+        lib.put(f'songs/{i}/audio.m4a', sound)
+        lib.put(f'songs/{i}/meta.json', {'title': 'T ' + i, 'artist': 'A'})
+        lib.put(f'songs/{i}/levels.json', {'n': i})
+        lib.put(f'scores/{i}/puffy.json', {'name': 'Puffy', 'levels': 'L', 'best': {'HARD': 500, 'EXPERT': 9}, 'era': 1})
+        lib.put(f'ghosts/{i}/puffy/HARD.json', {'run': [1, 2]})
+
+    def look():
+        forge._BOX['etag'] = None
+        forge.check_mailbox(threads=False)
+    lib.song, lib.look = song, look
+    song('webkeep00001', b'KEEP-SOUND')
+    song('webgone00001', b'GONE-SOUND')
+    return lib
+
+
+def test_the_old_history_goes_once_and_then_only_after_a_delete(past):
+    before = dict(past.files)
+    past.look()
+    assert past.files == before and past.history[past.head]['parents'] == []
+    assert forge.clean_state()['songs'] == ['webgone00001', 'webkeep00001']
+    past.put('people/puffy.json', {'name': 'Puffy'})
+    past.song('webnew000001', b'NEW')
+    past.look()
+    assert past.history[past.head]['parents']                    # nothing was deleted: the history is left alone
+    assert 'webnew000001' in forge.clean_state()['songs']
+
+
+def test_a_deleted_song_is_gone_for_good_and_its_scores_are_kept(past):
+    past.look()
+    past.put('songs/webgone00001-acc/audio.m4a', b'GONE-COPY')
+    past.put('stems/webgone00001/drums.opus', b'GONE-DRUMS')
+    cached = forge.home() / 'songs' / 'cached'
+    cached.mkdir(parents=True)
+    (cached / 'audio.m4a').write_bytes(b'GONE-SOUND')
+    # A phone deletes it and leaves some of it behind, and someone saves a game at the very moment of the swap.
+    past.drop(*[f'songs/webgone00001/{n}' for n in ('audio.m4a', 'meta.json', 'levels.json')])
+    past.late = ('plays/cobra/2026-12.json', [{'score': 77}])
+    past.look()
+    now = past.trees[past.history[past.head]['tree']['sha']]
+    assert past.late is None and json.loads(now['plays/cobra/2026-12.json']) == [{'score': 77}]       # that game is not lost
+    assert past.history[past.head]['parents'] == []
+    assert [p for p in now if 'webgone' in p] == ['plays/puffy/deleted-webgone00001.json']
+    assert past.get('plays/puffy/deleted-webgone00001.json')['best'] == {'HARD': 500, 'EXPERT': 9}
+    sounds = [d for _, d in past.everything()]
+    assert not [d for d in sounds if b'GONE-' in d] and b'KEEP-SOUND' in sounds
+    assert not cached.exists() and past.get('scores/webkeep00001/puffy.json')['best']['HARD'] == 500
+    assert forge.clean_state()['songs'] == ['webkeep00001'] and forge._CLEAN['next'] is None
+
+
+def test_scores_a_phone_already_kept_are_not_written_over(past):
+    past.look()
+    past.put('plays/puffy/deleted-webgone00001.json', {'song': 'webgone00001', 'best': {'HARD': 999}})
+    past.drop('songs/webgone00001/audio.m4a')
+    past.look()
+    assert past.get('plays/puffy/deleted-webgone00001.json')['best'] == {'HARD': 999}
+    assert 'scores/webgone00001/puffy.json' not in past.files
+
+
+def test_a_swap_github_refuses_is_tried_again_later(past):
+    past.look()
+    past.drop('songs/webgone00001/audio.m4a')
+    past.refuse = True
+    past.look()
+    assert past.history[past.head]['parents'] and forge._CLEAN['next'] > time.time() + 500 and forge.LIBRARY['ok'] is True
+    past.refuse = False
+    forge._CLEAN['next'] = 0
+    past.look()
+    assert past.history[past.head]['parents'] == [] and forge._CLEAN['next'] is None
+
+
+def test_nothing_is_cleared_while_a_song_is_being_added(past):
+    past.look()
+    past.drop('songs/webgone00001/audio.m4a')
+    forge._BOX['active'].add('someone')
+    head = past.head
+    past.look()
+    assert past.head == head and forge._CLEAN['next'] is not None
