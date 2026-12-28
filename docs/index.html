@@ -419,10 +419,6 @@
   <div class="dim">A missed tile or a wrong tap makes the music dip and go dull for a moment, with a soft thud.</div>
   </div>
   <div class="set">
-  <label><input type="checkbox" id="flash" style="width:auto;margin-right:8px">Flashing in Battle 1v1</label>
-  <div class="dim">Fast flashing can cause seizures in some people. Off: Strobe is a steady light background, and Flashbang is a soft grey fade.</div>
-  </div>
-  <div class="set">
   <label>Notifications</label>
   <div class="dim">This phone is told when someone invites you to a 1v1, and when the other player is ready and waiting for you.</div>
   <button class="line" id="pushSet" style="margin-top:8px">Turn on notifications</button>
@@ -544,7 +540,6 @@ const prefs = {
   get offset() { return +(localStorage.offset || 0); }, set offset(v) { localStorage.offset = v; },
   get fast() { return localStorage.fast === '1'; }, set fast(v) { localStorage.fast = v ? '1' : '0'; },
   get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
-  get flash() { return localStorage.flash !== '0'; }, set flash(v) { localStorage.flash = v ? '1' : '0'; },      // fast flashing in a battle
   get duck() { return localStorage.duck !== '0'; }, set duck(v) { localStorage.duck = v ? '1' : '0'; },      // on unless switched off
 };
 
@@ -652,7 +647,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 138;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 139;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2307,8 +2302,8 @@ function draw(p, now) {
     }
     g.globalAlpha = 1;
   }
-  if (hexed(p, 'strobe', now, 1)) {      // a strobe: the background jumps between light and dark, 30 times a second (or stays light, where flashing is switched off)
-    g.fillStyle = !prefs.flash ? '#9fb0a7' : Math.floor(clock * 0.06) % 2 ? '#f4f7f5' : '#040605'; g.fillRect(0, 0, W, H);
+  if (hexed(p, 'strobe', now, 1)) {      // a strobe: the background jumps between light and dark, 30 times a second
+    g.fillStyle = Math.floor(clock * 0.06) % 2 ? '#f4f7f5' : '#040605'; g.fillRect(0, 0, W, H);
   }
   g.fillStyle = 'rgba(0,0,0,.14)'; for (let l = 1; l < LANES; l += 2) g.fillRect(l * laneW, 0, laneW, H);
   for (let l = 0; l < LANES; l++) {
@@ -2571,12 +2566,12 @@ function drawWater(p, now, top, clock) {
   }
   g.strokeStyle = 'rgba(225,248,255,.9)'; g.lineWidth = 3; g.beginPath(); for (let u = 0; u <= W + 12; u += 12) g.lineTo(u, wave(u, 1)); g.stroke();
 }
-/** A flashbang: white at once, over everything, which clears to leave the ghost of the last thing seen. Softer and grey where flashing is switched off. */
+/** A flashbang: white at once, over everything, which clears to leave the ghost of the last thing seen. */
 function drawFlash(p, now) {
   const x = p.hex; if (!x || x.kind !== 'flash' || now < x.from || now >= x.until) return;
   const at = now - x.from, clear = Math.max(0, (at - 650) / (x.until - x.from - 650)), light = Math.pow(1 - clear, 1.6);
   if (!x.snap) { const c = x.snap = document.createElement('canvas'); c.width = Math.ceil(W / 3); c.height = Math.ceil(H / 3); c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height); }
-  g.globalAlpha = light * (prefs.flash ? 1 : Math.min(1, at / 250)); g.fillStyle = prefs.flash ? '#fff' : '#8d9691'; g.fillRect(0, 0, W, H);
+  g.globalAlpha = light; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
   g.globalAlpha = 0.3 * Math.min(1, at / 500) * (1 - clear); g.drawImage(x.snap, 0, 0, W, H); g.globalAlpha = 1;
 }
 /** A slide: a slanted band from the lane it starts in to the lane it ends in. Tap its head on the line, then drag along the line. */
@@ -3378,7 +3373,7 @@ function botJoin(p, d, notes, spot) {
     if (now > end) { done = true; duelGot({ done: 1, r: stats() }); } else if (Date.now() - told > 200) { told = Date.now(); duelGot({ s: bot.e.score }); } }, 25);
   d.ch = { readyState: 'open', send: text => hear(JSON.parse(text)), close: () => clearInterval(timer) };
 }
-const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Violet bars come down with an attack on them. Jerk your phone as one crosses the line to send it.</div><div class="dim" style="margin-top:8px;text-align:center;line-height:1.4;color:#ffd23c">Battles have fast flashing lights, which can cause seizures in some people. You can turn flashing off in Settings.</div>';
+const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Violet bars come down with an attack on them. Jerk your phone as one crosses the line to send it.</div><div class="dim" style="margin-top:8px;text-align:center;line-height:1.4;color:#ffd23c">Battles have fast flashing lights, which can cause seizures in some people.</div>';
 // ---- Battle 1v1: bars come down that carry an attack. A jerk of the phone as one crosses the line sends it to the other player.
 const ATTACKS = {
   blackout: { name: 'Blackout', ms: 5000, icon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' },
@@ -3904,7 +3899,6 @@ $('tutorial').onclick = tutorialStart;
 $('faceChange').onclick = () => showFace(false);
 if (!navigator.vibrate) $('buzzRow').closest('.set').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
-$('flash').checked = prefs.flash; $('flash').onchange = ev => { prefs.flash = ev.target.checked; };
 $('duck').checked = prefs.duck; $('duck').onchange = ev => { prefs.duck = ev.target.checked; };
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
