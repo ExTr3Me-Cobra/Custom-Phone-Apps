@@ -426,7 +426,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 83;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 84;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -510,6 +510,9 @@ let plays = stored('plays', []);        // finished games not yet written to the
 const keep = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) {} };
 let faces = stored('faces', {});          // name -> { sha, url }
 let board = stored('board', {});          // song -> { NORMAL: [{ who, name, score }, ...] }: everyone's best, as last read
+const LONG_MS = 120000;      // a game counts as "played" on the leaderboard only if its song is at least this long
+const songMs = x => x.durationMs || Math.max(0, ...Object.values((x.levels || {}).levels || {}).map(l => l.length ? l[l.length - 1][0] + (l[l.length - 1][2] || 0) : 0));
+let longSongs = {};
 let gamesBy = stored('gamesBy', {});      // player -> finished games, as last read from the game logs
 let leaders = stored('leaders', {});      // song -> { NORMAL: { who, name, score }, ... }
 let scoreDocs = stored('scoreDocs', {});  // fingerprint of a scores file -> what it says
@@ -562,14 +565,20 @@ async function people(t) {
   }
   scoreDocs = docs; keep('scoreDocs', docs);
   // Finished games, counted from everyone's game logs (plays/<player>/<month>.json), for the leaderboards.
-  { const had = stored('playCounts', {}), now = {}, games = {};
+  // Only games of songs at least two minutes long count. A game logged before lengths were noted is judged by the
+  // song's length as this device knows it (so a game of a song since deleted does not count).
+  { const had = stored('playTally', {}), now = {}, games = {}, long = {};
+    for (const x of await allSongs()) long[x.id] = songMs(x) >= LONG_MS;
     for (const path in t) {
       const m = /^plays\/([a-z0-9-]{1,24})\/\d{4}-\d{2}\.json$/.exec(path); if (!m) continue;
-      let n = had[t[path]];
-      if (n == null) try { const a = await (await gh('/contents/' + path, { raw: true })).json(); n = Array.isArray(a) ? a.filter(e => e && !e.earlier).length : 0; } catch (e) { continue; }
-      now[t[path]] = n; games[m[1]] = (games[m[1]] || 0) + n;
+      let tally = had[t[path]];      // { sure: games known to be long enough, by: { song: games whose length was not noted } }
+      if (!tally) try {
+        const a = await (await gh('/contents/' + path, { raw: true })).json(); tally = { sure: 0, by: {} };
+        for (const e of Array.isArray(a) ? a : []) if (e && !e.earlier) { if (e.ms != null) tally.sure += e.ms >= LONG_MS ? 1 : 0; else tally.by[e.song] = (tally.by[e.song] || 0) + 1; }
+      } catch (e) { continue; }
+      now[t[path]] = tally; games[m[1]] = (games[m[1]] || 0) + tally.sure + Object.entries(tally.by).reduce((n, [id, c]) => n + (long[id] ? c : 0), 0);
     }
-    keep('playCounts', now); gamesBy = games; keep('gamesBy', games); }
+    keep('playTally', now); gamesBy = games; keep('gamesBy', games); longSongs = long; }
   const lead = {}, all = {};
   for (const id in files) for (const who in files[id]) {
     const doc = files[id][who]; if (!doc || doc.levels !== t['songs/' + id + '/levels.json']) continue;
@@ -1382,7 +1391,7 @@ async function finish() {
   const old = (p.song.best || {})[p.scoreKey];
   const isBest = !old || e.score > old.score;
   // The log of every game. A best from before this log existed is written into it at the moment it is beaten.
-  const about = { song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '' };
+  const about = { song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '', ms: p.totalMs };      // ms: how long the song is
   if (isBest && old && !old.logged) logPlay({ ...about, score: old.score, accuracy: old.accuracy || 0, stars: old.stars || 0, earlier: true, at: Date.now() - 1 });
   logPlay({ ...about, score: e.score, accuracy: e.accuracy, stars: e.stars, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps,
     tiles: (((p.song.levels || {}).levels || {})[p.diff] || []).length, best: isBest, by: localStorage.who || '', at: Date.now() });
@@ -1916,7 +1925,7 @@ $('findBack').onclick = () => { $('findIn').blur(); showHome(); };
 // Every player on one page, ranked. The gold arrows (or a swipe) go from one leaderboard to the next.
 const RANKS = [
   { title: 'Total Score', sub: 'Every best score added up' },
-  { title: 'Most Games Played', sub: 'Finished games only' },
+  { title: 'Most Games Played', sub: 'Finished games of songs 2 minutes or longer' },
   { title: 'Most Crowns Held', sub: 'Song crowns and difficulty crowns' },
 ];
 let rankAt = 0;
@@ -1926,7 +1935,7 @@ function rankRows(i) {
   for (const who in faces) P(who); for (const who in gamesBy) P(who);                                     // a picture or a game on record
   if (localStorage.who) P(me(), localStorage.who).name = localStorage.who;
   if (i === 0) { for (const id in board) for (const k in board[id]) if (!/^EASY/.test(k)) for (const o of board[id][k]) P(o.who).n += o.score; }
-  else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier).length; }      // and this device's games not yet sent
+  else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier && (e.ms != null ? e.ms >= LONG_MS : longSongs[e.song])).length; }      // and this device's games not yet sent
   else for (const id in board) {      // a crown for each difficulty of each song a player leads, and one more for the song itself
     const top = topOf(id); if (top) P(top.who).n++;
     for (const k in board[id]) if (!/^EASY/.test(k)) { let best = null; for (const o of board[id][k]) if (!best || o.score > best.score) best = o; if (best) P(best.who).n++; }
