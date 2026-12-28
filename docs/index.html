@@ -477,7 +477,7 @@
   <div class="set" id="permMoveRow"><label>Motion</label><div class="dim">For the gold bar: it is caught with a quick jerk of the phone.</div><button id="permMove" style="margin-top:8px">Allow motion</button><div class="dim" id="permMoveNote" style="margin-top:6px;color:#ffb37a;line-height:1.4"></div></div>
 </div>
 <div id="signin" class="screen">
-  <h1>Cobra Keys</h1>
+  <h1 style="margin:18px 0 20px;line-height:0;flex:none"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:320px;height:auto;display:block;margin:0 auto"></h1>
   <div class="dim">Sign in with the invite you were given. Opening the invite link fills this in for you.</div>
   <label>Name (up to 9 characters)</label><input id="nameIn" type="text" maxlength="9" autocapitalize="off" autocomplete="off">
   <label>Key (or paste the whole invite link)</label><input id="keyIn" type="text" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
@@ -645,7 +645,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 119;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 120;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
