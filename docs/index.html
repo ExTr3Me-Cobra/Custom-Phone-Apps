@@ -22,6 +22,7 @@
     padding: calc(var(--safe-top, env(safe-area-inset-top)) + 14px) 16px calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 14px); overflow-y: auto; }
   .screen.on { display: flex; }
   h1 { font-size: 26px; margin: 4px 0 2px; }
+  select { background: #131c17; color: #2ee66b; border: 1px solid #2c4034; border-radius: 10px; padding: 7px 4px; font-weight: 600; font-size: 13px; font-family: inherit; max-width: 96px; flex: none; }
   .dim { color: #9fb5a8; font-size: 14px; }
   #homeNote { white-space: pre-line; }
   .ver { margin-top: auto; padding-top: 18px; text-align: center; color: #5d7366; font-size: 12px; }
@@ -78,7 +79,7 @@
 <body>
 
 <div id="home" class="screen on">
-  <div class="top"><h1>Cobra Keys</h1><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:8px;max-width:60%"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px"><img id="meFace" alt=""></span></button></div>
+  <div class="top" style="gap:8px"><h1 style="white-space:nowrap;font-size:21px;flex:none">Cobra Keys</h1><select id="genre" title="Genre"></select><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
   <button id="addLink">Add from a Spotify or YouTube link</button>
@@ -92,6 +93,7 @@
   <div id="sheetArt"></div>
   <h1 id="sheetTitle"></h1>
   <div class="dim" id="sheetArtist"></div>
+  <div class="dim" id="sheetGenre" style="margin-top:6px"></div>
   <button class="line" id="rate" style="margin-top:10px"></button>
   <div id="diffs" style="margin-top:10px"></div>
   <div id="sources"></div>
@@ -234,7 +236,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 42;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 43;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -345,6 +347,75 @@ async function people(t) {
   leaders = lead; keep('leaders', lead);
 }
 
+// ---------------------------------------------------------------- genres
+// Each song gets one broad genre. It is looked up by title and artist in Apple's public music catalogue (no key
+// needed), whose many genre names are folded into this short list; EDM takes in every electronic and dance style.
+// The answer is kept in the song's details in the library, so every device shows the same. Cobra can change it.
+const GENRES = ['Pop', 'Hip-Hop', 'Rock', 'Metal', 'EDM', 'R&B', 'Country & Folk', 'Latin', 'Classical', 'Jazz & Blues', 'Soundtrack', 'Other'];
+const FOLD = [
+  [/metal|djent|grindcore|deathcore|metalcore/i, 'Metal'],
+  [/danc|electro|house|techno|trance|dubstep|drum|jungle|bass|garage|breakbeat|idm|edm|rave|hardstyle|hardcore|ambient|downtempo|synth|chiptune|trap edm|future/i, 'EDM'],
+  [/hip.?hop|rap|trap|grime|drill/i, 'Hip-Hop'],
+  [/r&b|soul|funk|motown|disco/i, 'R&B'],
+  [/latin|reggaeton|urbano|salsa|bachata|regional mex|cumbia|baile/i, 'Latin'],
+  [/classical|opera|orchestra|baroque|piano|chamber/i, 'Classical'],
+  [/jazz|blues|swing|bebop/i, 'Jazz & Blues'],
+  [/soundtrack|score|anime|video game|musical|tv|film|disney|children/i, 'Soundtrack'],
+  [/country|folk|americana|bluegrass|singer/i, 'Country & Folk'],
+  [/rock|alternative|indie|punk|grunge|emo|ska|goth/i, 'Rock'],
+  [/pop|k-pop|j-pop|vocal|easy listening/i, 'Pop'],
+];
+const broad = name => { for (const [re, g] of FOLD) if (re.test(name || '')) return g; return 'Other'; };
+/** A guess from the title alone, for songs the catalogue does not know. */
+const hinted = x => /d&b|dnb|drum ?(and|&|n) ?bass|dubstep|\bremix\b|\bedm\b|techno|\bhouse\b|trance|hardstyle|\brave\b|bass ?boost|nightcore/i.test((x.title || '') + ' ' + (x.artist || '')) ? 'EDM' : 'Other';
+const plain = text => (text || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\b(feat|ft|featuring)\b.*$/, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+/** Asks the catalogue. A page may read it directly; where the phone refuses that, it is asked the older way. */
+function catalogue(term) {
+  const url = 'https://itunes.apple.com/search?media=music&entity=song&limit=8&term=' + encodeURIComponent(term);
+  return fetch(url).then(r => { if (!r.ok) throw 0; return r.json(); }).catch(() => new Promise((ok, no) => {
+    const name = 'ck' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), tag = document.createElement('script');
+    const end = (f, v) => { clearTimeout(timer); delete window[name]; tag.remove(); f(v); }, timer = setTimeout(() => end(no, new Error('no answer')), 8000);
+    window[name] = doc => end(ok, doc); tag.onerror = () => end(no, new Error('no answer'));
+    tag.src = url + '&callback=' + name; document.head.appendChild(tag);
+  }));
+}
+/** The broad genre of a song, or null when the catalogue could not be reached just now. */
+async function findGenre(x) {
+  const title = plain(x.title), artist = plain(x.artist);
+  if (!title) return 'Other';
+  let found;
+  try { found = ((await catalogue((artist + ' ' + title).trim())).results || []); } catch (e) { return null; }
+  const fits = r => { const t = plain(r.trackName), a = plain(r.artistName); return (t.includes(title) || title.includes(t)) && (!artist || a.includes(artist.split(' ')[0]) || artist.includes(a)); };
+  const hit = found.find(fits);
+  return hit && hit.primaryGenreName ? broad(hit.primaryGenreName) : hinted(x);
+}
+/** Writes a song's genre on this device and into its details in the library. */
+async function setGenre(id, genre, t) {
+  const x = (await allSongs()).find(o => o.id === id); if (x) await putSong({ ...x, genre });
+  try {
+    t = t || await tree(); const path = 'songs/' + id + '/meta.json'; if (!t[path]) return;
+    const meta = await (await gh('/contents/' + path, { raw: true })).json();
+    if (meta.genre !== genre) await putFile(path, textBytes(JSON.stringify({ ...meta, genre })), t[path]);
+  } catch (e) {}
+}
+const genreTried = new Set();
+/** Gives every song on this device a genre: the library's if it has one, else looked up (a few at a time). */
+async function genres(t) {
+  let asked = 0;
+  for (const x of await allSongs()) {
+    if (x.genre) continue;
+    const ms = t['songs/' + x.id + '/meta.json'];
+    try {
+      if (ms && !metaCache.has(ms)) metaCache.set(ms, await (await gh('/contents/songs/' + x.id + '/meta.json', { raw: true })).json());
+      const theirs = ms && metaCache.get(ms).genre;
+      if (GENRES.includes(theirs)) { await putSong({ ...x, genre: theirs }); continue; }
+    } catch (e) {}
+    if (genreTried.has(x.id) || asked >= 4) continue;
+    genreTried.add(x.id); asked++;
+    const g = await findGenre(x); if (g) await setGenre(x.id, g, t);
+  }
+}
+
 /** Every file in the library and its fingerprint: { 'songs/<id>/levels.json': sha, ... } */
 async function tree() {
   const doc = await (await gh('/git/trees/main?recursive=1')).json(), out = {};
@@ -428,7 +499,7 @@ const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLow
 const boss = () => same(localStorage.who, 'Cobra');
 const canDelete = song => boss() || (!!song.by && same(song.by, localStorage.who));
 const metaOf = song => ({ id: song.id, title: song.title, artist: song.artist, durationMs: song.durationMs, audioType: song.audioType, added: song.added || Date.now(), by: song.by || localStorage.who || '',
-  video: song.video || undefined, cover: song.cover || undefined });
+  video: song.video || undefined, cover: song.cover || undefined, genre: song.genre || undefined });
 /**
  * Puts a song in the library. The first levels saved there for a song are everyone's: if the library already has
  * levels for it, those are taken and kept here instead (unless [replace], after a rebuild).
@@ -478,6 +549,7 @@ async function sync() {
       } catch (e) {}
     }
     try { await people(t); } catch (e) {}
+    try { await genres(t); } catch (e) {}
     const list = [];
     for (const path in t) {
       const m = /^songs\/([A-Za-z0-9_-]{4,64})\/audio\.m4a$/.exec(path); if (!m || mine.has(m[1])) continue;
@@ -503,7 +575,7 @@ async function sync() {
 async function getFar(m, quiet) {
   say('Getting ' + m.title + ' from your library');
   const audio = await (await gh('/contents/songs/' + m.id + '/audio.m4a', { raw: true })).arrayBuffer();
-  const extra = { by: m.by || undefined, video: m.video || undefined, cover: m.cover || undefined, sources: m.sources || undefined };
+  const extra = { by: m.by || undefined, genre: m.genre || undefined, video: m.video || undefined, cover: m.cover || undefined, sources: m.sources || undefined };
   if (m.levelsHash) {
     const levels = await (await gh('/contents/songs/' + m.id + '/levels.json', { raw: true })).json();
     await putSong({ id: m.id, title: m.title, artist: m.artist || '', durationMs: m.durationMs || 0, levels, audio, audioType: m.audioType || 'audio/mp4',
@@ -1214,7 +1286,11 @@ async function showHome() { show('home'); current = null; $('sources').innerHTML
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
 async function listSongs() {
   $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());     // the way into Settings
-  const songs = (await allSongs()).sort(byTitle);   // always in alphabetical order
+  const every = (await allSongs()).sort(byTitle);   // always in alphabetical order
+  // The Genre button: All, then the genres that have songs.
+  const have = GENRES.filter(g => every.some(x => (x.genre || 'Other') === g)), pick = have.includes(localStorage.genre) ? localStorage.genre : 'All';
+  $('genre').innerHTML = ['All', ...have].map(g => `<option value="${esc(g)}"${g === pick ? ' selected' : ''}>${g === 'All' ? (pick === 'All' ? 'Genre: All' : 'All') : esc(g)}</option>`).join('');
+  const songs = pick === 'All' ? every : every.filter(x => (x.genre || 'Other') === pick);
   $('homeNote').textContent = songs.length || far.length ? '' : 'No songs yet. Add a music file from this device, or paste a Spotify or YouTube link.';
   $('songs').innerHTML = '';
   for (const s of songs) {
@@ -1225,7 +1301,7 @@ async function listSongs() {
     row.onclick = () => showSheet(s);
     $('songs').appendChild(row);
   }
-  for (const m of far.slice().sort(byTitle)) {
+  for (const m of pick === 'All' ? far.slice().sort(byTitle) : []) {
     const row = document.createElement('div'); row.className = 'row far';
     row.innerHTML = `<div class="swatch" style="background:#1c2a22">${artTag(m)}</div><div class="grow"><b>${esc(m.title)}</b><span class="dim">${esc(m.artist || '')} · ${failed.has(m.id) ? 'could not download, tap to try again' : 'downloading'}</span></div>`;
     row.onclick = () => fetchFar(m);
@@ -1246,6 +1322,10 @@ async function listSongs() {
 function showSheet(s) {
   current = s; show('sheet');
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
+  if (boss()) {
+    $('sheetGenre').innerHTML = 'Genre: <select id="genreSet">' + GENRES.map(g => `<option${g === (s.genre || 'Other') ? ' selected' : ''}>${esc(g)}</option>`).join('') + '</select>';
+    $('genreSet').onchange = async ev => { s.genre = ev.target.value; genreTried.add(s.id); await setGenre(s.id, s.genre); };
+  } else $('sheetGenre').textContent = 'Genre: ' + (s.genre || 'Other');
   $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() ? '' : 'none';
   $('sheetArt').innerHTML = artTag(s); $('sheetArt').style.display = artOf(s) ? 'block' : 'none';
   // For a minute after a song is added from a search, the other sources that were found can be listened to and used instead.
@@ -1282,6 +1362,7 @@ function showSheet(s) {
   $('sheetNote').textContent = 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
 }
 $('sheetBack').onclick = showHome;
+$('genre').onchange = ev => { localStorage.genre = ev.target.value; listSongs(); };
 $('remove').onclick = async () => {
   if (!current || busy || !canDelete(current) || !confirm('Delete "' + current.title + '" for everyone? Its sound, levels and scores are wiped from the library and from every device.')) return;
   const song = current; busy = true; show('home'); say('Deleting ' + song.title);
