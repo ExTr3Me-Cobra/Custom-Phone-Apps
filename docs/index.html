@@ -306,7 +306,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 52;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 53;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -368,9 +368,11 @@ const faceOf = who => (faces[who] && faces[who].url) || FACE;
 /** A player's picture with a crown on it. */
 const crowned = (lead, size) => `<span class="who" title="${esc(lead.name || lead.who)}"${size ? ` style="width:${size}px;height:${size}px"` : ''}><img src="${faceOf(lead.who)}" alt=""><i style="background-image:url(&quot;${CROWN}&quot;)"></i></span>`;
 /** Who leads a song: the highest score on any of its difficulties. */
+/** Who wears a song's crown on the main list: the player whose best scores on all its difficulties add up to the most. */
 function topOf(id) {
-  let top = null; const of = leaders[id] || {};
-  for (const k in of) if (!/^EASY/.test(k) && (!top || of[k].score > top.score)) top = of[k];
+  const sums = {}, of = board[id] || {};
+  for (const k in of) if (!/^EASY/.test(k)) for (const o of of[k]) { const at = sums[o.who] = sums[o.who] || { who: o.who, name: o.name, score: 0 }; at.score += o.score; }
+  let top = null; for (const who in sums) if (!top || sums[who].score > top.score) top = sums[who];
   return top;
 }
 const dataUrl = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
