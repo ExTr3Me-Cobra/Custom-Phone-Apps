@@ -221,8 +221,12 @@ class Fakes:
     def search(self, title, artist, seconds, say):
         if title in self.fail_titles:
             raise RuntimeError('No good match on YouTube for this song.')
-        return {'id': 'id-' + title, 'title': title, 'channel': artist, 'duration': round(seconds) or 200,
-                'url': 'https://www.youtube.com/watch?v=' + title.replace(' ', '_'), 'score': 95}
+        vid = title.replace(' ', '_')
+        return {'id': vid, 'title': title, 'channel': artist, 'duration': round(seconds) or 200,
+                'url': 'https://www.youtube.com/watch?v=' + vid, 'score': 95, 'sources': [
+                    {'video': vid, 'title': title, 'channel': artist, 'seconds': round(seconds) or 200},
+                    {'video': vid + '-live', 'title': title + ' (Live)', 'channel': artist, 'seconds': 250},
+                    {'video': vid + '-vid', 'title': title + ' (Official Video)', 'channel': 'Vevo', 'seconds': None}]}
 
     def download(self, url, folder, say, m4a=False):
         self.downloads.append((url, m4a))
@@ -367,7 +371,8 @@ def test_a_spotify_song_link_becomes_a_job(pc, monkeypatch):
     s, got = pc.json('POST', '/jobs', pc.code, {'link': link, 'split': False})
     assert s == 200 and len(got['jobs']) == 1 and got['skipped'] == 0
     job = got['jobs'][0]
-    assert asked == ['https://open.spotify.com/embed/track/' + TRACK_ID]
+    assert asked[0] == 'https://open.spotify.com/embed/track/' + TRACK_ID
+    assert all(forge.spotify_address_ok(a) for a in asked) and len(asked) <= 2      # (the second asks for a cover picture)
     assert job['title'] == 'Halo' and job['artist'] == 'Beyoncé, Someone Else' and job['state'] == 'waiting'
     assert job['source'] == 'spotify:track:' + TRACK_ID
     made = forge.JOBS[job['id']]
@@ -578,9 +583,11 @@ def test_a_youtube_request_end_to_end(pc, fakes, hub):
     assert hub.files[f'songs/{sid}/audio.m4a'] == sound
     meta = hub.get(f'songs/{sid}/meta.json')
     assert meta.pop('added') >= before
-    assert meta == {'id': sid, 'title': 'Never Gonna', 'artist': 'Rick', 'durationMs': 212000, 'audioType': 'audio/mp4', 'by': 'Sam'}
+    assert meta == {'id': sid, 'title': 'Never Gonna', 'artist': 'Rick', 'durationMs': 212000, 'audioType': 'audio/mp4', 'by': 'Sam',
+                    'video': 'dQw4w9WgXcQ'}                              # no cover: it did not come from Spotify
     status = hub.get('status/req_1234.json')
-    assert status['state'] == 'done' and status['songs'] == [{'id': sid, 'title': 'Never Gonna', 'artist': 'Rick'}]
+    assert status['state'] == 'done' and status['songs'] == [
+        {'id': sid, 'title': 'Never Gonna', 'artist': 'Rick', 'video': 'dQw4w9WgXcQ', 'sources': []}]      # a direct link: no choice to offer
     assert status['message'] and status['at'] >= before and 'error' not in status
     assert 'requests/req_1234.json' not in hub.files                    # taken out of the mailbox
     assert f'songs/{sid}/levels.json' not in hub.files                  # levels are the phones' business
@@ -1036,3 +1043,242 @@ def test_without_the_window_parts_it_falls_back_to_the_status_page(pc, monkeypat
     assert not forge.SHOW.is_set() and pc.json('GET', '/hello', pc.code)[1]['paired'] is True
     log = pc.log()
     assert 'no icon by the clock' in log and 'no window, the status page is used instead' in log
+
+
+# ---- the best three YouTube sources, cover pictures, and swapping a song for another source
+
+def test_search_keeps_the_best_three(pc, monkeypatch):
+    import types
+    results = {
+        'music': [{'id': 'aaaaaaaaaaa', 'title': 'Halo', 'channel': 'Beyoncé - Topic', 'duration': 262},
+                  {'id': 'bbbbbbbbbbb', 'title': 'Halo (Live at Wembley)', 'channel': 'Beyoncé', 'duration': 301},
+                  {'id': 'toolong0000', 'title': 'Halo', 'channel': 'Beyoncé', 'duration': 601}],
+        'plain': [{'id': 'ccccccccccc', 'title': 'Beyoncé - Halo (Official Video)', 'channel': 'Beyoncé', 'duration': 225},
+                  {'id': 'aaaaaaaaaaa', 'title': 'Halo', 'channel': 'Beyoncé - Topic', 'duration': 262},
+                  {'id': 'ddddddddddd', 'title': 'Something else entirely', 'channel': 'Nobody', 'duration': 262},
+                  {'id': 'eeeeeeeeeee', 'title': 'Halo', 'channel': 'Beyoncé', 'duration': 263},
+                  None, {'title': 'no id'}],
+    }
+
+    class FakeYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, where, download=False):
+            asked.append('music' if 'music.youtube.com' in where else 'plain')
+            return {'entries': results[asked[-1]]}
+    asked = []
+    monkeypatch.undo()                                                    # the real forge.search
+    monkeypatch.setenv('COBRA_FORGE_HOME', pc.folder)
+    monkeypatch.setitem(sys.modules, 'yt_dlp', types.SimpleNamespace(YoutubeDL=FakeYDL))
+    found = forge.search('Halo', 'Beyoncé', 261.6, lambda *a: None)
+    assert found['id'] == 'aaaaaaaaaaa' and found['url'].endswith('aaaaaaaaaaa')
+    assert found['sources'][0] == {'video': 'aaaaaaaaaaa', 'title': 'Halo', 'channel': 'Beyoncé', 'seconds': 262}
+    # An excellent match, but only two to choose from in the first place searched: the second is searched too.
+    assert len(found['sources']) == 3 and asked == ['music', 'plain']
+    # With three good ones in the first place it looks no further.
+    results['music'].append({'id': 'fffffffffff', 'title': 'Halo', 'channel': 'Beyoncé', 'duration': 259})
+    del asked[:]
+    found = forge.search('Halo', 'Beyoncé', 261.6, lambda *a: None)
+    assert asked == ['music'] and [s['video'] for s in found['sources']] == ['aaaaaaaaaaa', 'fffffffffff', 'bbbbbbbbbbb']
+    # A less certain best match: both places are searched, and the three best are kept in order.
+    results['music'][0]['duration'] = 270
+    found = forge.search('Halo', 'Beyoncé', 261.6, lambda *a: None)
+    videos = [s['video'] for s in found['sources']]
+    assert videos[0] == found['id'] and len(videos) == 3 and len(set(videos)) == 3
+    assert 'toolong0000' not in videos and 'ddddddddddd' not in videos    # over ten minutes; not this song
+    assert set(found['sources'][1]) == {'video', 'title', 'channel', 'seconds'}
+    scores = [forge.score({'title': s['title'], 'channel': s['channel'], 'duration': s['seconds']}, 'Halo', 'Beyoncé', 261.6)
+              for s in found['sources'][1:]]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_a_searched_job_reports_its_sources(pc, fakes):
+    s, job = pc.json('POST', '/jobs', pc.code, {'title': 'Halo', 'artist': 'Beyoncé', 'seconds': 261.6, 'key': 'k1', 'split': False, 'format': 'm4a'})
+    assert job['state'] == 'done' and job['video'] == 'Halo'
+    assert [x['video'] for x in job['sources']] == ['Halo', 'Halo-live', 'Halo-vid'] and job['sources'][2]['seconds'] is None
+    assert job['sources'][0] == {'video': 'Halo', 'title': 'Halo', 'channel': 'Beyoncé', 'seconds': 262}
+    # Asked again it is answered from what is kept, sources and all.
+    s, again = pc.json('POST', '/jobs', pc.code, {'title': 'Halo', 'artist': 'Beyoncé', 'key': 'k1', 'split': False, 'format': 'm4a'})
+    assert again['sources'] == job['sources'] and again['video'] == 'Halo' and len(fakes.downloads) == 1
+    # A direct YouTube link: that video, and no choice.
+    s, direct = pc.json('POST', '/jobs', pc.code, {'url': 'https://youtu.be/dQw4w9WgXcQ', 'split': False})
+    assert direct['video'] == 'dQw4w9WgXcQ' and direct['sources'] == []
+    # Something kept from before this was added has neither field, and is handed back as it is.
+    folder = os.path.join(pc.folder, 'songs', 'yt-old')
+    os.makedirs(folder)
+    open(os.path.join(folder, 'song.webm'), 'wb').write(b'x')
+    json.dump({'song': 'song.webm', 'stems': [], 'split': False}, open(os.path.join(folder, 'done.json'), 'w'))
+    s, old = pc.json('POST', '/jobs', pc.code, {'title': 'Old', 'key': 'old', 'split': False})
+    assert old['state'] == 'done' and 'sources' not in old and 'video' not in old
+
+
+COVER = 'https://i.scdn.co/image/ab67616d00001e02abcdef'
+
+
+def test_cover_pictures_come_from_spotify_only():
+    ok = forge.clean_cover
+    assert ok(COVER) == COVER and ok('https://image-cdn-ak.spotifycdn.com/image/abc') and ok('https://mosaic.scdn.co/300/abc')
+    for bad in ('http://i.scdn.co/image/abc', 'https://evil.example/i.scdn.co/x.jpg', 'https://i.scdn.co.evil.example/x',
+                'https://scdn.co.evil/x', 'https://user@i.scdn.co/x', 'https://i.scdn.co:8443/x', 'javascript:alert(1)',
+                'data:image/png;base64,AAAA', '', None, 5, 'https://i.scdn.co/' + 'x' * 600, 'https://i.scdn.co/a"b'):
+        assert ok(bad) is None, bad
+    # The picture nearest 300 wide is taken, as the Android app does.
+    track = {**TRACK, 'visualIdentity': {'image': [{'url': 'https://i.scdn.co/image/small', 'maxWidth': 64},
+                                                   {'url': COVER, 'maxWidth': 300},
+                                                   {'url': 'https://i.scdn.co/image/big', 'maxWidth': 640},
+                                                   {'url': 'https://evil.example/x.jpg', 'maxWidth': 300}]}}
+    assert forge.parse_embed(embed_page(track), 'track', TRACK_ID)[0]['cover'] == COVER
+    # An album's songs share its cover unless they have their own.
+    album = playlist(2)
+    album['coverArt'] = {'sources': [{'url': 'https://i.scdn.co/image/album', 'width': 300}]}
+    album['trackList'][1]['images'] = [{'url': 'https://i.scdn.co/image/own'}]
+    assert [s.get('cover') for s in forge.parse_embed(embed_page(album), 'album', 'a' * 22)] == [
+        'https://i.scdn.co/image/album', 'https://i.scdn.co/image/own']
+    assert 'cover' not in forge.parse_embed(embed_page(TRACK), 'track', TRACK_ID)[0]
+
+
+def test_a_spotify_song_keeps_its_cover_and_its_three_sources(pc, fakes, hub, monkeypatch):
+    def fake_get(address):
+        if '/oembed' in address:                                         # the page has no picture: the preview service has
+            return address, json.dumps({'title': 'Halo', 'thumbnail_url': COVER})
+        return address, embed_page(TRACK)
+    monkeypatch.setattr(forge, 'spotify_get', fake_get)
+    hub.put('requests/spot-1.json', {'link': 'https://open.spotify.com/track/' + TRACK_ID, 'by': 'Sam', 'at': 1,
+                                     'replaces': '../../etc', 'title': 'Ignored', 'cover': 'https://i.scdn.co/image/ignored'})
+    forge.check_mailbox(threads=False)
+    status = hub.get('status/spot-1.json')
+    assert status['state'] == 'done' and len(status['songs']) == 1
+    song = status['songs'][0]
+    assert song['title'] == 'Halo' and song['artist'] == 'Beyoncé, Someone Else' and song['video'] == 'Halo' and song['cover'] == COVER
+    assert [x['video'] for x in song['sources']] == ['Halo', 'Halo-live', 'Halo-vid'] and 'replaced' not in song
+    assert set(song['sources'][0]) == {'video', 'title', 'channel', 'seconds'}
+    meta = hub.get(f'songs/{song["id"]}/meta.json')
+    assert meta['video'] == 'Halo' and meta['cover'] == COVER and meta['title'] == 'Halo' and meta['by'] == 'Sam'
+    assert 'sources' not in meta                                         # the choice is for the phone that asked, not kept for ever
+    # A cover from anywhere but Spotify is dropped.
+    monkeypatch.setattr(forge, 'spotify_get', lambda a: (a, json.dumps({'thumbnail_url': 'https://evil.example/x.jpg'}) if '/oembed' in a
+                                                         else embed_page({**TRACK, 'uri': 'spotify:track:' + 'z' * 22, 'name': 'Other', 'title': 'Other'})))
+    hub.put('requests/spot-2.json', {'link': 'https://open.spotify.com/track/' + 'z' * 22, 'by': 'Sam', 'at': 1})
+    forge.check_mailbox(threads=False)
+    other = hub.get('status/spot-2.json')['songs'][0]
+    assert 'cover' not in other and 'cover' not in hub.get(f'songs/{other["id"]}/meta.json')
+
+
+def old_song(hub, sid='web0123456789abcdef'):
+    hub.put(f'songs/{sid}/audio.m4a', b'the first source')
+    hub.put(f'songs/{sid}/meta.json', {'id': sid, 'title': 'Halo', 'artist': 'Beyoncé', 'video': 'Halo'})
+    hub.put(f'songs/{sid}/levels.json', {'maker': 3})
+    hub.put(f'songs/{sid}/extra/notes.txt', b'anything else that is there')
+    return sid
+
+
+def test_replacing_a_song_with_another_source(pc, fakes, hub):
+    old = old_song(hub)
+    hub.put('songs/webffffffffffffffff/audio.m4a', b'someone else entirely')
+    hub.conflicts = 2                                                     # the library is busy: it keeps at it
+    hub.put('requests/swap-1.json', {'link': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'by': 'Sam', 'at': 1, 'replaces': old,
+                                     'title': 'Halo', 'artist': 'Beyoncé', 'cover': COVER})
+    forge.check_mailbox(threads=False)
+    status = hub.get('status/swap-1.json')
+    assert status['state'] == 'done' and len(status['songs']) == 1
+    song = status['songs'][0]
+    new = web_id(b'SOUND of https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+    assert song == {'id': new, 'title': 'Halo', 'artist': 'Beyoncé', 'video': 'dQw4w9WgXcQ', 'sources': [], 'cover': COVER, 'replaced': old}
+    meta = hub.get(f'songs/{new}/meta.json')
+    assert meta['title'] == 'Halo' and meta['artist'] == 'Beyoncé' and meta['video'] == 'dQw4w9WgXcQ' and meta['cover'] == COVER
+    assert meta['durationMs'] == 212000 and meta['by'] == 'Sam' and f'songs/{new}/audio.m4a' in hub.files
+    assert not [p for p in hub.files if p.startswith(f'songs/{old}/')]   # sound, details, levels and the rest: all gone
+    assert 'songs/webffffffffffffffff/audio.m4a' in hub.files and 'requests/swap-1.json' not in hub.files
+    # The new one was safely there before anything of the old one was touched.
+    order = [c for c in hub.commits if c[1].startswith('songs/')]
+    last_put = max(i for i, c in enumerate(order) if c[0] == 'PUT')
+    first_delete = min(i for i, c in enumerate(order) if c[0] == 'DELETE')
+    assert last_put < first_delete and len([c for c in order if c[0] == 'DELETE']) == 4
+    # Without a title of its own, the video's is used.
+    old2 = old_song(hub, 'web1111111111111111')
+    fakes.sound['https://www.youtube.com/watch?v=abcdefghijk'] = b'yet another source'
+    hub.put('requests/swap-2.json', {'link': 'https://youtu.be/abcdefghijk', 'by': 'Sam', 'at': 1, 'replaces': old2, 'title': '  ',
+                                     'artist': 7, 'cover': 'https://evil.example/x.jpg'})
+    forge.check_mailbox(threads=False)
+    song = hub.get('status/swap-2.json')['songs'][0]
+    assert song['title'] == 'Never Gonna' and song['artist'] == 'Rick' and 'cover' not in song and song['replaced'] == old2
+
+
+def test_a_replacement_has_to_be_a_youtube_link(pc, fakes, hub, monkeypatch):
+    monkeypatch.setattr(forge, 'spotify_get', lambda address: (address, embed_page(TRACK)))
+    old = old_song(hub)
+    before = dict(hub.files)
+    for n, link in enumerate(('https://open.spotify.com/track/' + TRACK_ID, 'https://example.com/song', 'not a link',
+                              'https://spotify.link/AbCd123')):
+        hub.put(f'requests/nope-{n}.json', {'link': link, 'by': 'Sam', 'at': 1, 'replaces': old})
+    forge.check_mailbox(threads=False)
+    forge.check_mailbox(threads=False)
+    for n in range(4):
+        status = hub.get(f'status/nope-{n}.json')
+        assert status['state'] == 'error' and status['error'] == status['message'] == 'A replacement has to be a YouTube link.'
+        assert status['songs'] == []
+    assert {p: d for p, d in hub.files.items() if p.startswith('songs/')} == before and fakes.downloads == []
+    assert not [p for p in hub.files if p.startswith('requests/')]
+
+
+def test_a_replacement_that_fails_leaves_the_old_song(pc, fakes, hub, monkeypatch):
+    old = old_song(hub)
+    before = {p: d for p, d in hub.files.items() if p.startswith('songs/')}
+
+    def broken(url, folder, say, m4a=False):
+        raise RuntimeError('Video unavailable')
+    monkeypatch.setattr(forge, 'download', broken)
+    hub.put('requests/fail-1.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'Sam', 'at': 1, 'replaces': old, 'title': 'Halo'})
+    forge.check_mailbox(threads=False)
+    status = hub.get('status/fail-1.json')
+    assert status['state'] == 'error' and 'Video unavailable' in status['error'] and status['songs'] == []
+    assert {p: d for p, d in hub.files.items() if p.startswith('songs/')} == before
+    # Too big for the library: the same.
+    monkeypatch.setattr(forge, 'download', fakes.download)
+    monkeypatch.setattr(forge, 'MAX_LIBRARY_AUDIO', 10)
+    hub.put('requests/fail-2.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'Sam', 'at': 1, 'replaces': old})
+    forge.check_mailbox(threads=False)
+    assert hub.get('status/fail-2.json')['state'] == 'error'
+    assert {p: d for p, d in hub.files.items() if p.startswith('songs/')} == before
+    # GitHub getting in the way while the new one is saved: nothing of the old one is touched, and it is tried again later.
+    monkeypatch.setattr(forge, 'MAX_LIBRARY_AUDIO', 40_000_000)
+    hub.conflicts = 10 ** 6
+    hub.put('requests/fail-3.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'Sam', 'at': 1, 'replaces': old})
+    forge.check_mailbox(threads=False)
+    assert {p: d for p, d in hub.files.items() if p.startswith('songs/')} == before and 'requests/fail-3.json' in hub.files
+
+
+def test_an_invalid_replaces_is_ignored_and_the_same_song_is_not_deleted(pc, fakes, hub):
+    old = old_song(hub)
+    kept = {p: d for p, d in hub.files.items() if p.startswith('songs/')}
+    for n, bad in enumerate(('../' + old, 'abc', 'songs/' + old, old + '/audio.m4a', '', None, 7, ['x'], 'a' * 65, 'web 0123')):
+        hub.put(f'requests/bad-{n:02d}.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'Sam', 'at': 1, 'replaces': bad,
+                                               'title': 'Not used', 'artist': 'Not used', 'cover': COVER})
+    for _ in range(5):
+        forge.check_mailbox(threads=False)
+    new = web_id(b'SOUND of https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+    for n in range(10):
+        song = hub.get(f'status/bad-{n:02d}.json')['songs'][0]            # handled as an ordinary request
+        assert song['id'] == new and song['title'] == 'Never Gonna' and 'replaced' not in song and 'cover' not in song
+    assert {p: d for p, d in hub.files.items() if p.startswith(f'songs/{old}/')} == kept
+    assert not [c for c in hub.commits if c[0] == 'DELETE' and c[1].startswith('songs/')]
+    # Replacing a song with the very same sound: it stays, levels and all.
+    hub.put(f'songs/{new}/levels.json', {'maker': 5})
+    hub.commits.clear()
+    hub.put('requests/same.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'Sam', 'at': 1, 'replaces': new})
+    forge.check_mailbox(threads=False)
+    song = hub.get('status/same.json')['songs'][0]
+    assert song['id'] == new and 'replaced' not in song and hub.get(f'songs/{new}/levels.json') == {'maker': 5}
+    assert not [c for c in hub.commits if c[1].startswith('songs/')]
+    # Replacing a song that is not in the library: the new one is added, and nothing is said to be replaced.
+    fakes.sound['https://www.youtube.com/watch?v=abcdefghijk'] = b'a third source'
+    hub.put('requests/gone.json', {'link': 'https://youtu.be/abcdefghijk', 'by': 'Sam', 'at': 1, 'replaces': 'webdeadbeefdeadbeef'})
+    forge.check_mailbox(threads=False)
+    assert 'replaced' not in hub.get('status/gone.json')['songs'][0] and hub.get('status/gone.json')['state'] == 'done'

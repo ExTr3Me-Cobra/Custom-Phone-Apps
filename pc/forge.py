@@ -221,6 +221,7 @@ def search(title: str, artist: str, seconds: float, say) -> dict:
         ('ytsearch8:' + query, False),
     ]
     best, best_score, seen = None, -1.0, 0
+    ranked = {}                    # every plausible result by its video id, so the game can offer a choice
     for where, music in places:
         try:
             with yt_dlp.YoutubeDL({**ydl_options(), 'extract_flat': True, 'playlistend': 8}) as ydl:
@@ -237,16 +238,29 @@ def search(title: str, artist: str, seconds: float, say) -> dict:
             cand = {'id': entry['id'], 'title': entry.get('title') or '', 'duration': entry.get('duration'),
                     'channel': entry.get('channel') or entry.get('uploader') or '', 'music': music}
             s = score(cand, title, artist, seconds)
+            if s >= 0 and s > ranked.get(cand['id'], (-1.0, None))[0]:
+                ranked[cand['id']] = (s, cand)
             if s > best_score:
                 best, best_score = cand, s
-        if best_score >= 85:      # an excellent match already: no need to look further
+        if best_score >= 85 and len(ranked) >= 3:      # an excellent match and three to choose from: no need to look further
             break
     if best is None or best_score < 30:
         raise RuntimeError('No good match on YouTube for this song.' if seen else
                            'YouTube search didn\'t answer. Is this PC online?')
     best['url'] = 'https://www.youtube.com/watch?v=' + best['id']
     best['score'] = round(best_score)
+    # The best three, the one that is used first.
+    order = sorted(ranked.values(), key=lambda pair: (pair[1]['id'] != best['id'], -pair[0]))
+    best['sources'] = [source_of(c) for _, c in order[:3]]
     return best
+
+
+def source_of(cand: dict) -> dict:
+    """A YouTube result as the game is told about it."""
+    seconds = cand.get('duration')
+    return {'video': str(cand.get('id') or ''), 'title': str(cand.get('title') or '')[:200],
+            'channel': re.sub(r' - Topic$', '', str(cand.get('channel') or ''))[:200],
+            'seconds': seconds if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) else None}
 
 
 def download(url: str, folder: Path, say, m4a: bool = False) -> Path:
@@ -382,7 +396,42 @@ def _find_object(node, test, depth: int = 0):
     return None
 
 
-def _spotify_track(o: dict, known_id):
+def clean_cover(url):
+    """A cover picture's address if it is an https one on Spotify's picture servers, else None."""
+    if not isinstance(url, str) or len(url) > 500:
+        return None
+    try:
+        u = urllib.parse.urlparse(url)
+        host = (u.hostname or '').lower()
+        port = u.port
+    except ValueError:
+        return None
+    ok = host == 'i.scdn.co' or host.endswith('.scdn.co') or host.endswith('.spotifycdn.com')
+    return url if u.scheme == 'https' and ok and port in (None, 443) and not u.username and '"' not in url else None
+
+
+def _spotify_cover(o: dict):
+    """The cover picture closest to 300 pixels wide."""
+    lists = [(o.get('visualIdentity') or {}).get('image') if isinstance(o.get('visualIdentity'), dict) else None,
+             (o.get('coverArt') or {}).get('sources') if isinstance(o.get('coverArt'), dict) else None,
+             o.get('images')]
+    for pictures in lists:
+        if not isinstance(pictures, list):
+            continue
+        best, best_dist = None, None
+        for img in pictures:
+            url = clean_cover(img.get('url')) if isinstance(img, dict) else None
+            if not url:
+                continue
+            width = _number(img, 'maxWidth') or _number(img, 'width') or 300
+            if best_dist is None or abs(width - 300) < best_dist:
+                best, best_dist = url, abs(width - 300)
+        if best:
+            return best
+    return None
+
+
+def _spotify_track(o: dict, known_id, fallback_cover=None):
     m = re.search(r'spotify:track:([A-Za-z0-9]{22})', _text(o, 'uri'))
     tid = m.group(1) if m else known_id
     title = _text(o, 'title') or _text(o, 'name')
@@ -391,7 +440,11 @@ def _spotify_track(o: dict, known_id):
     artist = _text(o, 'subtitle')
     if not artist and isinstance(o.get('artists'), list):
         artist = ', '.join(_text(a, 'name') for a in o['artists'] if isinstance(a, dict) and _text(a, 'name'))
-    return {'id': tid, 'title': title, 'artist': artist.replace('\u00a0', ' '), 'durationMs': max(0, _number(o, 'duration'))}
+    track = {'id': tid, 'title': title, 'artist': artist.replace('\u00a0', ' '), 'durationMs': max(0, _number(o, 'duration'))}
+    cover = _spotify_cover(o) or fallback_cover
+    if cover:
+        track['cover'] = cover
+    return track
 
 
 def parse_embed(html: str, kind: str, ref_id: str) -> list:
@@ -417,7 +470,8 @@ def parse_embed(html: str, kind: str, ref_id: str) -> list:
     for root in roots:
         holder = _find_object(root, lambda o: isinstance(o.get('trackList'), list))
         if holder is not None:
-            out = [t for t in (_spotify_track(o, None) for o in holder['trackList'] if isinstance(o, dict)) if t]
+            shared = _spotify_cover(holder)        # an album's songs share its cover
+            out = [t for t in (_spotify_track(o, None, shared) for o in holder['trackList'] if isinstance(o, dict)) if t]
             if out:
                 return out
     if kind == 'track':
@@ -450,7 +504,19 @@ def spotify_fetch(kind: str, ref_id: str) -> list:
             return []
         if not isinstance(o, dict):
             return []
-        return [{'id': ref_id, 'title': _text(o, 'title') or 'Spotify song', 'artist': '', 'durationMs': 0}]
+        only = {'id': ref_id, 'title': _text(o, 'title') or 'Spotify song', 'artist': '', 'durationMs': 0}
+        if clean_cover(o.get('thumbnail_url')):
+            only['cover'] = o['thumbnail_url']
+        return [only]
+    if kind == 'track' and len(tracks) == 1 and not tracks[0].get('cover'):
+        # No picture on the page: Spotify's link-preview service has one.
+        try:
+            url = urllib.parse.quote(f'https://open.spotify.com/track/{ref_id}', safe='')
+            o = json.loads(spotify_get('https://open.spotify.com/oembed?url=' + url)[1])
+            if isinstance(o, dict) and clean_cover(o.get('thumbnail_url')):
+                tracks[0]['cover'] = o['thumbnail_url']
+        except Exception:  # noqa: BLE001 - a song without a picture is still a song
+            pass
     return tracks
 
 
@@ -607,6 +673,7 @@ class Job:
         self.split = split          # False: the phone only wants the song, not its instruments
         self.m4a = m4a              # True: hand the song back as AAC in an .m4a file (for the web game)
         self.source = source        # where it came from: 'spotify:track:<id>' or 'youtube:<id>'
+        self.cover = None           # the song's cover picture on Spotify, when it came from there
         self.id = secrets.token_hex(8)
         self.key, self.title, self.artist, self.seconds, self.upload = key, title, artist, seconds, upload
         self.state = 'waiting'
@@ -625,6 +692,8 @@ class Job:
                'title': self.title, 'artist': self.artist}
         if self.source:
             doc['source'] = self.source
+        if self.cover:
+            doc['cover'] = self.cover
         if self.error:
             doc['error'] = self.error
         if self.result:
@@ -665,10 +734,12 @@ def run(job: Job):
         return
     job.state = 'working'
     match = None
+    video, sources = None, []      # the YouTube video the sound came from, and the best three it was chosen from
     if done:
         # The song is already here from a time the phone didn't want it split: only the split is left.
         song = job.folder / done['song']
         match = done.get('match')
+        video, sources = done.get('video'), done.get('sources') or []
     else:
         shutil.rmtree(job.folder, ignore_errors=True)
         job.folder.mkdir(parents=True, exist_ok=True)
@@ -682,6 +753,7 @@ def run(job: Job):
                 raise RuntimeError('That video is longer than 10 minutes.')
             job.title, job.artist = found['title'], found['channel']
             match = {k: found.get(k) for k in ('title', 'channel', 'duration', 'url')}
+            video = job.video
             job.say('Downloading the song', 0)
             song = download(found['url'], job.folder, job.say, job.m4a)
         else:
@@ -691,6 +763,7 @@ def run(job: Job):
             found = search(job.title, job.artist, job.seconds, job.say)
             log('match:', found['title'], '|', found['channel'], '|', found.get('duration'), 's | score', found['score'])
             match = {k: found.get(k) for k in ('title', 'channel', 'duration', 'url', 'score')}
+            video, sources = found.get('id'), found.get('sources') or []
             job.say('Downloading the song', 0)
             song = download(found['url'], job.folder, job.say, job.m4a)
         if job.m4a:
@@ -701,6 +774,8 @@ def run(job: Job):
         doc['device'] = SPLITTER.device_name
     if match:
         doc['match'] = match
+    if video:
+        doc['video'], doc['sources'] = video, sources
     (job.folder / 'done.json').write_text(json.dumps(doc), 'utf-8')
     job.result, job.state, job.message = doc, 'done', 'Ready'
 
@@ -774,8 +849,12 @@ def jobs_for_link(text: str, split: bool):
             if seconds > MAX_SECONDS or len(jobs) >= MAX_LINK_SONGS:
                 skipped += 1            # longer than ten minutes, or more than fifty songs
                 continue
-            jobs.append(add_job(Job('yt-' + t['id'] + '-m4a', t['title'][:200], t['artist'][:200], seconds,
-                                    split=split, m4a=True, source='spotify:track:' + t['id'])))
+            job = Job('yt-' + t['id'] + '-m4a', t['title'][:200], t['artist'][:200], seconds,
+                      split=split, m4a=True, source='spotify:track:' + t['id'])
+            job.cover = clean_cover(t.get('cover'))
+            job = add_job(job)
+            job.cover = job.cover or clean_cover(t.get('cover'))      # (the same song may already be on its way)
+            jobs.append(job)
         if not jobs:
             raise LinkError('That song is longer than 10 minutes.')
         return jobs, skipped
@@ -805,6 +884,7 @@ GITHUB_API = 'https://api.github.com'
 DEFAULT_REPO = 'ExTr3Me-Cobra/cobra-keys-library'
 BRANCH = 'main'
 REQUEST_ID = re.compile(r'[A-Za-z0-9_-]{4,40}')
+SONG_ID = re.compile(r'[A-Za-z0-9_-]{4,64}')
 MAX_LIBRARY_AUDIO = 40_000_000     # bigger songs are not put in the library
 POLL_SECONDS = 5
 CONFLICT_PAUSE = 1.5               # GitHub says "someone else just changed the library": wait, try again
@@ -1004,8 +1084,10 @@ def song_id_for(data: bytes) -> str:
     return 'web' + hashlib.sha1(data).hexdigest()[:16]
 
 
-def save_to_library(job: Job, by: str) -> dict:
-    """Puts one finished download in the library, unless it is there already. Returns {'id', 'title', 'artist'}."""
+def save_to_library(job: Job, by: str, title: str = '', artist: str = '', cover=None) -> dict:
+    """Puts one finished download in the library, unless it is there already. title, artist and cover
+    stand in for the job's own when given. Returns the song as the status file lists it:
+    {'id', 'title', 'artist', 'video', 'sources'} and 'cover' when there is one."""
     file = job.folder / str(job.result['song'])
     if file.suffix.lower() != '.m4a':
         raise SongProblem('it did not come out as an .m4a file')
@@ -1013,14 +1095,41 @@ def save_to_library(job: Job, by: str) -> dict:
         raise SongProblem('it is too big for the library (over 40 MB)')
     data = file.read_bytes()
     sid = song_id_for(data)
+    video = job.result.get('video') if isinstance(job.result.get('video'), str) else None
+    sources = job.result.get('sources') if isinstance(job.result.get('sources'), list) else []
+    song = {'id': sid, 'title': title or job.title, 'artist': artist or job.artist, 'video': video, 'sources': sources}
+    cover = clean_cover(cover) or clean_cover(job.cover)
+    if cover:
+        song['cover'] = cover
     have = gh_list('songs/' + sid)[0]
     if 'audio.m4a' not in have:
         gh_write(f'songs/{sid}/audio.m4a', data, f'Add {sid}', timeout=600)
     if 'meta.json' not in have:
-        meta = {'id': sid, 'title': job.title, 'artist': job.artist, 'durationMs': job.public().get('durationMs') or 0,
-                'audioType': 'audio/mp4', 'added': now_ms(), 'by': by}
+        meta = {'id': sid, 'title': song['title'], 'artist': song['artist'], 'durationMs': job.public().get('durationMs') or 0,
+                'audioType': 'audio/mp4', 'added': now_ms(), 'by': by, 'video': video}
+        if cover:
+            meta['cover'] = cover
         gh_write(f'songs/{sid}/meta.json', json.dumps(meta).encode('utf-8'), f'Add {sid} details')
-    return {'id': sid, 'title': job.title, 'artist': job.artist}
+    return song
+
+
+def gh_remove_folder(folder: str, message: str, depth: int = 0) -> int:
+    """Removes every file under a folder of the library. Returns how many were removed."""
+    status, _, doc = gh('GET', gh_path(folder) + '?ref=' + BRANCH)
+    if status != 200 or not isinstance(doc, list):
+        return 0
+    removed = 0
+    for entry in doc:
+        name = str(entry.get('name') or '') if isinstance(entry, dict) else ''
+        if not name or '/' in name or name in ('.', '..'):
+            continue
+        if entry.get('type') == 'dir':
+            if depth < 3:
+                removed += gh_remove_folder(folder + '/' + name, message, depth + 1)
+        else:
+            gh_delete(folder + '/' + name, entry.get('sha'), message)
+            removed += 1
+    return removed
 
 
 def stage_of(job: Job) -> str:
@@ -1054,8 +1163,15 @@ def handle_request(reqid: str, sha):
     if not isinstance(link, str) or not link.strip():
         return finish('error', 'That request could not be read.', 'That request could not be read.')
     by = re.sub(r'[^\w .-]', '', str(doc.get('by') or ''))[:40]
-    log('library request', reqid, 'from', by or 'someone')
+    # "replaces": this request swaps a song already in the library for another YouTube video of it.
+    replaces = doc.get('replaces') if isinstance(doc.get('replaces'), str) and SONG_ID.fullmatch(doc['replaces']) else None
+    title = doc['title'].strip()[:200] if replaces and isinstance(doc.get('title'), str) else ''
+    artist = doc['artist'].strip()[:200] if replaces and isinstance(doc.get('artist'), str) else ''
+    cover = clean_cover(doc.get('cover')) if replaces else None
+    log('library request', reqid, 'from', by or 'someone', '(a replacement)' if replaces else '')
     tell('working', 'Finding it')
+    if replaces and (looks_like_spotify(link) or not link_video(link)):
+        return finish('error', 'A replacement has to be a YouTube link.', 'A replacement has to be a YouTube link.')
     try:
         jobs, skipped = jobs_for_link(link, False)
     except LinkError as e:
@@ -1078,9 +1194,15 @@ def handle_request(reqid: str, sha):
         if not many:
             tell('working', 'Saving to your library')
         try:
-            songs.append(save_to_library(job, by))
+            song = save_to_library(job, by, title, artist, cover)
         except SongProblem as e:               # (GitHub trouble is not caught here: the request is tried again later)
             failed.append(f'{job.title} ({e})')
+            continue
+        if replaces and replaces != song['id']:
+            # The new one is safely in the library: now the old one goes, with its levels and all.
+            if gh_remove_folder('songs/' + replaces, f'Replace {replaces} with {song["id"]}'):
+                song['replaced'] = replaces
+        songs.append(song)
 
     left_out = f' {skipped} more were left out (longer than 10 minutes, or past the first {MAX_LINK_SONGS}).' if skipped else ''
     if not songs:
