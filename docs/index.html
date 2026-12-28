@@ -461,7 +461,7 @@
 <div id="face" class="screen">
   <div class="top"><button class="plain" id="faceBack">Skip</button></div>
   <h1>Profile picture</h1>
-  <div class="dim">Choose a photo. Drag it to move it and use the slider to zoom. It is shown next to your best scores for everyone who plays.</div>
+  <div class="dim">Choose a photo. Drag it to move it, and pinch it or use the slider to zoom. It is shown next to your best scores for everyone who plays.</div>
   <div id="faceRing"><canvas id="faceC" width="520" height="520"></canvas></div>
   <input type="range" id="faceZoom" min="100" max="400" step="1" value="100">
   <input type="file" id="facePick" accept="image/*" hidden>
@@ -640,7 +640,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 115;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 116;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1041,7 +1041,7 @@ async function signIn(name, key, repoName) {
   localStorage.libKey = key; localStorage.who = name;
 }
 // ---------------------------------------------------------------- choosing a profile picture
-const pic = { img: null, zoom: 1, x: 0, y: 0, first: false, drag: null };
+const pic = { img: null, zoom: 1, x: 0, y: 0, first: false, touches: new Map(), turn: 0 };
 function drawFace() {
   const c = $('faceC'), k = c.getContext('2d'), n = c.width; k.fillStyle = '#131c17'; k.fillRect(0, 0, n, n);
   if (!pic.img) { const i = new Image(); i.onload = () => { if (!pic.img) k.drawImage(i, 0, 0, n, n); }; i.src = faceOf(me()); return; }
@@ -1049,28 +1049,44 @@ function drawFace() {
   pic.x = Math.max(-(w - n) / 2, Math.min((w - n) / 2, pic.x)); pic.y = Math.max(-(h - n) / 2, Math.min((h - n) / 2, pic.y));     // the circle stays filled
   k.drawImage(pic.img, (n - w) / 2 + pic.x, (n - h) / 2 + pic.y, w, h);
 }
+const faceZoomTo = z => { z = Math.max(1, Math.min(4, z)); pic.x *= z / pic.zoom; pic.y *= z / pic.zoom; pic.zoom = z; $('faceZoom').value = Math.round(z * 100); drawFace(); };
 function showFace(first) {
-  pic.img = null; pic.zoom = 1; pic.x = pic.y = 0; pic.first = !!first;
-  show('face'); $('faceBack').textContent = first ? 'Skip' : 'Back'; $('faceZoom').value = 100; $('faceSave').hidden = true; $('faceNote').textContent = ''; $('faceChoose').textContent = 'Choose a photo';
+  pic.img = null; pic.zoom = 1; pic.x = pic.y = 0; pic.first = !!first; pic.touches.clear(); const turn = ++pic.turn;
+  show('face'); $('faceBack').textContent = first ? 'Skip' : 'Back'; $('faceZoom').value = 100; $('faceZoom').style.visibility = 'hidden'; $('faceSave').hidden = true; $('faceSave').disabled = false; $('faceNote').textContent = ''; $('faceChoose').textContent = 'Choose a photo';
   drawFace();
+  // The picture this player has now can be moved and zoomed too: from the photo it was made of when this
+  // phone still has that, otherwise from the small round picture itself.
+  const now = faces[me()]; if (!now || !now.url) return;
+  const kept = stored('facePhoto', null), from = kept && kept.of === now.url && kept.url ? kept : { url: now.url };
+  const i = new Image(); i.onload = () => { if (turn !== pic.turn) return;
+    pic.img = i; pic.zoom = Math.max(1, Math.min(4, +from.zoom || 1)); pic.x = +from.x || 0; pic.y = +from.y || 0; $('faceZoom').value = Math.round(pic.zoom * 100); $('faceZoom').style.visibility = ''; $('faceSave').hidden = false; $('faceChoose').textContent = 'Choose another photo'; drawFace(); };
+  i.src = from.url;
 }
 const faceLeave = () => { localStorage.removeItem('faceAsk'); if (pic.first) boot(); else $('openSettings').onclick(); };
 $('faceBack').onclick = faceLeave;
 $('faceChoose').onclick = () => $('facePick').click();
 $('facePick').onchange = ev => {
   const file = ev.target.files[0]; ev.target.value = ''; if (!file) return;
-  const i = new Image(), url = URL.createObjectURL(file);
-  i.onload = () => { URL.revokeObjectURL(url); pic.img = i; pic.zoom = 1; pic.x = pic.y = 0; $('faceZoom').value = 100; $('faceSave').hidden = false; $('faceChoose').textContent = 'Choose another photo'; drawFace(); };
+  const i = new Image(), url = URL.createObjectURL(file), turn = ++pic.turn;
+  i.onload = () => {
+    // A camera photo is far bigger than the circle: a smaller copy is moved around, so it follows the finger on any phone.
+    const f = Math.min(1, 1200 / Math.min(i.width, i.height), 2400 / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.width * f)); c.height = Math.max(1, Math.round(i.height * f));
+    c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(url); if (turn !== pic.turn) return;
+    pic.img = c; pic.zoom = 1; pic.x = pic.y = 0; $('faceZoom').value = 100; $('faceZoom').style.visibility = ''; $('faceSave').hidden = false; $('faceNote').textContent = ''; $('faceChoose').textContent = 'Choose another photo'; drawFace(); };
   i.onerror = () => { URL.revokeObjectURL(url); $('faceNote').textContent = 'That photo would not open. Try another one.'; };
   i.src = url;
 };
-$('faceZoom').oninput = ev => { pic.zoom = +ev.target.value / 100; drawFace(); };
-$('faceRing').onpointerdown = ev => { if (!pic.img) return; ev.preventDefault(); $('faceRing').setPointerCapture(ev.pointerId); pic.drag = { x: ev.clientX, y: ev.clientY }; };
+$('faceZoom').oninput = ev => { if (pic.img) faceZoomTo(+ev.target.value / 100); };
+// One finger moves the picture, two fingers zoom it.
+$('faceRing').onpointerdown = ev => { if (!pic.img) return; ev.preventDefault(); try { $('faceRing').setPointerCapture(ev.pointerId); } catch (e) {} pic.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); };
 $('faceRing').onpointermove = ev => {
-  if (!pic.drag) return; const k = $('faceC').width / $('faceRing').clientWidth;
-  pic.x += (ev.clientX - pic.drag.x) * k; pic.y += (ev.clientY - pic.drag.y) * k; pic.drag = { x: ev.clientX, y: ev.clientY }; drawFace();
+  const was = pic.touches.get(ev.pointerId); if (!was || !pic.img) return;
+  const k = $('faceC').width / $('faceRing').clientWidth, share = pic.touches.size > 1 ? 2 : 1, apart = () => { const [a, b] = [...pic.touches.values()]; return b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
+  const before = apart(); pic.x += (ev.clientX - was.x) * k / share; pic.y += (ev.clientY - was.y) * k / share; pic.touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  const after = apart(); if (before > 10 && after > 10) faceZoomTo(pic.zoom * after / before); else drawFace();
 };
-$('faceRing').onpointerup = $('faceRing').onpointercancel = () => { pic.drag = null; };
+$('faceRing').onpointerup = $('faceRing').onpointercancel = ev => { pic.touches.delete(ev.pointerId); };
+for (const type of ['touchstart', 'touchmove', 'gesturestart']) $('faceRing').addEventListener(type, ev => ev.preventDefault(), { passive: false });
 $('faceSave').onclick = async () => {
   if (!pic.img) return;
   $('faceSave').disabled = true; $('faceNote').textContent = 'Saving';
@@ -1079,6 +1095,9 @@ $('faceSave').onclick = async () => {
     const blob = await new Promise(ok => small.toBlob(ok, 'image/jpeg', 0.85)), path = 'people/' + me() + '.jpg';
     const sha = await putFile(path, new Uint8Array(await blob.arrayBuffer()), (await tree())[path]);
     faces[me()] = { sha: sha || '', url: await dataUrl(blob) }; keep('faces', faces);
+    // The photo stays on this phone with how it was placed, so it can be adjusted later without choosing it again.
+    try { const w = pic.img.width, h = pic.img.height, f = Math.min(1, 800 / Math.min(w, h), 1600 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * f); c.height = Math.round(h * f); c.getContext('2d').drawImage(pic.img, 0, 0, c.width, c.height);
+      localStorage.facePhoto = JSON.stringify({ of: faces[me()].url, url: c.toDataURL('image/jpeg', 0.85), zoom: pic.zoom, x: pic.x, y: pic.y }); } catch (e) { localStorage.removeItem('facePhoto'); }
     $('faceSave').disabled = false; faceLeave();
   } catch (e) { $('faceSave').disabled = false; $('faceNote').textContent = 'Could not save it: ' + e.message + '.'; }
 };
