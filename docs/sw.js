@@ -1,6 +1,6 @@
 // Keeps the page itself on the device, so the game opens with no connection. Songs are never fetched: they
 // are added from a file on the device and kept in the browser's own storage.
-const CACHE = 'cobra-keys-104';
+const CACHE = 'cobra-keys-105';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png', 'levels.js', 'maker.js', 'logo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
@@ -15,7 +15,17 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let m = {};
   try { m = e.data.json(); } catch (err) {}
-  e.waitUntil(self.registration.showNotification(String(m.title || 'Cobra Keys'), { body: String(m.body || ''), tag: String(m.tag || 'cobra-keys'), renotify: true, icon: 'icon-512.png', badge: 'icon-180.png', data: { open: m.open || '' } }));
+  const note = () => self.registration.showNotification(String(m.title || 'Cobra Keys'), { body: String(m.body || ''), tag: String(m.tag || 'cobra-keys'), renotify: true, icon: 'icon-512.png', badge: 'icon-180.png', data: { open: m.open || '' } });
+  // While the game is open and in front, it shows its own popup: no notification. (An iPhone insists on one
+  // for every message, so there it is shown and taken away again at once.)
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async list => {
+    const open = list.filter(c => c.visibilityState === 'visible');
+    if (!open.length) return note();
+    for (const c of open) c.postMessage({ news: 1 });
+    if (!/iPhone|iPad|iPod|Macintosh/.test(self.navigator.userAgent)) return;
+    await note();
+    for (const n of await self.registration.getNotifications({ tag: String(m.tag || 'cobra-keys') })) n.close();
+  }));
 });
 // Tapping it brings the game to the front, on its 1v1 screen.
 self.addEventListener('notificationclick', e => {

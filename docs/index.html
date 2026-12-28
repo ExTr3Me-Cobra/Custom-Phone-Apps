@@ -45,6 +45,26 @@
   #openDuel.hot .f1 { transform-origin: 50% 100%; animation: flameA .45s ease-in-out infinite alternate; }
   #openDuel.hot .f2 { transform-origin: 50% 100%; animation: flameB .3s ease-in-out infinite alternate; }
   #openDuel.hot .f3 { animation: flameC .9s linear infinite; }
+  /* The same fire elsewhere: in the corner of a game, and on the 1v1 popups. */
+  .fireMark { position: relative; width: 46px; height: 52px; display: flex; align-items: flex-end; justify-content: center; }
+  .fireMark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .fireMark b { position: relative; font-size: 13px; font-weight: 800; color: #fff; text-shadow: 0 0 3px #4a1200, 0 1px 2px #4a1200, 0 0 6px #4a1200; margin-bottom: 7px; letter-spacing: -.02em; }
+  .fireMark .f1 { transform-origin: 50% 100%; animation: flameA .45s ease-in-out infinite alternate; }
+  .fireMark .f2 { transform-origin: 50% 100%; animation: flameB .3s ease-in-out infinite alternate; }
+  .fireMark .f3 { animation: flameC .9s linear infinite; }
+  #gameFire { display: none; position: fixed; right: 10px; top: calc(env(safe-area-inset-top, 0px) + 64px); z-index: 30; pointer-events: none; filter: drop-shadow(0 0 8px rgba(255,122,31,.7)); }
+  #duelPop { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(5,8,6,.82); align-items: center; justify-content: center; padding: 22px; box-sizing: border-box; }
+  #duelPop.on { display: flex; }
+  #duelPop .card { width: 100%; max-width: 340px; background: #131c17; border: 1px solid #ff7a1f; border-radius: 18px; padding: 18px 18px 14px; box-sizing: border-box; text-align: center; box-shadow: 0 0 26px rgba(255,122,31,.35); }
+  #duelPop .card img { width: 62px; height: 62px; border-radius: 50%; object-fit: cover; border: 2px solid #ff7a1f; }
+  #duelPop .card h3 { margin: 10px 0 4px; font-size: 19px; line-height: 1.25; }
+  #duelPop .card button { width: 100%; margin-top: 10px; }
+  /* Picking the song for a 1v1 on the main page: only what helps find a song stays. */
+  #pickBar { display: none; align-items: center; gap: 10px; margin: 10px 0 10px; padding: 10px 12px; border: 1px solid #ff7a1f; border-radius: 12px; background: #2a0f04; }
+  #pickBar b { flex: 1; min-width: 0; font-size: 15px; line-height: 1.3; }
+  #pickBar button { width: auto; flex: none; margin: 0; padding: 8px 14px; }
+  #home.picking #pickBar { display: flex; }
+  #home.picking #plus, #home.picking #openDuel, #home.picking #openRanks, #home.picking #openSettings, #home.picking .row.far, #home.picking .row.proc, #home.picking .row button, #home.picking .row .crownBtn { display: none !important; }
   @keyframes flameA { 0% { transform: scale(1, 1) skewX(-3deg); } 100% { transform: scale(.94, 1.1) skewX(4deg); } }
   @keyframes flameB { 0% { transform: scale(1, .9) skewX(4deg); opacity: .8; } 100% { transform: scale(.9, 1.12) skewX(-5deg); opacity: 1; } }
   @keyframes flameC { 0% { transform: translateY(6px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-9px); opacity: 0; } }
@@ -96,6 +116,7 @@
   .ver { margin-top: auto; padding-top: 18px; text-align: center; color: #5d7366; font-size: 12px; }
   input[type=text], input[type=url] { font: inherit; color: #e9f3ec; background: #121b16; border: 1px solid #2c4034; border-radius: 12px; padding: 12px; width: 100%; box-sizing: border-box; }
   .row.far { opacity: .7; }
+  .row.proc.far { opacity: 1; }
   button:disabled { opacity: .5; }
   button { font: inherit; color: #06140c; background: #2ee66b; border: 0; border-radius: 14px; padding: 14px 18px;
     font-weight: 700; width: 100%; margin-top: 10px; }
@@ -250,6 +271,7 @@
 
 <div id="home" class="screen on">
   <div class="top" style="gap:8px"><!-- The logo is kept but switched off for now: take out display:none to bring it back. --><h1 style="display:none;flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="display:none"></select></label><button id="openFind" title="Search" style="flex:1 1 60px;min-width:44px;height:34px;margin:0;padding:0 10px;border:1px solid #2c4034;background:#131c17;color:#7f9488;border-radius:10px;font-weight:500;font-size:13px;text-align:left;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap"><svg viewBox="0 0 20 20" width="15" height="15" style="flex:none"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#2ee66b" stroke-width="2"/><path d="M13 13l5 5" stroke="#2ee66b" stroke-width="2" stroke-linecap="round"/></svg>Search</button><button id="openDuel" title="1v1"><svg class="fire" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><defs><linearGradient id="fl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#fl)"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg><b>1v1</b><span id="duelBadge"></span></button><button id="openRanks" title="Leaderboards" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #6b5410;background:#1d1806;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 48 48" width="22" height="22"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#f5d547"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#f5d547" stroke-width="2.5"/><path d="M21 27h6v6h-6z M16 34h16v4H16z" fill="#f5d547"/></svg></button><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
+  <div id="pickBar"><b id="pickSay"></b><button class="line" id="pickStop">Cancel</button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
   <input type="file" id="file" multiple hidden>
@@ -436,12 +458,16 @@
   <canvas id="c"></canvas>
   <button id="lineDone" hidden style="position:absolute;left:16px;right:16px;bottom:calc(16px + var(--safe-bottom, env(safe-area-inset-bottom)));z-index:3">Done</button>
   <div id="shade"></div>
+  <div id="gameFire" class="fireMark"></div>
 </div>
 
+<div id="duelPop"></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const show = id => { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); };
+let picking = null;      // set while the main page is used to pick the song for a 1v1: { them }
+const show = id => { if (id !== 'home' && id !== 'find') picking = null; for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
+  document.getElementById('home').classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = 'Pick the song for your 1v1 with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT'];      // Easy is only used by the tutorial
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert' };
 const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5 };
@@ -509,7 +535,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 104;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 105;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1021,7 +1047,8 @@ async function sync() {
     for (const m of far.slice()) {
       if (busy || play || failed.has(m.id)) continue;
       busy = true;
-      try { await getFar(m); far = far.filter(x => x.id !== m.id); got = true; } catch (e) { failed.add(m.id); }
+      farNow = m.id; farSay('Downloading');
+      try { await getFar(m); far = far.filter(x => x.id !== m.id); got = true; } catch (e) { failed.add(m.id); } finally { delete farNotes[m.id]; farNow = null; }
       busy = false;
       if ($('home').classList.contains('on')) { await listSongs(); say(''); }
     }
@@ -1041,9 +1068,10 @@ async function getFar(m, quiet) {
   far = far.filter(x => x.id !== m.id);
 }
 async function fetchFar(m) {
-  if (busy) return; busy = true; failed.delete(m.id);
-  try { await getFar(m); busy = false; await homeAgain(); }
-  catch (e) { busy = false; await listSongs(); say('Could not get that song: ' + e.message + '.'); }
+  if (busy) return; busy = true; failed.delete(m.id); farNow = m.id; farSay('Downloading');
+  const done = () => { delete farNotes[m.id]; farNow = null; busy = false; };
+  try { await getFar(m); done(); await homeAgain(); }
+  catch (e) { done(); failed.add(m.id); await listSongs(); say('Could not get that song: ' + e.message + '.'); }
 }
 const LINK = /https?:\/\/[^\s]*(spotify\.com|spotify\.link|youtube\.com|youtu\.be)[^\s]*/i;
 /**
@@ -1118,7 +1146,12 @@ const PICK_MS = 5 * 60000;      // how long after a song is added its source can
 // ---------------------------------------------------------------- making a song from a music file
 const MAX_MS = 600000, RATE = 22050;
 let pending = null;       // the song being added just now: { title, note }
+// A song that is in the library and on its way onto this phone has a panel of its own too: what is being done
+// with it is written there, not in the line under the buttons.
+let farNow = null; const farNotes = {};
+const farSay = text => { farNotes[farNow] = text; const at = document.querySelector('[data-far="' + farNow + '"]'); if (at) at.textContent = text; };
 const say = text => {
+  if (!pending && farNow) return farSay(text);
   if (!pending) { $('homeNote').textContent = text; return; }
   if (pending.key) return noteOn(pending, text);
   pending.note = text; const at = document.getElementById('procNote'); if (at) at.textContent = text || 'Working on it';
@@ -1226,6 +1259,7 @@ class Engine {
     this.tiles = notes.map(n => ({ t: n[0], lane: n[1], hold: n[2], to: n.length > 3 ? n[3] : n[1], state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 }))
       .sort((a, b) => a.t - b.t);
     for (const t of this.tiles) t.slide = t.to !== t.lane;
+    this.worth = stretch > 1 ? 1.5 : 1;       // at 1.5x speed every tile is worth one and a half times the points
     this.early = Math.floor(380 * stretch); this.late = Math.floor(210 * stretch);
     this.perfectWithin = Math.floor(70 * stretch * keySize); this.greatWithin = Math.floor(140 * stretch * keySize);
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
@@ -1249,7 +1283,7 @@ class Engine {
     if (this.goldAt == null || this.goldState !== 0 || Math.abs(now - this.goldAt) > this.goldWithin) return false;
     this.goldState = 1; this.goldFrom = now; this.goldUntil = now + this.boostMs; return true;
   }
-  add(points) { this.score += points * this.times(this.clock); }
+  add(points) { this.score += Math.round(points * this.times(this.clock) * this.worth); }
   /**
    * Counts a perfect hit. 25 of them start x2 for ten seconds. 25 more while x2 is still running raise it to x4, with
    * a fresh ten seconds in place of what x2 had left. x4 cannot be made longer: it ends when its ten seconds are up.
@@ -1997,8 +2031,8 @@ canvas.addEventListener('pointermove', ev => {
 });
 for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, songNow()); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) return; if (play && play.duel) duelMine('left'); else pause(); if (room) roomUnready(true); });
-addEventListener('pagehide', () => { if (play && play.duel) duelMine('left'); if (room) roomUnready(true); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) return duelWatch(true); if (play && play.duel) duelMine('left'); else pause(); allUnready(); });
+addEventListener('pagehide', () => { if (play && play.duel) duelMine('left'); allUnready(); });
 
 // ---------------------------------------------------------------- the tutorial
 // Short lessons on a little made-up piano tune: taps, holds, wobbling a hold, and slides.
@@ -2110,15 +2144,11 @@ async function listSongs() {
     row.innerHTML = `<div class="swatch bars"><i></i><i></i><i></i><i></i></div><div class="grow"><b>${esc(p.title)}</b><span class="dim" ${p.key ? 'data-proc="' + p.key + '"' : 'id="procNote"'}>${esc(p.note || 'Working on it')}</span></div>`;
     $('songs').appendChild(row);
   }
-  // Songs this player just added stay on top, whatever the genre, until they play a game.
-  const fresh = every.filter(x => x.fresh);
-  for (const s of [...fresh, ...songs.filter(x => !x.fresh)]) {
-    const row = songRow(s, favs);
-    $('songs').appendChild(row);
-  }
-  for (const m of pick === 'All' ? far.slice().sort(byTitle) : []) {
-    const row = document.createElement('div'); row.className = 'row far';
-    row.innerHTML = `<div class="swatch" style="background:#1c2a22">${artTag(m)}</div><div class="grow"><b>${esc(m.title)}</b><span class="dim">${esc(m.artist || '')} · ${failed.has(m.id) ? 'could not download, tap to try again' : 'downloading'}</span></div>`;
+  // Songs on their way from the library: a panel each, on top, whatever the sort.
+  for (const m of far) {
+    const stuck = failed.has(m.id) && farNow !== m.id;
+    const row = document.createElement('div'); row.className = stuck ? 'row far' : 'row proc far';
+    row.innerHTML = `<div class="swatch${artTag(m) ? '' : ' bars'}" style="background:#1c2a22">${artTag(m) || '<i></i><i></i><i></i><i></i>'}</div><div class="grow"><b>${esc(m.title)}</b><span class="dim" data-far="${esc(m.id)}">${esc(stuck ? 'Could not download. Tap to try again' : farNotes[m.id] || (farNow === m.id ? 'Downloading' : 'Waiting for its turn'))}</span></div>`;
     row.onclick = () => fetchFar(m);
     if (canDelete(m)) {       // a song that is only in the library can be deleted from there without getting it first
       const del = document.createElement('button'); del.className = 'plain'; del.textContent = 'Delete'; del.style.cssText = 'width:auto;flex:none;padding:8px 10px';
@@ -2133,8 +2163,15 @@ async function listSongs() {
     }
     $('songs').appendChild(row);
   }
+  // Songs this player just added stay on top, whatever the genre, until they play a game.
+  const fresh = every.filter(x => x.fresh);
+  for (const s of [...fresh, ...songs.filter(x => !x.fresh)]) {
+    const row = songRow(s, favs);
+    $('songs').appendChild(row);
+  }
 }
 function showSheet(s) {
+  if (picking) return duelSong(s);       // a song is being picked for a 1v1: its own page is not opened
   current = s; show('sheet');
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
   if (canDelete(s)) {       // the genre: Cobra may change any song's, everyone else only a song they added
@@ -2261,11 +2298,85 @@ async function duelsRead(t) {
   }
   list.sort((a, b) => (b.invite.at || 0) - (a.invite.at || 0));
   duels = list; keep('duels', list); duelBadge();
+  try { await duelNotice(t); } catch (e) {}
   if ($('duels').classList.contains('on')) duelsShow();
 }
+// ---- 1v1s while you are doing something else in the app. Ready stays while the app is open, so you can play
+// on your own while you wait; an invite or the other player readying up comes as a popup (after the song, if
+// you are in one: until then a flaming 1v1 sits in the corner of the game).
+const readyOn = new Map();          // 1v1 folder -> { ready: when, sha: this player's file }. Gone when the app closes.
+const duelTheirs = {};              // 1v1 folder -> the other player's file, as last read
+let duelRung = stored('duelRung', {}), duelSeen = stored('duelSeen', null), duelAlerts = [], duelShown = null;
+const oppOf = d => d.from === me() ? d.to : d.from, oppNameOf = d => d.from === me() ? d.invite.toName : d.invite.fromName;
+function duelAlert(a) { duelAlerts = duelAlerts.filter(x => !(x.kind === a.kind && x.dir === a.dir)); duelAlerts.push(a); duelPop(); }
+async function duelNotice(t) {
+  if (play && play.duel) return;
+  const first = duelSeen === null; if (first) duelSeen = [];
+  for (const dir of [...readyOn.keys()]) if (!duels.some(d => d.dir === dir)) readyOn.delete(dir);
+  for (const d of duels) {
+    const inRoom = room && room.d.dir === d.dir, mine = t[d.dir + '/' + me() + '.json'], theirs = t[d.dir + '/' + oppOf(d) + '.json'], held = readyOn.get(d.dir);
+    const read = async (who, sha) => { if (!duelDocs.has(sha)) duelDocs.set(sha, await (await gh('/contents/' + d.dir + '/' + who + '.json', { raw: true })).json()); return duelDocs.get(sha) || {}; };
+    if (held && !inRoom && mine) held.sha = mine;
+    else if (!held && !inRoom && mine) {        // a ready left over from before the app was closed: taken away
+      try { if ((await read(me(), mine)).ready) await gh('/contents/' + d.dir + '/' + me() + '.json', { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes('{}')), sha: mine }) }); } catch (e) {}
+    }
+    let doc = {}; try { if (theirs) doc = await read(oppOf(d), theirs); } catch (e) { continue; }
+    duelTheirs[d.dir] = doc;
+    if (d.to === me() && !duelSeen.includes(d.dir)) { duelSeen.push(d.dir); if (!first && !inRoom && !$('duels').classList.contains('on')) duelAlert({ kind: 'invite', dir: d.dir }); }
+    const last = duelRung[d.dir] || {};
+    if (doc.ready && (doc.ready !== last.ready || (doc.here && doc.here !== last.here))) { duelRung[d.dir] = { ready: doc.ready, here: doc.here || 0 }; if (!inRoom) duelAlert({ kind: 'ready', dir: d.dir }); }
+  }
+  for (const dir in duelRung) if (!duels.some(d => d.dir === dir)) delete duelRung[dir];
+  duelSeen = duelSeen.filter(dir => duels.some(d => d.dir === dir));
+  keep('duelRung', duelRung); keep('duelSeen', duelSeen);
+  duelAlerts = duelAlerts.filter(a => a.kind === 'lost' || (duels.some(d => d.dir === a.dir) && (a.kind !== 'ready' || (duelTheirs[a.dir] || {}).ready)));
+  if (duelShown && !duelAlerts.includes(duelShown)) { duelShown = null; $('duelPop').classList.remove('on'); }
+  duelPop();
+}
+const fireSvg = id => `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#${id})"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg><b>1v1</b>`;
+$('gameFire').innerHTML = fireSvg('flG');
+/** Shows the next waiting popup, when the player is not in the middle of something. In a game: the flaming logo instead. */
+function duelPop() {
+  const on = (document.querySelector('.screen.on') || {}).id, inGame = on === 'game' || on === 'tap';
+  $('gameFire').style.display = inGame && duelAlerts.some(a => a.kind !== 'lost') ? 'flex' : 'none';
+  if (duelShown || !duelAlerts.length || inGame || on === 'room' || on === 'signin' || on === 'face' || !signedIn()) return;
+  const a = duelShown = duelAlerts[0], d = duels.find(x => x.dir === a.dir), done = () => { duelAlerts = duelAlerts.filter(x => x !== a); duelShown = null; $('duelPop').classList.remove('on'); setTimeout(duelPop, 250); };
+  if (a.kind !== 'lost' && !d) return done();
+  const head = a.kind === 'lost' ? '' : `<div style="display:flex;align-items:center;justify-content:center;gap:12px"><img src="${faceOf(oppOf(d))}" alt="" draggable="false"><div class="fireMark">${fireSvg('flP')}</div></div>`;
+  const about = a.kind === 'lost' ? '' : `<div class="dim">${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}</div>`;
+  $('duelPop').innerHTML = `<div class="card">${head}` + (a.kind === 'invite' ? `<h3>${esc(oppNameOf(d))} invited you to a 1v1</h3>${about}<button id="popYes">Open invite</button><button class="line" id="popNo">Later</button>` :
+    a.kind === 'ready' ? `<h3>${esc(oppNameOf(d))} is ready for your 1v1</h3>${about}<button id="popYes">Start 1v1</button><button class="line" id="popNo">Skip for now</button>` :
+    `<h3>You are no longer ready</h3><div class="dim" style="line-height:1.4">You left Cobra Keys, so your ready was taken away. Ready up again when you want to play your 1v1.</div><button id="popNo">OK</button>`) + '</div>';
+  $('duelPop').classList.add('on');
+  $('popNo').onclick = () => { done();
+    if (a.kind === 'ready' && readyOn.has(a.dir)) { const held = readyOn.get(a.dir);      // still ready, and the other player is told it will be a while
+      gh('/contents/' + a.dir + '/' + me() + '.json', { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify({ ready: held.ready, skip: Date.now() }))), sha: held.sha || undefined }) })
+        .then(async r => { if (r.ok && readyOn.get(a.dir) === held) held.sha = (await r.json()).content.sha; }).catch(() => {}); } };
+  if ($('popYes')) $('popYes').onclick = async () => { done(); hush();
+    if (a.kind === 'ready' && !readyOn.has(d.dir)) { if ((await allSongs()).some(x => x.id === d.invite.song)) readyOn.set(d.dir, { ready: Date.now(), sha: null });
+      else { showRoom(d); room.note = 'This song is not on this phone yet. Open the main page and let it download, then come back.'; return roomSay(); } }
+    showRoom(d); };
+}
+setInterval(duelPop, 1000);
+// Looks for news about 1v1s every few seconds while the app is open. Asking "has anything in the library
+// changed?" costs nothing while the answer is no; only a yes is followed by a proper look.
+let watchTag = '', watching = false;
+async function duelWatch(now) {
+  if (watching || !signedIn() || !localStorage.who || document.hidden || room || syncing || (play && play.duel)) return;
+  watching = true;
+  try {
+    let changed = !!now || !watchTag, tag = watchTag;
+    try {
+      const r = await fetch('https://api.github.com/repos/' + repo() + '/git/ref/heads/main', { cache: 'no-store', headers: { Authorization: 'Bearer ' + localStorage.libKey, Accept: 'application/vnd.github+json', 'If-None-Match': watchTag || '"-"' } });
+      if (r.status !== 304) { tag = r.ok && r.headers.get('etag') || ''; changed = changed || tag !== watchTag || !tag; }
+    } catch (e) { changed = true; }
+    if (changed) { await duelsRead(await tree()); watchTag = tag; }
+  } catch (e) {} finally { watching = false; }
+}
+setInterval(() => duelWatch(), 10000);
 function duelsShow() {
   const row = d => { const mine = d.from === me(), who = mine ? d.to : d.from, name = mine ? d.invite.toName : d.invite.fromName;
-    return `<div class="rank" data-dir="${esc(d.dir)}"><img src="${faceOf(who)}" alt="" draggable="false"><b>${esc(mine ? name : name + ' invited you to a 1v1')}<small>${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
+    return `<div class="rank" data-dir="${esc(d.dir)}"><img src="${faceOf(who)}" alt="" draggable="false"><b>${esc(mine ? name : name + ' invited you to a 1v1')}<small>${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}${readyOn.has(d.dir) ? ' · You are ready' : ''}${(duelTheirs[d.dir] || {}).ready ? ' · ' + esc(name) + ' is ready' : ''}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
   const inc = duels.filter(d => d.to === me()), out = duels.filter(d => d.from === me());
   $('duelIn').innerHTML = inc.map(row).join('') || '<div class="dim">No one has invited you yet.</div>';
   $('duelOut').innerHTML = out.map(row).join('') || '<div class="dim">You have not invited anyone.</div>';
@@ -2332,7 +2443,7 @@ $('pushSet').onclick = () => pushIsOn() ? pushOff() : pushOn();
 $('pushAsk').onclick = pushOn;
 // Tapping a notification opens the 1v1 screen.
 const fromNote = () => { if (signedIn() && !play && !$('room').classList.contains('on')) showDuels(); };
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.open === '1v1') fromNote(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.open === '1v1') fromNote(); if (ev.data && ev.data.news) duelWatch(true); });
 $('openDuel').onclick = () => showDuels();
 $('duelsBack').onclick = showHome;
 for (const id of ['duelIn', 'duelOut']) $(id).onclick = ev => { const at = ev.target.closest('.rank[data-dir]'), d = at && duels.find(x => x.dir === at.dataset.dir); if (d) showRoom(d); };
@@ -2343,43 +2454,55 @@ $('duelNew').onclick = async () => {
   const others = rankRows(0).filter(p => p.who !== me());
   if (!others.length) return note('There is no one else to invite yet.');
   if (duels.filter(d => d.from === me()).length >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
-  const songs = (await allSongs()).filter(x => x.levels && x.levels.levels).sort((a, b) => a.title.localeCompare(b.title));
-  if (!songs.length) return note('There are no songs to play yet.');
-  pickFrom('Invite who?', others.map(p => [p.who, p.name]), null, who => { const them = others.find(p => p.who === who);
-    pickFrom('Which song?', songs.map(x => [x.id, x.title + (x.artist ? ' · ' + x.artist : '')]), null, id => { const song = songs.find(x => x.id === id);
-      const diffs = DIFFS.filter(k => (song.levels.levels[k] || []).length >= 4);
-      pickFrom('Which difficulty?', diffs.map(k => [k, LABEL[k] + ' · ' + song.levels.levels[k].length + ' tiles']), null, async key => {
-        note('Sending the invite');
-        try {
-          const t = await tree(); let out = 0, theirs = 0;
-          for (const path in t) { const m = DUEL_DIR.exec(path); if (m) { if (m[2] === me()) out++; if (m[3] === who) theirs++; } }
-          if (out >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
-          if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
-          const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-          await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: localStorage.who, toName: them.name, song: song.id, title: song.title, key, at: Date.now() })));
-          await duelsRead(await tree()); note('Invite sent to ' + them.name + '. It is in your queue below.');
-        } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
-      }); }); });
+  if (!(await allSongs()).some(x => x.levels && x.levels.levels)) return note('There are no songs to play yet.');
+  // Who, then the song (picked on the main page, with its sort and search), then the difficulty.
+  pickFrom('Invite who?', others.map(p => [p.who, p.name]), null, who => { picking = { them: others.find(p => p.who === who) }; showHome(); });
 };
+$('pickStop').onclick = () => showDuels();
+function duelSong(song) {
+  const them = picking && picking.them, who = them && them.who; if (!them) return;
+  const note = text => { $('duelNote').textContent = text; };
+  const diffs = DIFFS.filter(k => ((song.levels && song.levels.levels || {})[k] || []).length >= 4);
+  if (!diffs.length) return;
+  pickFrom('Which difficulty?', diffs.map(k => [k, LABEL[k] + ' · ' + song.levels.levels[k].length + ' tiles']), null, async key => {
+    showDuels('Sending the invite');
+    try {
+      const t = await tree(); let out = 0, theirs = 0;
+      for (const path in t) { const m = DUEL_DIR.exec(path); if (m) { if (m[2] === me()) out++; if (m[3] === who) theirs++; } }
+      if (out >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
+      if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
+      const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: localStorage.who, toName: them.name, song: song.id, title: song.title, key, at: Date.now() })));
+      await duelsRead(await tree()); note('Invite sent to ' + them.name + '. It is in your queue below.');
+    } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
+  });
+}
 // ---- the room: one 1v1, open on screen. Both players have to be here and ready for it to begin.
 function showRoom(d) {
   const host = d.from === me();
-  room = { d, host, opp: host ? d.to : d.from, oppName: host ? d.invite.toName : d.invite.fromName, ready: false, mine: {}, theirs: {}, theirsSha: null, pc: null, note: '' };
+  const held = readyOn.get(d.dir);      // ready from before: it stays while the app is open
+  room = { d, host, opp: host ? d.to : d.from, oppName: host ? d.invite.toName : d.invite.fromName, ready: !!held, mine: {}, mineSha: held && held.sha, theirs: duelTheirs[d.dir] || {}, theirsSha: null, pc: null, note: '' };
+  duelAlerts = duelAlerts.filter(a => a.dir !== d.dir);
   show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
   $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(localStorage.who)}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
     <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · Traditional 1v1</div>
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
-    <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">The match starts by itself once you are both ready. Leaving this screen or the app takes your ready away.</div>`;
+    <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">The match starts once you are both ready and both on this screen. You stay ready when you go elsewhere in Cobra Keys, and you are called back when the other player is ready. Leaving or closing the app takes your ready away.</div>`;
   $('roomReady').onclick = async () => { const r = room; if (!r || r.started) return; if (r.ready) return roomUnready(false);
     if (!(await allSongs()).some(x => x.id === r.d.invite.song)) { r.note = 'This song is not on this phone yet. Open the main page and let it download, then come back.'; return roomSay(); }
-    r.ready = true; r.note = ''; r.bothAt = 0; roomSay(); try { await roomWrite(r, { ready: Date.now() }); } catch (e) {} roomTick(); };
-  roomSay(); room.timer = setInterval(roomTick, 2500); roomTick();
+    const at = Date.now(); readyOn.set(r.d.dir, { ready: at, sha: r.mineSha }); r.ready = true; r.note = ''; r.bothAt = 0; roomSay(); try { await roomWrite(r, { ready: at, here: at }); } catch (e) {} roomTick(); };
+  roomSay(); room.timer = setInterval(roomTick, 2500);
+  if (held) { const r = room; roomWrite(r, { ready: held.ready, here: Date.now() }).catch(() => {}).then(() => { if (room === r) roomTick(); }); } else roomTick();
 }
 function roomSay() {
   const r = room; if (!r) return; const theirs = !!r.theirs.ready;
   $('roomMe').classList.toggle('ready', r.ready); $('roomThem').classList.toggle('ready', theirs);
   $('roomReady').textContent = r.ready ? 'Not ready' : 'Ready up'; $('roomReady').className = r.ready ? 'line' : '';
-  $('roomState').textContent = r.note || (r.ready && theirs ? 'Both ready. Connecting your phones' : r.ready ? 'You are ready. Waiting for ' + r.oppName : theirs ? r.oppName + ' is ready and waiting for you' : 'Neither of you is ready yet');
+  const there = theirs && !!r.theirs.here, skipped = theirs && (r.theirs.skip || 0) > (r.mine.here || 0);
+  $('roomState').textContent = r.note || (r.ready && there ? 'Both ready. Connecting your phones' :
+    r.ready && skipped ? r.oppName + ' is ready, but chose to skip for now. The match starts when they come to this screen.' :
+    r.ready && theirs ? r.oppName + ' is ready and is being called to this screen.' :
+    r.ready ? 'You are ready. Waiting for ' + r.oppName : there ? r.oppName + ' is ready and waiting for you' : theirs ? r.oppName + ' is ready. Ready up and they are called over.' : 'Neither of you is ready yet');
 }
 const roomPath = (r, who) => r.d.dir + '/' + who + '.json';
 async function roomWrite(r, doc, keepalive) {
@@ -2387,14 +2510,23 @@ async function roomWrite(r, doc, keepalive) {
   const send = sha => gh('/contents/' + roomPath(r, me()), { method: 'PUT', keepalive, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify(doc))), sha }) });
   let res = await send(r.mineSha);
   if (!res.ok && !keepalive) { try { r.mineSha = (await tree())[roomPath(r, me())]; } catch (e) {} res = await send(r.mineSha); }
-  if (res.ok) r.mineSha = (await res.json()).content.sha;
+  if (res.ok) { r.mineSha = (await res.json()).content.sha; const held = readyOn.get(r.d.dir); if (held) held.sha = r.mineSha; }
 }
 function roomClose(r) { try { if (r.ch) r.ch.close(); } catch (e) {} try { if (r.pc) r.pc.close(); } catch (e) {} r.pc = null; r.ch = null; r.answered = false; r.n = null; r.bothAt = 0; }
 /** Takes this player's ready away: asked for, or because the app went to the back or closed. */
-function roomUnready(leaving) { const r = room; if (!r || r.started || !r.ready) return; r.ready = false; r.note = leaving ? 'Your ready was taken away because you left the app.' : ''; roomClose(r); roomSay(); roomWrite(r, {}, leaving).catch(() => {}); }
-function roomLeave() { const r = room; if (!r) return; roomUnready(false); clearInterval(r.timer); roomClose(r); room = null; }
+function roomUnready(leaving) { const r = room; if (!r || r.started || !r.ready) return; r.ready = false; readyOn.delete(r.d.dir); r.note = leaving ? 'Your ready was taken away because you left the app.' : ''; roomClose(r); roomSay(); roomWrite(r, {}, leaving).catch(() => {}); }
+/** Going elsewhere in the app: the ready stays, only "I am on this screen" goes. */
+function roomLeave() { const r = room; if (!r) return; clearInterval(r.timer); roomClose(r); room = null; const held = readyOn.get(r.d.dir); if (held && !r.started) roomWrite(r, { ready: held.ready }).catch(() => {}); }
+/** The app went to the back or was closed: every ready of this player is taken away. */
+function allUnready() {
+  const r = room, n = readyOn.size;
+  for (const [dir, v] of readyOn) if (!(r && r.d.dir === dir)) gh('/contents/' + dir + '/' + me() + '.json', { method: 'PUT', keepalive: true, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes('{}')), sha: v.sha || undefined }) }).catch(() => {});
+  if (r) roomUnready(true);
+  readyOn.clear();
+  if (n && !(r && n === 1)) duelAlert({ kind: 'lost', dir: '' });
+}
 $('roomBack').onclick = () => { roomLeave(); showDuels(); };
-$('roomDrop').onclick = async () => { const r = room; if (!r || r.started) return; const dir = r.d.dir; r.ready = false; clearInterval(r.timer); roomClose(r); room = null;
+$('roomDrop').onclick = async () => { const r = room; if (!r || r.started) return; const dir = r.d.dir; r.ready = false; readyOn.delete(dir); clearInterval(r.timer); roomClose(r); room = null;
   duels = duels.filter(x => x.dir !== dir); keep('duels', duels); showDuels(r.host ? 'Invite cancelled.' : 'Invite declined.'); await duelDrop(dir); duelsLook(); };
 const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] };
 /** Waits until the phone has listed the ways it can be reached (a few seconds at most), then gives its side of the link. */
@@ -2404,26 +2536,26 @@ async function roomTick() {
   const r = room; if (!r || r.busy || r.started) return; r.busy = true;
   try {
     const t = await tree(); if (room !== r || r.started) return;
-    if (!t[r.d.dir + '/invite.json']) { clearInterval(r.timer); roomClose(r); room = null; duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels(r.oppName + (r.host ? ' declined that 1v1.' : ' cancelled that 1v1.')); }
+    if (!t[r.d.dir + '/invite.json']) { clearInterval(r.timer); roomClose(r); room = null; readyOn.delete(r.d.dir); duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels(r.oppName + (r.host ? ' declined that 1v1.' : ' cancelled that 1v1.')); }
     r.mineSha = t[roomPath(r, me())]; const ts = t[roomPath(r, r.opp)] || null;
     if (ts !== r.theirsSha) { r.theirs = ts ? await (await gh('/contents/' + roomPath(r, r.opp), { raw: true })).json() : {}; r.theirsSha = ts; }
     if (room !== r || r.started) return;
     const now = Date.now(), away = async () => {      // their ready is left over from before: they are not here
       await gh('/contents/' + roomPath(r, r.opp), { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes('{}')), sha: r.theirsSha || undefined }) });
       r.theirs = {}; roomClose(r); r.note = r.oppName + ' is not here right now. You are still ready, and the match starts when they ready up.'; };
-    if (!r.ready || !r.theirs.ready) { if (r.pc) roomClose(r); if (r.theirs.ready || !r.ready) r.note = r.note && !r.ready ? r.note : ''; }
+    if (!r.ready || !r.theirs.ready || !r.theirs.here) { if (r.pc) roomClose(r); if (r.theirs.ready || !r.ready) r.note = r.note && !r.ready ? r.note : ''; }
     else {
       r.note = ''; if (!r.bothAt) r.bothAt = now;
       if (r.host) {
         if (!r.pc) { r.pc = new RTCPeerConnection(ICE); roomWire(r, r.pc.createDataChannel('duel')); r.n = now.toString(36);
-          await r.pc.setLocalDescription(await r.pc.createOffer()); await gathered(r.pc); await roomWrite(r, { ready: r.mine.ready, offer: r.pc.localDescription.sdp, n: r.n }); r.offerAt = Date.now(); }
+          await r.pc.setLocalDescription(await r.pc.createOffer()); await gathered(r.pc); await roomWrite(r, { ready: r.mine.ready, here: r.mine.here, offer: r.pc.localDescription.sdp, n: r.n }); r.offerAt = Date.now(); }
         else if (!r.answered && r.theirs.answer && r.theirs.n === r.n) { r.answered = true; r.answerAt = now; await r.pc.setRemoteDescription({ type: 'answer', sdp: r.theirs.answer }); }
         else if (!r.answered && now - r.offerAt > 25000) await away();
         else if (r.answered && now - r.answerAt > 15000) { await roomWrite(r, { ...r.mine, go: r.n }); roomStart(r, false); }      // both are here, but the phones cannot reach each other directly
       } else {
         if (r.theirs.offer && r.theirs.n !== r.n) { roomClose(r); r.bothAt = now; r.n = r.theirs.n; r.pc = new RTCPeerConnection(ICE); r.pc.ondatachannel = ev => roomWire(r, ev.channel);
           await r.pc.setRemoteDescription({ type: 'offer', sdp: r.theirs.offer }); await r.pc.setLocalDescription(await r.pc.createAnswer()); await gathered(r.pc);
-          await roomWrite(r, { ready: r.mine.ready, answer: r.pc.localDescription.sdp, n: r.n }); }
+          await roomWrite(r, { ready: r.mine.ready, here: r.mine.here, answer: r.pc.localDescription.sdp, n: r.n }); }
         else if (r.theirs.go && r.theirs.go === r.n) roomStart(r, false);
         else if (!r.theirs.offer && now - r.bothAt > 25000) await away();
       }
@@ -2432,7 +2564,7 @@ async function roomTick() {
 }
 /** Both are ready and here: the match begins. [live]: the phones are linked directly. */
 async function roomStart(r, live) {
-  if (r.started) return; r.started = true; clearInterval(r.timer); room = null;
+  if (r.started) return; r.started = true; clearInterval(r.timer); room = null; readyOn.delete(r.d.dir);
   const song = (await allSongs()).find(x => x.id === r.d.invite.song), img = who => { const i = new Image(); i.src = faceOf(who); return i; };
   if (!song) { roomClose(r); return showDuels('That song is not on this phone.'); }
   const d = duelNext = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key,
@@ -2983,6 +3115,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if (on === 'find') { $('findBack').click(); return; }
     if (on === 'profile') { $('profileBack').click(); return; }
     if (on === 'room') { $('roomBack').click(); return; }
+    if (on === 'home' && picking) { $('pickStop').click(); return; }
     if (on === 'duels') { $('duelsBack').click(); return; }
     if (on === 'ranks') { $('ranksBack').click(); return; }
     if (on === 'face') { $('faceBack').click(); return; }
