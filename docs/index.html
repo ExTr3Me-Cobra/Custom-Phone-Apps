@@ -665,7 +665,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 145;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 146;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3266,7 +3266,7 @@ function showArms(song, key) {
     const n = picked.size, left = count - n;
     $('armsCount').textContent = count; $('armsRec').textContent = 'For each player. Recommended: ' + usual; $('armsLess').disabled = count <= 1; $('armsMore').disabled = count >= most;
     $('armsRandom').classList.toggle('on', !n); for (const b of $('armsAll').children) { const on = picked.has(b.dataset.k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.disabled = !on && left <= 0; }
-    $('armsLeft').textContent = !n ? 'Or choose your own arsenals' : left > 0 ? left + ' left to choose' : 'All chosen';
+    $('armsLeft').textContent = !n ? 'Or choose custom arsenals for the both of you' : left > 0 ? left + ' left to choose' : 'All chosen';
   };
   // Fewer than are chosen: the last ones chosen go.
   const step = by => { count = Math.max(1, Math.min(most, count + by)); while (picked.size > count) picked.delete([...picked].pop()); say(); };
