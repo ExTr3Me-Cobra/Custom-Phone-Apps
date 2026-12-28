@@ -52,7 +52,7 @@
   .fireMark .f1 { transform-origin: 50% 100%; animation: flameA .45s ease-in-out infinite alternate; }
   .fireMark .f2 { transform-origin: 50% 100%; animation: flameB .3s ease-in-out infinite alternate; }
   .fireMark .f3 { animation: flameC .9s linear infinite; }
-  #gameFire { display: none; position: fixed; right: 10px; top: calc(env(safe-area-inset-top, 0px) + 64px); z-index: 30; pointer-events: none; filter: drop-shadow(0 0 8px rgba(255,122,31,.7)); }
+  #gameFire { display: none; position: fixed; left: 12px; top: calc(env(safe-area-inset-top, 0px) + 14px); transform: scale(2); transform-origin: 0 0; z-index: 30; pointer-events: none; filter: drop-shadow(0 0 8px rgba(255,122,31,.7)); }
   #duelPop { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(5,8,6,.82); align-items: center; justify-content: center; padding: 22px; box-sizing: border-box; }
   #duelPop.on { display: flex; }
   #duelPop .card { width: 100%; max-width: 340px; background: #131c17; border: 1px solid #ff7a1f; border-radius: 18px; padding: 18px 18px 14px; box-sizing: border-box; text-align: center; box-shadow: 0 0 26px rgba(255,122,31,.35); }
@@ -64,7 +64,7 @@
   #pickBar b { flex: 1; min-width: 0; font-size: 15px; line-height: 1.3; }
   #pickBar button { width: auto; flex: none; margin: 0; padding: 8px 14px; }
   #home.picking #pickBar { display: flex; }
-  #home.picking #plus, #home.picking #openDuel, #home.picking #openRanks, #home.picking #openSettings, #home.picking .row.far, #home.picking .row.proc, #home.picking .row button, #home.picking .row .crownBtn { display: none !important; }
+  #home.picking #openDuel, #home.picking #openRanks, #home.picking #openSettings, #home.picking .row button { display: none !important; }
   @keyframes flameA { 0% { transform: scale(1, 1) skewX(-3deg); } 100% { transform: scale(.94, 1.1) skewX(4deg); } }
   @keyframes flameB { 0% { transform: scale(1, .9) skewX(4deg); opacity: .8; } 100% { transform: scale(.9, 1.12) skewX(-5deg); opacity: 1; } }
   @keyframes flameC { 0% { transform: translateY(6px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-9px); opacity: 0; } }
@@ -333,7 +333,6 @@
   <button class="mode" id="duelNew"><b>Traditional 1v1</b><small>You pick the song. Both play it at the same time. Highest score wins, and the match ends early if someone dies.</small></button>
   <button class="mode" disabled><b>Battle 1v1</b><small>Coming later</small></button>
   <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
-  <button class="line" id="pushAsk" style="display:none;margin-top:4px">Notify me about invites</button>
   <h3 class="cap">Invites for you <span id="duelInN"></span></h3><div id="duelIn"></div>
   <h3 class="cap">Invites you sent <span id="duelOutN"></span></h3><div id="duelOut"></div>
 </div>
@@ -435,6 +434,12 @@
   <div class="dim" id="faceNote" style="margin-top:10px"></div>
 </div>
 
+<div id="perm" class="screen">
+  <h2 style="margin:26px 0 6px">Before you play</h2>
+  <div class="dim" style="line-height:1.4">Cobra Keys needs these turned on. It cannot be used without them.</div>
+  <div class="set" id="permPushRow"><label>Notifications</label><div class="dim">So you hear about 1v1 invites, and when the other player is ready.</div><button id="permPush" style="margin-top:8px">Allow notifications</button><div class="dim" id="permPushNote" style="margin-top:6px;color:#ffb37a;line-height:1.4"></div></div>
+  <div class="set" id="permMoveRow"><label>Motion</label><div class="dim">For the gold bar: it is caught with a quick jerk of the phone.</div><button id="permMove" style="margin-top:8px">Allow motion</button><div class="dim" id="permMoveNote" style="margin-top:6px;color:#ffb37a;line-height:1.4"></div></div>
+</div>
 <div id="signin" class="screen">
   <h1>Cobra Keys</h1>
   <div class="dim">Sign in with the invite you were given. Opening the invite link fills this in for you.</div>
@@ -535,7 +540,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 105;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 106;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -684,6 +689,7 @@ async function people(t) {
     try { docs[t[path]] = scoreDocs[t[path]] || await (await gh('/contents/' + path, { raw: true })).json(); } catch (e) { continue; }
     (files[m[1]] = files[m[1]] || {})[m[2]] = docs[t[path]];
   }
+  await liftFast(files);
   // This player's own scores: the best of what this device and the library know, written to both.
   for (const x of await allSongs()) {
     const now = t['songs/' + x.id + '/levels.json']; if (!now || now !== x.levelsHash) continue;
@@ -1005,6 +1011,18 @@ async function wipeOldExpert() {
   keep('board', board); keep('leaders', leaders);
   localStorage.wipedExpert = '1';
 }
+/** Scores made at 1.5x speed before tiles there were worth 1.5x: brought up to the new worth, once per device.
+ *  [files]: the score files in the library, already brought up. A score here that equals the library's was learnt from it and is left. */
+const FAST_KEY = /@1\.5$/;
+async function liftFast(files) {
+  if (localStorage.liftedFast) return;
+  for (const x of await allSongs()) { const ks = Object.keys(x.best || {}).filter(k => FAST_KEY.test(k)); if (!ks.length) continue;
+    const lib = ((files[x.id] || {})[me()] || {}).best || {}, best = { ...x.best }; let changed = false;
+    for (const k of ks) if (best[k].score !== lib[k]) { best[k] = { ...best[k], score: Math.round(best[k].score * 1.5) }; changed = true; }
+    if (changed) await putSong({ ...x, best }); }
+  plays = plays.map(e => FAST_KEY.test(e.key || '') && !e.duel ? { ...e, score: Math.round((e.score || 0) * 1.5) } : e); keep('plays', plays);
+  localStorage.liftedFast = '1';
+}
 async function sync() {
   if (!signedIn() || syncing || busy) return;
   syncing = true;
@@ -1030,7 +1048,7 @@ async function sync() {
     }
     try { await people(t); } catch (e) {}
     try { await duelsRead(t); } catch (e) {}
-    try { await pushKeep(t); } catch (e) {}
+    pushKeep(t).catch(() => {});
     try { await flushPlays(t); } catch (e) {}
     try { await genres(t); } catch (e) {}
     const list = [];
@@ -2333,13 +2351,23 @@ async function duelNotice(t) {
   if (duelShown && !duelAlerts.includes(duelShown)) { duelShown = null; $('duelPop').classList.remove('on'); }
   duelPop();
 }
+/** Writes this player's ready again for every 1v1 they are ready on, with something added (such as "in a song"). */
+let marking1v1 = Promise.resolve();
+function readyMark(extra) {
+  marking1v1 = marking1v1.then(async () => { for (const [dir, held] of [...readyOn]) { if (room && room.d.dir === dir) continue;
+    try { const r = await gh('/contents/' + dir + '/' + me() + '.json', { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify({ ready: held.ready, ...extra }))), sha: held.sha || undefined }) });
+      if (r.ok && readyOn.get(dir) === held) held.sha = (await r.json()).content.sha; } catch (e) {} } });
+}
 const fireSvg = id => `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#${id})"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg><b>1v1</b>`;
 $('gameFire').innerHTML = fireSvg('flG');
 /** Shows the next waiting popup, when the player is not in the middle of something. In a game: the flaming logo instead. */
 function duelPop() {
   const on = (document.querySelector('.screen.on') || {}).id, inGame = on === 'game' || on === 'tap';
-  $('gameFire').style.display = inGame && duelAlerts.some(a => a.kind !== 'lost') ? 'flex' : 'none';
-  if (duelShown || !duelAlerts.length || inGame || on === 'room' || on === 'signin' || on === 'face' || !signedIn()) return;
+  // Going into a song on your own while ready, and coming out of it: the other player is told.
+  const solo = inGame && !(play && play.duel);
+  if (solo !== duelPop.solo) { duelPop.solo = solo; if (readyOn.size) readyMark(solo ? { playing: Date.now() } : {}); }
+  $('gameFire').style.display = inGame && duelAlerts.some(a => a.kind !== 'lost') ? 'flex' : 'none'; $('gameFire').style.marginTop = play && play.duel ? '120px' : '';      // in a 1v1, under the lead bar
+  if (duelShown || !duelAlerts.length || inGame || on === 'room' || on === 'signin' || on === 'face' || on === 'perm' || !signedIn()) return;
   const a = duelShown = duelAlerts[0], d = duels.find(x => x.dir === a.dir), done = () => { duelAlerts = duelAlerts.filter(x => x !== a); duelShown = null; $('duelPop').classList.remove('on'); setTimeout(duelPop, 250); };
   if (a.kind !== 'lost' && !d) return done();
   const head = a.kind === 'lost' ? '' : `<div style="display:flex;align-items:center;justify-content:center;gap:12px"><img src="${faceOf(oppOf(d))}" alt="" draggable="false"><div class="fireMark">${fireSvg('flP')}</div></div>`;
@@ -2389,18 +2417,17 @@ function showDuels(note) { show('duels'); $('duelNote').textContent = note || ''
 // leaves its address for them in the library (push/subs/<player>/), and the helper, which watches the 1v1s,
 // tells that phone about an invite or about the other player being ready.
 const pushCan = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const pushIsOn = () => pushCan() && Notification.permission === 'granted' && !!localStorage.pushOn;
+const pushIsOn = () => pushCan() && Notification.permission === 'granted' && !localStorage.pushOff;
 const iPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const fromB64 = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 function pushShow(note) {
   const on = pushIsOn();
   $('pushSet').textContent = on ? 'Turn off notifications' : 'Turn on notifications';
-  $('pushAsk').style.display = on || !signedIn() ? 'none' : '';
   if (note !== undefined) { $('pushNote').textContent = note; if ($('duels').classList.contains('on') && note) $('duelNote').textContent = note; }
 }
 // Gives this phone's address to the library, for the player signed in on it. [t] is the library's list of files.
 async function pushSave(t) {
-  const reg = await navigator.serviceWorker.ready;
+  const reg = await navigator.serviceWorker.getRegistration(); if (!reg) throw new Error('not ready yet');
   const key = (await (await gh('/contents/push/key.json', { raw: true })).json()).key;
   let sub = await reg.pushManager.getSubscription();
   if (sub && localStorage.pushKey !== key) { await sub.unsubscribe(); sub = null; }       // the helper was set up anew: its old key is no use
@@ -2415,7 +2442,7 @@ async function pushOn() {
   if (!signedIn() || !localStorage.who) return pushShow('Sign in first.');
   if (!pushCan()) return pushShow(iPhone() ? 'On an iPhone this only works from the Home Screen: in Safari tap Share, then Add to Home Screen, open Cobra Keys from there and try again.' : 'This browser cannot show notifications.');
   if (!navigator.serviceWorker.controller && !(await navigator.serviceWorker.getRegistration())) return pushShow('Notifications are not ready yet. Close Cobra Keys, open it again and try once more.');
-  pushShow('Asking...');
+  localStorage.removeItem('pushOff'); pushShow('Asking...');
   let t;
   try { t = await tree(); } catch (e) { return pushShow('Could not turn on notifications: ' + e.message + '.'); }
   if (!t['push/key.json']) return pushShow('The PC helper has to be updated first. Notifications are sent by it.');
@@ -2425,7 +2452,7 @@ async function pushOn() {
   catch (e) { pushShow('Could not turn on notifications' + (navigator.brave ? '. In Brave, open Settings, then Privacy and security, and turn on "Use Google services for push messaging". Then try again.' : ': ' + (e.message || 'the phone refused') + '.')); }
 }
 async function pushOff(quiet) {
-  const path = localStorage.pushOn; localStorage.removeItem('pushOn');
+  const path = localStorage.pushOn; localStorage.removeItem('pushOn'); if (!quiet) localStorage.pushOff = '1';
   try { const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) {}
   try { if (path) { const t = await tree(); await dropFile(path, t[path]); } } catch (e) {}
   if (!quiet) pushShow('Notifications are off for this phone.');
@@ -2436,11 +2463,27 @@ async function pushKeep(t) {
   if (!pushIsOn() || !localStorage.who) return;
   const key = t['push/key.json'], want = localStorage.pushOn;
   if (!key) return;
-  if (t[want] && want.startsWith('push/subs/' + me() + '/') && localStorage.pushKeySha === key) return;
+  if (want && t[want] && want.startsWith('push/subs/' + me() + '/') && localStorage.pushKeySha === key) return;
   await pushSave(t);
 }
 $('pushSet').onclick = () => pushIsOn() ? pushOff() : pushOn();
-$('pushAsk').onclick = pushOn;
+// ---- What the phone has to allow, asked right at the start. There is no "no": the game waits here until it is allowed.
+const appleMotion = () => window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function';
+const permNeeds = () => [pushCan() && Notification.permission !== 'granted' ? 'push' : '', appleMotion() && !sessionStorage.motionOk ? 'move' : ''].filter(Boolean);
+let permTimer = 0;
+function showPerm() {
+  show('perm'); clearInterval(permTimer);
+  const paint = () => { const need = permNeeds(); $('permPushRow').style.display = need.includes('push') ? '' : 'none'; $('permMoveRow').style.display = need.includes('move') ? '' : 'none';
+    if (!need.length && $('perm').classList.contains('on')) { clearInterval(permTimer); boot(); } };
+  paint(); permTimer = setInterval(paint, 1000);      // allowed in the phone's own settings meanwhile: it is noticed
+  $('permPush').onclick = async () => { let said = 'default'; try { said = await Notification.requestPermission(); } catch (e) {}
+    if (said !== 'granted') $('permPushNote').textContent = said === 'denied' ? 'Notifications are blocked for Cobra Keys on this phone, and Cobra Keys cannot be used without them. Open the site settings (the icon next to the address, or hold the app icon and choose App info), allow Notifications there, and come back.' : 'Cobra Keys cannot be used without notifications. Tap Allow notifications and choose Allow.';
+    paint(); };
+  $('permMove').onclick = async () => { let said = ''; try { said = await DeviceMotionEvent.requestPermission(); } catch (e) {}
+    if (said === 'granted') { sessionStorage.motionOk = '1'; motionAsked = true; window.addEventListener('devicemotion', onMotion); }
+    else $('permMoveNote').textContent = iPhone() ? 'The iPhone said no, and Cobra Keys cannot be used without it. Close Cobra Keys completely, open it again and choose Allow.' : 'Motion is blocked for Cobra Keys on this phone, and Cobra Keys cannot be used without it. Open the site settings (the icon next to the address), turn on Motion sensors there, and tap Allow motion again.';
+    paint(); };
+}
 // Tapping a notification opens the 1v1 screen.
 const fromNote = () => { if (signedIn() && !play && !$('room').classList.contains('on')) showDuels(); };
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.open === '1v1') fromNote(); if (ev.data && ev.data.news) duelWatch(true); });
@@ -2500,6 +2543,7 @@ function roomSay() {
   $('roomReady').textContent = r.ready ? 'Not ready' : 'Ready up'; $('roomReady').className = r.ready ? 'line' : '';
   const there = theirs && !!r.theirs.here, skipped = theirs && (r.theirs.skip || 0) > (r.mine.here || 0);
   $('roomState').textContent = r.note || (r.ready && there ? 'Both ready. Connecting your phones' :
+    r.ready && theirs && r.theirs.playing ? r.oppName + ' is in a song right now. They are called over when it ends.' :
     r.ready && skipped ? r.oppName + ' is ready, but chose to skip for now. The match starts when they come to this screen.' :
     r.ready && theirs ? r.oppName + ' is ready and is being called to this screen.' :
     r.ready ? 'You are ready. Waiting for ' + r.oppName : there ? r.oppName + ' is ready and waiting for you' : theirs ? r.oppName + ' is ready. Ready up and they are called over.' : 'Neither of you is ready yet');
@@ -3141,6 +3185,7 @@ async function boot() {
   }
   if (!signedIn()) return showSignIn();
   if (localStorage.faceAsk) return showFace(true);       // right after choosing a name: a profile picture
+  if (permNeeds().length) return showPerm();             // then what the phone has to allow: there is no way past without it
   const q0 = new URLSearchParams(location.search);
   if (!(q0.get('url') || q0.get('text') || q0.get('title')) && firstTest()) return;     // every fresh open starts with the tap test
   if (!localStorage.tutorialDone) return showLesson(0);   // the first visit goes on to the tutorial
