@@ -648,7 +648,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 122;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 123;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1742,14 +1742,12 @@ let ghostTurn = 0;
 async function ghostShow(song) {
   const on = ghostOn(), b = $('ghostBtn'), note = $('ghostNote'), turn = ++ghostTurn;
   b.style.display = isAcc(song) ? 'none' : ''; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.innerHTML = ghostSvg(30, on) + '<span>' + (on ? 'On' : 'Off') + '</span>';
-  note.style.display = on && !isAcc(song) ? '' : 'none'; if (!on || isAcc(song)) return;
-  const keys = DIFFS.filter(d => ((song.levels.levels || {})[d] || []).length >= 4), say = {};
-  const paint = () => { if (turn === ghostTurn) note.innerHTML = keys.map(d => `<div><b>${LABEL[d]}</b> ${say[d] || 'Looking'}</div>`).join(''); };
-  for (const d of keys) if (!ghostAbove(song, d + (prefs.fast ? '@1.5' : ''))) say[d] = 'No one is above you';
-  paint();
-  for (const d of keys) if (!say[d]) { let got = null, failed = false; try { got = await ghostFor(song, d + (prefs.fast ? '@1.5' : '')); } catch (e) { failed = true; }
+  // Only the difficulties that have a ghost to play against are named; with none, nothing is said.
+  note.style.display = 'none'; note.innerHTML = ''; if (!on || isAcc(song)) return;
+  for (const d of DIFFS) { if (((song.levels.levels || {})[d] || []).length < 4) continue;
+    let got = null; try { got = await ghostFor(song, d + (prefs.fast ? '@1.5' : '')); } catch (e) {}
     if (turn !== ghostTurn) return;
-    say[d] = failed ? 'No connection, so no ghost' : !got ? 'No one is above you' : got.run ? 'Ghost of ' + esc(got.foe.name) + ', ' + got.run.score.toLocaleString() : esc(got.foe.name) + ' is above you, but has no recorded run yet'; paint(); }
+    if (got && got.run) { note.innerHTML += `<div><b>${LABEL[d]}</b> Ghost of ${esc(got.foe.name)}, ${got.run.score.toLocaleString()}</div>`; note.style.display = ''; } }
 }
 $('ghostBtn').onclick = () => { localStorage.ghost = ghostOn() ? '0' : '1'; if (current) ghostShow(current); };
 /** Moves the ghost on to where it was at this moment of the song. */
@@ -2000,8 +1998,8 @@ async function finish() {
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>`}
     <div class="dim" id="lean"></div><button class="line" id="fix" hidden></button>
-    <button id="again">Play again</button><button class="line" id="quit">Back to songs</button>${p.ghost ? '</div>' : ''}`); $('shade').scrollTop = 0;
-  $('again').onclick = () => startPlay(p.song, p.diff);
+    ${p.ghost ? '' : '<button id="again">Play again</button>'}<button class="line" id="quit">Back to songs</button>${p.ghost ? '</div>' : ''}`); $('shade').scrollTop = 0;
+  if ($('again')) $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
   // How the taps sat against the music over the whole song: if they lean one way, the sound timing is off by that much.
   // Only Cobra sees this readout and the button that changes the timing.
