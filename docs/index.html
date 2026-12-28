@@ -647,7 +647,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 132;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 133;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3216,7 +3216,7 @@ const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;li
 const ATTACKS = {
   blackout: { name: 'Blackout', ms: 5000, icon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' },
   ghosts: { name: 'Ghost tiles', ms: 10000, icon: 'M12 3a7 7 0 0 0-7 7v11l2.4-2 2.3 2 2.3-2 2.3 2 2.3-2 2.4 2V10a7 7 0 0 0-7-7zM9.5 9a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8zm5 0a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8z' },
-  tiny: { name: 'Tiny tiles', ms: 5000, icon: 'M5 10.5h14v3H5zM12 9 8.5 4.5h7zM12 15l-3.500 4.500h7z' },
+  tiny: { name: 'Tiny tiles', ms: 10000, icon: 'M5 10.5h14v3H5zM12 9 8.5 4.5h7zM12 15l-3.500 4.500h7z' },
   surge: { name: 'Speed surge', ms: 10000, icon: 'M5 4h4l3 4 3-4h4l-7 8.500zM5 11.500h4l3 4 3-4h4L12 20z' },
   tilt: { name: 'Tilt', ms: 10000, icon: 'M3 15.500 20.300 6.500l1 2.600L4 18.100zM5 5h5v2.200H7.200V10H5zM19 20h-5v-2.200h2.800V15H19z' },
 };
