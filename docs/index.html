@@ -459,7 +459,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 100;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 101;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1510,6 +1510,9 @@ function runFailed() {
     <button id="again">Try again</button><button class="line" id="quit">Back to songs</button>`);
   $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
+  // The buttons take no touch for one full second, so a tap meant for a tile cannot press one by accident.
+  const wait = [$('again'), $('quit')]; for (const b of wait) { b.disabled = true; b.style.opacity = '.4'; b.style.transition = 'opacity .2s'; }
+  setTimeout(() => { for (const b of wait) { b.disabled = false; b.style.opacity = ''; } }, 1000);
 }
 async function finish() {
   const p = play, e = p.engine; p.over = true; stopSound();
