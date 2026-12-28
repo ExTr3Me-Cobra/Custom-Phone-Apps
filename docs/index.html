@@ -441,7 +441,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 87;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 88;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1118,15 +1118,15 @@ class Engine {
   }
   add(points) { this.score += points * this.times(this.clock); }
   /**
-   * Counts a perfect hit. 25 of them start x2 for ten seconds. 25 more while x2 is still running raise it to x4 with
-   * the ten seconds starting over, and every 25 after that start x4's ten seconds over again. A bonus that runs out
-   * takes its count with it; a mistake ends everything (see miss).
+   * Counts a perfect hit. 25 of them start x2 for ten seconds. 25 more while x2 is still running raise it to x4, with
+   * a fresh ten seconds in place of what x2 had left. x4 cannot be made longer: it ends when its ten seconds are up.
+   * A bonus that runs out takes its count with it; a mistake ends everything (see miss).
    */
   clean(now, perfect) {
     const on = now < this.boostUntil;
     if (!on && this.mult > 1) { this.mult = 1; this.cleanHits = 0; }
-    if (!perfect) return;
-    if (++this.cleanHits >= 25) { const was = on ? this.mult : 1; this.cleanHits = 0; this.mult = on ? 4 : 2; if (this.mult !== was) this.boostFrom = now; this.boostUntil = now + this.boostMs; }
+    if (!perfect || (on && this.mult >= 4)) return;      // nothing is counted while x4 runs
+    if (++this.cleanHits >= 25) { this.cleanHits = 0; this.mult = on ? 4 : 2; this.boostFrom = now; this.boostUntil = now + this.boostMs; }
   }
   streakPoints(base) { return Math.floor(base * (100 + Math.min(this.combo, 100)) / 100); }
   update(now) {
