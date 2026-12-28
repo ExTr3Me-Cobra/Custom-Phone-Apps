@@ -75,7 +75,7 @@
 </div>
 
 <div id="sheet" class="screen">
-  <div class="top"><button class="plain" id="sheetBack">Back</button><button class="plain" id="remove">Remove</button></div>
+  <div class="top"><button class="plain" id="sheetBack">Back</button><button class="plain" id="remove">Delete</button></div>
   <div id="sheetArt"></div>
   <h1 id="sheetTitle"></h1>
   <div class="dim" id="sheetArtist"></div>
@@ -196,7 +196,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 17;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 18;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -227,11 +227,21 @@ async function putFile(path, bytes, sha) {
     return r.status === 422 ? null : (await r.json()).content.sha;
   }
 }
+/** Deletes a song from the library: its sound, its levels and every other record of it, for everyone. */
+async function wipe(id) {
+  if (!OK_ID.test(id)) return;
+  for (let turn = 0; turn < 4; turn++) {
+    const t = await tree(), mine = Object.keys(t).filter(path => path.startsWith('songs/' + id + '/'));
+    if (!mine.length) return;
+    for (const path of mine) await gh('/contents/' + path, { method: 'DELETE', ok: [404, 409, 422], body: JSON.stringify({ message: 'Cobra Keys: delete ' + path, branch: 'main', sha: t[path] }) });
+  }
+  throw new Error('the library is busy, try again');
+}
 /** Every file in the library and its fingerprint: { 'songs/<id>/levels.json': sha, ... } */
 async function tree() {
-  const r = await gh('/git/trees/main?recursive=1', { ok: [404, 409] });
-  const out = {}; if (!r.ok) return out;
-  for (const f of (await r.json()).tree || []) if (f.type === 'blob') out[f.path] = f.sha;
+  const doc = await (await gh('/git/trees/main?recursive=1')).json(), out = {};
+  if (doc.truncated || !Array.isArray(doc.tree)) throw new Error('the library could not be read whole');
+  for (const f of doc.tree) if (f.type === 'blob') out[f.path] = f.sha;
   return out;
 }
 async function signIn(name, key, repoName) {
@@ -287,10 +297,12 @@ async function sync() {
   syncing = true;
   try {
     const t = await tree(), local = await allSongs(), mine = new Map(local.map(x => [x.id, x]));
+    const gone = [];
     for (const x of local) {
       const sha = t['songs/' + x.id + '/levels.json'];
       try {
-        if (!x.pushed || !sha) await push(x, false, t);
+        if (x.pushed && !t['songs/' + x.id + '/audio.m4a']) { await dropSong(x.id); mine.delete(x.id); gone.push(x); }    // deleted or swapped for everyone
+        else if (!x.pushed || !sha) await push(x, false, t);
         else if (sha !== x.levelsHash) {       // another device rebuilt it
           const levels = await (await gh('/contents/songs/' + x.id + '/levels.json', { raw: true })).json();
           await putSong({ ...x, levels, best: {}, levelsHash: sha });
@@ -305,6 +317,11 @@ async function sync() {
       list.push({ ...metaCache.get(metaSha), id: m[1], levelsHash: t['songs/' + m[1] + '/levels.json'] || null });
     }
     far = list.sort((a, b) => (b.added || 0) - (a.added || 0));
+    // A song that was swapped for another source comes back by itself: the new one has the same title and artist.
+    for (const x of gone) {
+      const again = far.find(m => m.title === x.title && (m.artist || '') === (x.artist || ''));
+      if (again && !busy) { busy = true; try { await getFar(again); } catch (e) {} busy = false; }
+    }
     if ($('home').classList.contains('on') && !busy) await listSongs();
   } catch (e) {} finally { syncing = false; }
 }
@@ -1070,7 +1087,7 @@ function showSheet(s) {
         const f = document.createElement('iframe'); f.allow = 'autoplay; encrypted-media'; f.src = 'https://www.youtube-nocookie.com/embed/' + x.video + '?autoplay=1&playsinline=1';
         d.appendChild(f);
       };
-      if (use) use.onclick = () => { if (confirm('Use this source instead? The song is fetched again and its levels are made afresh.')) useSource(s, x); };
+      if (use) use.onclick = () => { if (confirm('Use this source instead? This changes the song for everyone. It is fetched again and its levels are made afresh.')) useSource(s, x); };
       box.appendChild(d);
     }
   }
@@ -1086,7 +1103,12 @@ function showSheet(s) {
   $('sheetNote').textContent = 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
 }
 $('sheetBack').onclick = showHome;
-$('remove').onclick = async () => { if (current && confirm('Remove "' + current.title + '" from this device?')) { await dropSong(current.id); showHome(); } };
+$('remove').onclick = async () => {
+  if (!current || busy || !confirm('Delete "' + current.title + '" for everyone? Its sound, levels and scores are wiped from the library and from every device.')) return;
+  const song = current; busy = true; show('home'); say('Deleting ' + song.title);
+  try { await wipe(song.id); await dropSong(song.id); busy = false; await showHome(); }
+  catch (e) { busy = false; await showHome(); say('Could not delete it: ' + e.message + '. Nothing was removed from this device.'); }
+};
 $('add').onclick = () => $('file').click();
 $('addLink').onclick = () => { const t = prompt('Paste a Spotify or YouTube link'); if (t) addFromLink(t); };
 $('signOut').onclick = () => { if (confirm('Sign out on this device? Your songs stay on it.')) { localStorage.removeItem('libKey'); showSignIn(); } };
@@ -1115,7 +1137,7 @@ $('file').onchange = async ev => {
 $('rate').onclick = () => { prefs.fast = !prefs.fast; showSheet(current); };
 $('share').onclick = () => current && shareSong(current);
 $('rebuildOne').onclick = async () => {
-  if (!current || busy || !confirm('Make the levels for "' + current.title + '" afresh? Its best scores are cleared.')) return;
+  if (!current || busy || !confirm('Make the levels for "' + current.title + '" afresh? This changes them for everyone, and its best scores are cleared.')) return;
   busy = true; const song = current; show('home'); say('Rebuilding the levels for ' + song.title);
   try { await rebuild(song, p => say('Rebuilding the levels for ' + song.title + ' (' + Math.round(p * 100) + '%)')); await showHome(); }
   catch (e) { await showHome(); say('Could not rebuild that song: ' + (e.message || e)); }
