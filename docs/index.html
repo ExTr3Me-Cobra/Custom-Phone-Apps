@@ -229,7 +229,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 36;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 37;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1264,7 +1264,7 @@ function showSheet(s) {
     const notes = s.levels.levels[d]; if (!notes || notes.length < 4) continue;
     const b = document.createElement('button'); b.className = 'diff'; const best = (s.best || {})[d + (prefs.fast ? '@1.5' : '')];
     const lead = (leaders[s.id] || {})[d + (prefs.fast ? '@1.5' : '')];
-    b.innerHTML = `<span>${LABEL[d]}${lead ? crowned(lead, 26) + '<em>' + lead.score + '</em>' : ''}</span><small>${best ? 'Best ' + best.score + ' · ' + best.accuracy + '%' : notes.length + ' tiles'}</small>`;
+    b.innerHTML = `<span>${LABEL[d]}${lead ? crowned(lead, 26) + '<em>' + lead.score + '</em>' : ''}</span><small>${best ? 'Your Best ' + best.score + ' · ' + best.accuracy + '%' : notes.length + ' tiles'}</small>`;
     b.onclick = () => startPlay(s, d);
     $('diffs').appendChild(b);
   }
