@@ -234,7 +234,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 41;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 42;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1211,9 +1211,10 @@ function lessonDone(i, e) {
 // ---------------------------------------------------------------- the screens
 let current = null, busy = false;
 async function showHome() { show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); }
+const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
 async function listSongs() {
   $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());     // the way into Settings
-  const songs = (await allSongs()).sort((a, b) => (b.added || 0) - (a.added || 0) || a.title.localeCompare(b.title));   // newest first
+  const songs = (await allSongs()).sort(byTitle);   // always in alphabetical order
   $('homeNote').textContent = songs.length || far.length ? '' : 'No songs yet. Add a music file from this device, or paste a Spotify or YouTube link.';
   $('songs').innerHTML = '';
   for (const s of songs) {
@@ -1224,7 +1225,7 @@ async function listSongs() {
     row.onclick = () => showSheet(s);
     $('songs').appendChild(row);
   }
-  for (const m of far) {
+  for (const m of far.slice().sort(byTitle)) {
     const row = document.createElement('div'); row.className = 'row far';
     row.innerHTML = `<div class="swatch" style="background:#1c2a22">${artTag(m)}</div><div class="grow"><b>${esc(m.title)}</b><span class="dim">${esc(m.artist || '')} · ${failed.has(m.id) ? 'could not download, tap to try again' : 'downloading'}</span></div>`;
     row.onclick = () => fetchFar(m);
