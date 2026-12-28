@@ -1088,7 +1088,7 @@ $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.tar
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
 // first tap; how late the taps come after the clicks is how late the sound is heard.
-const CLICK_MS = 600, TEST_TAPS = 12;
+const CLICK_MS = 600, TEST_TAPS = 16;
 let test = null;
 function tapStop() { if (!test) return; clearInterval(test.timer); test.nodes.forEach(o => { try { o.stop(); } catch (e) {} }); }
 function tapIntro() {
@@ -1127,8 +1127,8 @@ $('tapPad').onpointerdown = ev => {
 };
 function tapResult() {
   tapStop();
-  // Each tap against the click nearest to it; the first two are left out, since they are the player settling in.
-  const late = test.taps.slice(2).map(t => t - Math.round(t / CLICK_MS) * CLICK_MS).sort((a, b) => a - b);
+  // Each tap against the click nearest to it. Every tap counts.
+  const late = test.taps.map(t => t - Math.round(t / CLICK_MS) * CLICK_MS).sort((a, b) => a - b);
   $('tapPad').disabled = true; $('tapPad').textContent = 'Finished'; $('tapAgain').hidden = false;      // greyed, so another test cannot start by accident
   const heard = late[late.length >> 1], spread = late[Math.floor(late.length * 0.8)] - late[Math.floor(late.length * 0.2)];
   const known = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
