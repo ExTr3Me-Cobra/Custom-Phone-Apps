@@ -198,8 +198,16 @@
 <div id="adder" hidden style="position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:20px">
   <div style="background:#131c17;border:1px solid #2c4034;border-radius:18px;padding:18px;width:100%;max-width:360px">
     <b style="font-size:18px">Add a song</b>
-    <button id="addLink" style="margin-top:14px">Add from a Spotify or YouTube link</button>
-    <button class="line" id="add">Add a music file</button>
+    <div id="addWays">
+      <button id="addLink" style="margin-top:14px">Add from a Spotify or YouTube link</button>
+      <button class="line" id="add">Add a music file</button>
+    </div>
+    <div id="addPaste" style="display:none">
+      <label style="margin-top:12px">Paste a Spotify or YouTube link</label>
+      <input id="linkIn" type="url" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="https://">
+      <div class="dim" id="linkNote" style="margin-top:6px"></div>
+      <button id="linkGo" style="margin-top:10px">Add this song</button>
+    </div>
     <button class="plain" id="addClose" style="width:100%;margin-top:6px">Cancel</button>
   </div>
 </div>
@@ -373,7 +381,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 71;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 72;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1708,11 +1716,18 @@ $('remove').onclick = async () => {
   catch (e) { busy = false; await homeAgain(); say('Could not delete it: ' + e.message + '. Nothing was removed from this device.'); }
 };
 // The green plus opens a small window with the two ways of adding a song.
-const adder = on => { $('adder').hidden = !on; $('adder').style.display = on ? 'flex' : 'none'; };
+const adder = on => { $('adder').hidden = !on; $('adder').style.display = on ? 'flex' : 'none'; $('addWays').style.display = ''; $('addPaste').style.display = 'none'; $('linkIn').value = ''; $('linkNote').textContent = ''; $('linkIn').blur(); };
 $('plus').onclick = () => adder(true); $('addClose').onclick = () => adder(false);
 $('adder').onclick = ev => { if (ev.target === $('adder')) adder(false); };
 $('add').onclick = () => { adder(false); $('file').click(); };
-$('addLink').onclick = () => { adder(false); const t = prompt('Paste a Spotify or YouTube link'); if (t) addFromLink(t); };
+// The link is typed or pasted into the game's own box, not the browser's (which shows the site's address above it).
+$('addLink').onclick = () => { $('addWays').style.display = 'none'; $('addPaste').style.display = ''; $('linkIn').focus(); };
+$('linkGo').onclick = () => {
+  const t = $('linkIn').value.trim();
+  if (!LINK.test(t)) { $('linkNote').textContent = t ? 'That is not a Spotify or YouTube link.' : 'Paste the link first.'; return; }
+  adder(false); addFromLink(t);
+};
+$('linkIn').onkeydown = ev => { if (ev.key === 'Enter') $('linkGo').click(); };
 $('signOut').onclick = () => { if (confirm('Sign out on this device? Your songs stay on it.')) { localStorage.removeItem('libKey'); showSignIn(); } };
 const inviteLink = mine => async () => {
   const link = SITE + '#' + (mine ? 'name=' + encodeURIComponent(localStorage.who || '') + '&' : '') + 'key=' + encodeURIComponent(localStorage.libKey) + (localStorage.repo ? '&repo=' + encodeURIComponent(localStorage.repo) : '');
