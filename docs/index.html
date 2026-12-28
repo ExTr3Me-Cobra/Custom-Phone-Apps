@@ -45,7 +45,7 @@
   .top { display: flex; align-items: center; justify-content: space-between; }
   /* Four columns that are the same on every difficulty: name, leader, your best, tiles. */
   .diff { display: grid; grid-template-columns: 58px minmax(0, 1.3fr) minmax(0, 1fr) 44px; align-items: center; gap: 6px; text-align: left; padding-left: 14px; padding-right: 14px; }
-  .diff small { font-weight: 500; line-height: 1.2; }
+  .diff small { font-weight: 500; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .diff .lead { display: flex; align-items: center; min-width: 0; }
   .diff .tiles { text-align: right; }
   .diff small b { display: block; font-size: 15px; font-weight: 800; }
@@ -233,7 +233,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 39;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 40;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -336,7 +336,9 @@ async function people(t) {
     const doc = files[id][who]; if (!doc || doc.levels !== t['songs/' + id + '/levels.json']) continue;
     for (const k in doc.best || {}) {
       const score = +doc.best[k]; if (!(score > 0)) continue;
-      const at = lead[id] = lead[id] || {}; if (!at[k] || score > at[k].score) at[k] = { who, name: doc.name || who, score };
+      const at = lead[id] = lead[id] || {}, one = { who, name: doc.name || who, score };
+      if (!at[k] || score > at[k].score) at[k] = { ...one, second: at[k] ? { who: at[k].who, name: at[k].name, score: at[k].score } : null };      // and who is behind them
+      else if (!at[k].second || score > at[k].second.score) at[k].second = one;
     }
   }
   leaders = lead; keep('leaders', lead);
@@ -1269,7 +1271,8 @@ function showSheet(s) {
     const b = document.createElement('button'); b.className = 'diff'; const best = (s.best || {})[d + (prefs.fast ? '@1.5' : '')];
     const lead = (leaders[s.id] || {})[d + (prefs.fast ? '@1.5' : '')];
     b.innerHTML = `<span>${LABEL[d]}</span><span class="lead">${lead ? crowned(lead, 26) + '<em>' + lead.score + '</em>' : ''}</span>` +
-      `<small>${best ? 'Your Best<b>' + best.score + '</b>' : ''}</small><small class="tiles"><b>${notes.length}</b>tiles</small>`;
+      `<small>${lead && lead.who === me() ? (lead.second ? '2nd: ' + esc(lead.second.name) + '<b>' + lead.second.score + '</b>' : '2nd place<b>none yet</b>')
+        : best ? 'Your Best<b>' + best.score + '</b>' : ''}</small><small class="tiles"><b>${notes.length}</b>tiles</small>`;
     b.onclick = () => startPlay(s, d);
     $('diffs').appendChild(b);
   }
