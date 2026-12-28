@@ -330,7 +330,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 55;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 56;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1646,7 +1646,7 @@ const keyName = k => { const [d, r] = k.split('@'); return (LABEL[d] || d) + (r 
 async function showProud() {
   const pick = stored('proud', null), song = pick && (await allSongs()).find(x => x.id === pick.id), best = song && (song.best || {})[pick.key];
   const tiles = best && (((song.levels || {}).levels || {})[pick.key.split('@')[0]] || []).length;
-  $('proud').innerHTML = best ? `<div class="badge"><div class="medal">★</div><div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}${best.accuracy ? ' · ' + best.accuracy + '%' : ''}${tiles ? ' · ' + tiles + ' tiles' : ''}</span></div><div class="pts">${best.score}</div></div>`
+  $('proud').innerHTML = best ? `<div class="badge"><div class="medal"><svg viewBox="0 0 48 48" width="34" height="34"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#5a3d00"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#5a3d00" stroke-width="2.6"/><rect x="22" y="26" width="4" height="6" fill="#5a3d00"/><rect x="16" y="32" width="16" height="4" rx="1.5" fill="#5a3d00"/></svg></div><div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}${best.accuracy ? ' · ' + best.accuracy + '%' : ''}${tiles ? ' · ' + tiles + ' tiles' : ''}</span></div><div class="pts">${best.score}</div></div>`
     : '<div class="dim">Pick the song and difficulty you are most proud of. It shines here as your badge.</div>';
   $('proudPick').textContent = best ? 'Change your proudest score' : 'Choose your proudest score';
 }
