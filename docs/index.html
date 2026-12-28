@@ -73,6 +73,7 @@
   h3.cap { margin: 22px 0 6px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #7f9488; } h3.cap span { color: #556; letter-spacing: 0; }
   .mode { display: block; width: 100%; text-align: left; margin-top: 12px; padding: 16px; border-radius: 16px; border: 2px solid #ff8a3c; background: linear-gradient(135deg, #3a1505, #1d0b04); color: #fff; }
   .mode b { display: block; font-size: 19px; color: #ffb37a; } .mode small { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; color: #d9b9a4; line-height: 1.35; }
+  .mode.battle { border-color: #b04dff; background: linear-gradient(135deg, #2c0a45, #150520); } .mode.battle b { color: #dcaaff; } .mode.battle small { color: #c3aed3; }
   .mode:disabled { border-color: #3a3f3c; background: #151a17; opacity: .55; } .mode:disabled b { color: #8a938e; } .mode:disabled small { color: #6f7873; }
   .rank b small { display: block; font-size: 12px; font-weight: 500; color: #9fb0a7; overflow: hidden; text-overflow: ellipsis; }
   #roomBody .vs { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 18px 0 8px; }
@@ -362,7 +363,7 @@
 <div id="duels" class="screen">
   <div class="top"><button class="plain" id="duelsBack">Back</button><b style="font-size:19px;color:#ff8a3c">1v1 Mode</b><span style="width:52px"></span></div>
   <button class="mode" id="duelNew"><b>Traditional 1v1</b><small>You pick the song. Both play it at the same time. Highest score wins, and the match ends early if someone dies.</small></button>
-  <button class="mode" disabled><b>Battle 1v1</b><small>Coming later</small></button>
+  <button class="mode battle" id="duelBattle"><b>Battle 1v1</b><small>The same match, with attacks. Bars come down through the song: jerk your phone in time to make the other player's game harder.</small></button>
   <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
   <h3 class="cap">Invites for you <span id="duelInN"></span></h3><div id="duelIn"></div>
   <h3 class="cap">Invites you sent <span id="duelOutN"></span></h3><div id="duelOut"></div>
@@ -522,7 +523,7 @@
 const $ = id => document.getElementById(id);
 let picking = null;      // set while the main page is used to pick the song for a 1v1: { them }
 const show = id => { if (id !== 'home' && id !== 'find') { picking = null; if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
-  document.getElementById('home').classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = 'Pick the song for your 1v1 with ' + picking.them.name; };
+  document.getElementById('home').classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = 'Pick the song for your ' + (picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT'];      // Easy is only used by the tutorial
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert' };
 const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5 };
@@ -653,7 +654,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 124;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 125;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1536,6 +1537,8 @@ class Engine {
     this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = Math.floor(10000 * stretch); this.cleanHits = 0; this.mult = 1; this.clock = -1e9;
     // Gold: a bar that passes once, halfway. A jerk of the phone as it crosses the line doubles all points for ten seconds.
     this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(650 * stretch);      // a wide, forgiving window either side of the bar
+    // Battle 1v1: bars that send an attack, caught like the gold bar but with a third less leeway; and the time in which tiles are tiny.
+    this.strikes = []; this.strikeWithin = Math.floor(this.goldWithin * 0.67); this.tinyFrom = this.tinyUntil = -1e9;
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
     this.run = [];      // every change of the score, [song time in ms, score] after one another: what a ghost is made of
     this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false];
@@ -1552,6 +1555,13 @@ class Engine {
     if (this.goldAt == null || this.goldState !== 0 || Math.abs(now - this.goldAt) > this.goldWithin) return false;
     this.goldState = 1; this.goldFrom = now; this.goldUntil = now + this.boostMs; return true;
   }
+  /** The same jerk at an attack's bar. Gives that bar, once, or null. */
+  strike(now) {
+    const s = this.strikes.find(s => s.state === 0 && Math.abs(now - s.t) <= this.strikeWithin); if (!s) return null;
+    s.state = 1; s.at = now; return s;
+  }
+  /** A tile that crosses the line while tiles are tiny: half the height, and half the time to hit it. */
+  tiny(tile) { return tile.t >= this.tinyFrom && tile.t < this.tinyUntil; }
   add(points) { this.score += Math.round(points * this.times(this.clock) * this.worth); this.note(this.clock); }
   note(now) {
     const r = this.run, n = r.length, at = Math.max(Math.round(now), n ? r[n - 2] : -1e5);
@@ -1573,10 +1583,11 @@ class Engine {
   update(now) {
     this.clock = now;
     if (this.goldAt != null && this.goldState === 0 && now > this.goldAt + this.goldWithin) this.goldState = 2;      // it went by
+    for (const s of this.strikes) if (s.state === 0 && now > s.t + this.strikeWithin) s.state = 2;
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
-      if (tile.state === PENDING && now > tile.t + this.late) {
+      if (tile.state === PENDING && now > tile.t + this.late * (this.tiny(tile) ? 0.5 : 1)) {
         tile.state = MISSED; tile.at = now; this.resolved++; this.missedTiles++; this.miss(tile.lane, now, 60);
       } else if (tile.state === HOLDING && tile.slide) this.follow(tile, now);
       else if (tile.state === HOLDING && now >= tile.t + tile.hold) this.finishHold(tile, tile.hold);
@@ -1592,8 +1603,9 @@ class Engine {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
       if (tile.lane === lane && tile.state === PENDING) {
+        const half = this.tiny(tile) ? 0.5 : 1; if (tile.t - this.early * half > now) break;
         const off = Math.abs(now - tile.t); (this.offs || (this.offs = [])).push(now - tile.t);
-        const judge = off <= this.perfectWithin ? 1 : off <= this.greatWithin ? 2 : 3;
+        const judge = off <= this.perfectWithin * half ? 1 : off <= this.greatWithin * half ? 2 : 3;
         this.sparks.push([lane, judge]);
         if (judge === 1) this.perfect++; else if (judge === 2) this.great++; else this.good++;
         this.life = Math.min(100, this.life + (judge === 1 ? 4 : 3));
@@ -1770,6 +1782,12 @@ $('ghostBtn').onclick = () => { localStorage.ghost = ghostOn() ? '0' : '1'; if (
 /** Moves the ghost on to where it was at this moment of the song. */
 function ghostStep(p, now) { const G = p.ghost, r = G.run; while (G.at + 2 <= r.length && r[G.at] <= now) { G.them.score = r[G.at + 1]; G.at += 2; } }
 
+/** Where the gold bar passes: as near the middle of the song as a bar line allows, on the first beat of a bar. */
+function goldSpot(p) {
+  const ts = p.engine.tiles, mid = (ts[0].t + ts[ts.length - 1].t) / 2, n = p.bar[0] || 4, off = p.bar[1] || 0; let at = null;
+  p.beats.forEach((b, i) => { if (((i - off) % n + n) % n === 0 && b > ts[0].t && b < ts[ts.length - 1].t && (at == null || Math.abs(b - mid) < Math.abs(at - mid))) at = b; });
+  return Math.round(at == null ? mid : at);
+}
 async function startPlay(song, diff) {
   hush(); if (!queue.length) queueNotes = [];
   const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 is always at normal speed
@@ -1809,16 +1827,11 @@ async function startPlay(song, diff) {
     hint: song.hint || '', totalMs: Math.round(buffer.duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
   };
   // The gold bar passes halfway through the tiles, on phones whose motion sensor can be read (in the tutorial, only in its own lesson).
-  const ts = play.engine.tiles;
-  if (motionOk && (song.lesson == null ? ts.length >= 8 : song.gold)) {
-    // As near the middle of the song as a bar line allows: it sits on the first beat of a bar.
-    const mid = (ts[0].t + ts[ts.length - 1].t) / 2, n = play.bar[0] || 4, off = play.bar[1] || 0; let at = null;
-    play.beats.forEach((b, i) => { if (((i - off) % n + n) % n === 0 && b > ts[0].t && b < ts[ts.length - 1].t && (at == null || Math.abs(b - mid) < Math.abs(at - mid))) at = b; });
-    play.engine.goldAt = Math.round(at == null ? mid : at);
-  }
+  const ts = play.engine.tiles, spot = ts.length ? goldSpot(play) : null;
+  if (motionOk && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = spot;
   if (ghost && ghost.run) { const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
     play.ghost = { opp: ghost.foe.who, oppName: ghost.foe.name, run: ghost.run.run, final: ghost.run.stats, at: 0, live: true, lean: 0, them: { score: 0 }, imgMe: img(me()), imgThem: img(ghost.foe.who) }; }
-  if (duel) { play.duel = duel; if (!(await duelLineUp(play))) return; }      // both phones start the song together
+  if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) play.engine.strikes = battleBars(play, spot); if (!(await duelLineUp(play))) return; }      // both phones start the song together
   shade(null);
   begin(0);
   resize(); requestAnimationFrame(frame);
@@ -1843,7 +1856,7 @@ function onMotion(ev) {
   const mag = Math.hypot(v[0], v[1], v[2]); motionNow = mag; if (mag > motionPeak) motionPeak = mag;
   if (mag < JERK) return;
   const t = performance.now(); if (t - lastJerk < 250) return; lastJerk = t;
-  if (play && !play.paused && !play.over && play.engine.jerk(songNow()) && navigator.vibrate) navigator.vibrate(60);
+  if (play && !play.paused && !play.over && (play.engine.jerk(songNow()) || battleStrike(play, songNow())) && navigator.vibrate) navigator.vibrate(60);
 }
 window.addEventListener('devicemotion', onMotion);
 document.addEventListener('click', ev => {
@@ -2128,7 +2141,9 @@ function frame() {
 function draw(p, now) {
   const e = p.engine, clock = performance.now();
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const laneW = W / LANES, hitY = H * p.line, pxPerMs = hitY / p.approach;
+  const laneW = W / LANES, hitY = H * p.line, pxPerMs = hitY / p.approach * (1 + 0.4 * hexed(p, 'surge', now, 400));      // (a speed surge: 40% faster, and still on the line on the beat)
+  // Under a tilt the whole board slopes, so every tile still meets the line on its beat, whatever its lane.
+  const slope = slopeOf(p, now), sloped = () => { if (slope) g.setTransform(DPR, DPR * slope, 0, DPR, 0, -DPR * slope * W / 2); }, flat = () => { if (slope) g.setTransform(DPR, 0, 0, DPR, 0, 0); };
   const bigH = Math.min(H * 0.12, laneW * 1.2), tapH = bigH * p.keySize, pad = 3, corner = 10;
   const keyHue = p.theme[0], bgHue = p.theme[1];
   // Colours and the background that stay the same for the whole song are worked out once (and again if the screen changes).
@@ -2168,7 +2183,7 @@ function draw(p, now) {
       }
       g.restore();
     } else if (both >= 4) {      // gold with x4 (x8 in all): rainbow rays turn about a gold sun in the middle of the screen
-      g.save(); g.globalCompositeOperation = 'lighter'; g.translate(W / 2, H * 0.42); g.rotate(clock * 0.0005);
+      g.save(); g.globalCompositeOperation = 'lighter'; g.translate(W / 2, H * 0.57); g.rotate(clock * 0.0005);
       const far = Math.hypot(W, H), RAYS = 14;
       for (let k = 0; k < RAYS; k++) {
         const a = k / RAYS * 6.2832, half = 0.09 + 0.03 * Math.sin(clock * 0.004 + k);
@@ -2187,6 +2202,7 @@ function draw(p, now) {
     if (age >= 0 && age <= 220) { g.fillStyle = e.flashBad[l] ? RED(0.16 * (1 - age / 220)) : hsv(keyHue, 0.78, 0.92, 0.16 * (1 - age / 220)); g.fillRect(l * laneW, 0, laneW, H); }
   }
   g.fillStyle = 'rgba(255,255,255,.19)'; for (let l = 1; l < LANES; l++) g.fillRect(l * laneW - 0.5, 0, 1, H);
+  sloped();
   g.fillStyle = k.line; g.fillRect(0, hitY - k.thick / 2, W, k.thick);
 
   // Beat lines: one for every beat, a brighter one where a bar starts.
@@ -2201,19 +2217,20 @@ function draw(p, now) {
   }
 
   // Tiles.
-  for (let i = e.first; i < e.tiles.length; i++) {
-    const tile = e.tiles[i];
+  const one = (tile, fade) => {      // gives true for a tile that is still above the screen
+    const tH = e.tiny(tile) && !tile.slide ? tapH * (1 - 0.5 * eased((now - e.tinyFrom + 300) / 300)) : tapH;
     const headY = hitY - (tile.t - now) * pxPerMs;
-    if (headY < -tapH - tile.hold * pxPerMs - 40) break;
-    if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock); continue; }
+    if (headY < -tapH - tile.hold * pxPerMs - 40) return true;
+    if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, e.tiny(tile) ? tapH * (1 - 0.5 * eased((now - e.tinyFrom + 300) / 300)) : tapH, pxPerMs, slideHue, boost, clock, fade); return; }
     const left = tile.lane * laneW + pad, wide = laneW - pad * 2;
-    let bottom = headY + tapH / 2; const top = headY - tapH / 2 - tile.hold * pxPerMs;
+    let bottom = headY + tH / 2; const top = headY - tH / 2 - tile.hold * pxPerMs;
     let color = boost ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
-    if (tile.state === HIT) { const age = now - tile.at; if (age > 160) continue; alpha = 1 - age / 160; color = GOLD(alpha); }
-    else if (tile.state === HOLDING) { color = GOLD(); bottom = Math.min(bottom, hitY + tapH / 2); }
-    else if (tile.state === HELD) { const age = now - (tile.t + tile.held); if (age > 200) continue; alpha = 1 - Math.max(0, age) / 200; color = GOLD(alpha); bottom = Math.min(bottom, hitY + tapH / 2); }
-    else if (tile.state === MISSED) { const age = now - tile.at; if (age > 300) continue; alpha = 0.5 * (1 - age / 300); color = RED(alpha); }
-    if (bottom < 0 || top > H) continue;
+    if (tile.state === HIT) { const age = now - tile.at; if (age > 160) return; alpha = 1 - age / 160; color = GOLD(alpha); }
+    else if (tile.state === HOLDING) { color = GOLD(); bottom = Math.min(bottom, hitY + tH / 2); }
+    else if (tile.state === HELD) { const age = now - (tile.t + tile.held); if (age > 200) return; alpha = 1 - Math.max(0, age) / 200; color = GOLD(alpha); bottom = Math.min(bottom, hitY + tH / 2); }
+    else if (tile.state === MISSED) { const age = now - tile.at; if (age > 300) return; alpha = 0.5 * (1 - age / 300); color = RED(alpha); }
+    if (bottom < 0 || top > H + 40) return;
+    if (fade < 1) g.globalAlpha = fade;
     // A held key that is being wiggled snakes from side to side, faster and tighter the faster the finger shakes.
     const shake = tile.state === HOLDING && tile.hold > 0 ? tile.wiggleRate * Math.max(0, Math.min(1, 1 - (now - tile.wiggleAt) / 400)) : 0;
     if (shake > 0.5) {
@@ -2227,22 +2244,25 @@ function draw(p, now) {
       g.strokeStyle = WHITE(0.35 + 0.4 * speed); g.lineWidth = 3; g.beginPath(); g.moveTo(left + wide / 2 + off(top + 6), top + 6);
       for (let y = top + 6; y < bottom - 6; y += 4) g.lineTo(left + wide / 2 + off(y), y);
       g.stroke();
-      continue;
+      return;
     }
     g.fillStyle = color; rr(left, top, wide, bottom - top, corner);
     if (tile.state === PENDING || tile.state === HOLDING) {
       g.fillStyle = WHITE(0.22); rr(left + 5, top + 5, wide - 10, 4, 2);
       if (tile.hold > 0) {
         const mid = left + wide / 2;
-        if (bottom - tapH * 0.5 > top + 14) { g.fillStyle = WHITE(0.16); rr(mid - 3, top + 14, 6, bottom - tapH * 0.5 - top - 14, 3); }
-        if (tile.state === PENDING) { g.fillStyle = boost ? boostColor(clock, tile.t, false) : key; rr(left, bottom - tapH, wide, tapH, corner); }
+        if (bottom - tH * 0.5 > top + 14) { g.fillStyle = WHITE(0.16); rr(mid - 3, top + 14, 6, bottom - tH * 0.5 - top - 14, 3); }
+        if (tile.state === PENDING) { g.fillStyle = boost ? boostColor(clock, tile.t, false) : key; rr(left, bottom - tH, wide, tH, corner); }
       }
     }
     if (tile.state === PENDING) {
-      g.fillStyle = 'rgba(6,20,12,.55)'; circle(left + wide / 2, headY, Math.min(bigH * 0.17, tapH * 0.36));
-      g.fillStyle = WHITE(0.95); circle(left + wide / 2, headY, Math.min(bigH * 0.09, tapH * 0.19));
+      g.fillStyle = 'rgba(6,20,12,.55)'; circle(left + wide / 2, headY, Math.min(bigH * 0.17, tH * 0.36));
+      g.fillStyle = WHITE(0.95); circle(left + wide / 2, headY, Math.min(bigH * 0.09, tH * 0.19));
     }
-  }
+    if (fade < 1) g.globalAlpha = 1;
+  };
+  if (p.hex && p.hex.decoys.length && now < p.hex.until + 500) for (const t of p.hex.decoys) { const down = 1 - (t.t - now) / p.approach, fade = Math.min(1, (0.5 - down) / 0.17); if (down > -1.5 && fade > 0) one(t, fade); }      // ghost tiles
+  for (let i = e.first; i < e.tiles.length; i++) if (one(e.tiles[i], 1)) break;
 
   // Hit effects on the line: a ring in the key's colour; for a Perfect a gold burst with a beam and sparks.
   while (p.seen < e.sparks.length) { const s = e.sparks[p.seen++]; p.bursts.push({ lane: s[0], judge: s[1], at: clock }); }
@@ -2267,6 +2287,7 @@ function draw(p, now) {
     }
   }
 
+  flat();
   // The top band: progress, score, streak, the multiplier, and a pause button.
   if (p.hint && now < p.totalMs - 1500) {
     // The tutorial points at the Perfect line.
@@ -2278,6 +2299,8 @@ function draw(p, now) {
   }
   // The gold bar: once, near the middle of the song, on the first beat of a bar. It runs over the tiles, as thick as a
   // Perfect line set to 12, with gold glitter trailing behind it. Jerk the phone as it reaches the line.
+  sloped();
+  if (e.strikes.length) drawStrikes(p, now, hitY, pxPerMs, clock);
   if (e.goldAt != null && e.goldState !== 1) {
     const y = hitY - (e.goldAt - now) * pxPerMs, THICK = 12, TRAIL = Math.min(170, H * 0.24);
     if (y > -20 && y < H + TRAIL + 20) {
@@ -2299,6 +2322,8 @@ function draw(p, now) {
       g.globalAlpha = 1;
     }
   }
+  flat();
+  { const dark = hexed(p, 'blackout', now, 180), low = Math.min(H / 2, hitY - bigH); if (dark) { g.globalAlpha = dark; g.fillStyle = '#000'; g.fillRect(0, 0, W, low); g.globalAlpha = 1; } }      // a blackout: the top half of the screen
   const y0 = safeTop;
   g.fillStyle = 'rgba(10,15,12,.85)'; g.fillRect(0, 0, W, y0 + 84);
   for (let k = 0; k < 6; k++) { g.fillStyle = `rgba(10,15,12,${0.85 * (5 - k) / 6})`; g.fillRect(0, y0 + 84 + k * 4, W, 4); }
@@ -2336,12 +2361,13 @@ function draw(p, now) {
       g.fillStyle = col; g.fillRect(Math.min(mid, mx), y0 + by - 4, Math.abs(mx - mid), 8);
       g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(mid - 1, y0 + by - 7, 2, 14);
       g.shadowColor = col; g.shadowBlur = 10; g.fillStyle = '#fff'; g.beginPath(); g.arc(mx, y0 + by, 7, 0, 6.3); g.fill(); g.shadowBlur = 0;
-    } else { g.fillStyle = '#a9b8b0'; g.font = '600 11px -apple-system,Roboto,sans-serif'; g.fillText('No live link: scores are compared at the end', mid, y0 + by + 4); }
+    } else { g.fillStyle = '#a9b8b0'; g.font = '600 11px -apple-system,Roboto,sans-serif'; g.fillText((p.duel && p.duel.battle ? 'No live link: no attacks, scores compared at the end' : 'No live link: scores are compared at the end'), mid, y0 + by + 4); }
     [[d.imgMe, 23, '#2ee66b'], [d.imgThem, W - 23, p.ghost ? '#dfe9ff' : '#ff5a3c']].forEach(([img, cx, ring]) => {
       g.save(); if (p.ghost && cx > mid) g.globalAlpha = 0.7; g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.closePath(); g.fillStyle = '#0a0f0c'; g.fill(); g.clip();
       try { if (img && img.complete && img.naturalWidth) g.drawImage(img, cx - 11, y0 + by - 11, 22, 22); } catch (x) {}
       g.restore(); g.strokeStyle = ring; g.lineWidth = 2; g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.stroke(); });
   }
+  if (p.duel && p.duel.battle) drawBattle(p, now, hitY, y0, clock);
   if (boost || gold) {      // what points are worth now, and a ten-second bar for each bonus that is running
     const shadeC = boostColor(clock, 0, false), GOLDC = '#ffd23c';
     g.fillStyle = gold ? GOLDC : shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x' + e.times(now), W / 2 + 96, y0 + 46);
@@ -2384,7 +2410,7 @@ function beatLength(p, at) {
   return best > 200 && best < 1500 ? best : 500;
 }
 /** A slide: a slanted band from the lane it starts in to the lane it ends in. Tap its head on the line, then drag along the line. */
-function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock) {
+function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock, fade = 1) {
   const pad = 3, corner = 10;
   let color = boost ? boostColor(clock, tile.t + 900, false) : hsv(slideHue, 0.75, 0.95); const headColor = color;
   let from = 0, alpha = 1;
@@ -2394,15 +2420,16 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
   const xAt = f => (tile.lane + (tile.to - tile.lane) * f) * laneW, yAt = f => hitY - (tile.t + tile.hold * f - now) * pxPerMs;
   const x0 = xAt(from), y0 = yAt(from), x1 = xAt(1), y1 = yAt(1);
   if (y1 > innerHeight + tapH || y0 < -tapH) return;
-  g.globalAlpha = tile.state === PENDING || tile.state === HOLDING ? 0.55 : 0.55 * alpha;
+  g.globalAlpha = tile.state === PENDING || tile.state === HOLDING ? 0.55 * fade : 0.55 * alpha;
   g.fillStyle = color; g.beginPath(); g.moveTo(x0 + pad, y0); g.lineTo(x0 + laneW - pad, y0); g.lineTo(x1 + laneW - pad, y1); g.lineTo(x1 + pad, y1); g.closePath(); g.fill();
-  g.globalAlpha = 1;
+  g.globalAlpha = fade;
   g.fillStyle = color; rr(x1 + pad, y1 - tapH * 0.35, laneW - pad * 2, tapH * 0.5, corner);
   if (tile.state === PENDING || tile.state === HOLDING) {
     g.fillStyle = tile.state === HOLDING ? GOLD() : headColor; rr(x0 + pad, y0 - tapH / 2, laneW - pad * 2, tapH, corner);
     const way = tile.to > tile.lane ? 1 : -1, cx = x0 + laneW / 2, a = tapH * 0.18;
     g.fillStyle = WHITE(0.9); g.beginPath(); g.moveTo(cx + way * a, y0); g.lineTo(cx - way * a * 0.6, y0 - a); g.lineTo(cx - way * a * 0.6, y0 + a); g.closePath(); g.fill();
   }
+  g.globalAlpha = 1;
 }
 
 // ---------------------------------------------------------------- touch
@@ -2424,7 +2451,7 @@ canvas.addEventListener('pointermove', ev => {
   const p = play; if (!p || p.paused || p.over) return;
   // A slide only follows a finger that stays on the perfect line: within about a key's height of it.
   const reach = Math.max(Math.min(H * 0.12, W / LANES * 1.2) * 0.9, 56);
-  const onLine = Math.abs(ev.clientY - H * p.line) <= reach;
+  const onLine = Math.abs(ev.clientY - H * p.line - slopeOf(p, songNow()) * (ev.clientX - W / 2)) <= reach;
   p.engine.drag(ev.pointerId, onLine ? laneOf(ev.clientX) : -1, songNow());
   p.engine.wiggle(ev.pointerId, ev.clientX, songNow());
 });
@@ -2808,6 +2835,7 @@ async function duelsRead(t) {
 const readyOn = new Map();          // 1v1 folder -> { ready: when, sha: this player's file }. Gone when the app closes.
 const duelTheirs = {};              // 1v1 folder -> the other player's file, as last read
 let duelRung = stored('duelRung', {}), duelSeen = stored('duelSeen', null), duelAlerts = [], duelShown = null;
+const isBattle = d => !!d && !!d.invite && d.invite.mode === 'battle', modeName = d => isBattle(d) ? 'Battle 1v1' : '1v1';
 const oppOf = d => d.from === me() ? d.to : d.from, oppNameOf = d => shownName(oppOf(d), d.from === me() ? d.invite.toName : d.invite.fromName);
 function duelAlert(a) { duelAlerts = duelAlerts.filter(x => !(x.kind === a.kind && x.dir === a.dir)); duelAlerts.push(a); duelPop(); }
 async function duelNotice(t) {
@@ -2855,8 +2883,8 @@ function duelPop() {
   if (a.kind !== 'lost' && !d) return done();
   const head = a.kind === 'lost' ? '' : `<div style="display:flex;align-items:center;justify-content:center;gap:12px"><img src="${faceOf(oppOf(d))}" alt="" draggable="false"><div class="fireMark">${fireSvg('flP')}</div></div>`;
   const about = a.kind === 'lost' ? '' : `<div class="dim">${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}</div>`;
-  $('duelPop').innerHTML = `<div class="card">${head}` + (a.kind === 'invite' ? `<h3>${esc(oppNameOf(d))} invited you to a 1v1</h3>${about}<button id="popYes">Open invite</button><button class="line" id="popNo">Later</button>` :
-    a.kind === 'ready' ? `<h3>${esc(oppNameOf(d))} is ready for your 1v1</h3>${about}<button id="popYes">Start 1v1</button><button class="line" id="popNo">Skip for now</button>` :
+  $('duelPop').innerHTML = `<div class="card">${head}` + (a.kind === 'invite' ? `<h3>${esc(oppNameOf(d))} invited you to a ${modeName(d)}</h3>${about}<button id="popYes">Open invite</button><button class="line" id="popNo">Later</button>` :
+    a.kind === 'ready' ? `<h3>${esc(oppNameOf(d))} is ready for your ${modeName(d)}</h3>${about}<button id="popYes">Start ${modeName(d)}</button><button class="line" id="popNo">Skip for now</button>` :
     `<h3>You are no longer ready</h3><div class="dim" style="line-height:1.4">You left Cobra Keys, so your ready was taken away. Ready up again when you want to play your 1v1.</div><button id="popNo">OK</button>`) + '</div>';
   $('duelPop').classList.add('on');
   $('popNo').onclick = () => { done();
@@ -2887,7 +2915,7 @@ async function duelWatch(now) {
 setInterval(() => duelWatch(), 10000);
 function duelsShow() {
   const row = d => { const mine = d.from === me(), who = mine ? d.to : d.from, name = oppNameOf(d);
-    return `<div class="rank" data-dir="${esc(d.dir)}"><img src="${faceOf(who)}" alt="" draggable="false"><b>${esc(mine ? name : name + ' invited you to a 1v1')}<small>${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}${readyOn.has(d.dir) ? ' · You are ready' : ''}${(duelTheirs[d.dir] || {}).ready ? ' · ' + esc(name) + ' is ready' : ''}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
+    return `<div class="rank" data-dir="${esc(d.dir)}"><img src="${faceOf(who)}" alt="" draggable="false"><b>${esc(mine ? name : name + ' invited you to a ' + modeName(d))}<small>${isBattle(d) ? 'Battle 1v1 · ' : ''}${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}${readyOn.has(d.dir) ? ' · You are ready' : ''}${(duelTheirs[d.dir] || {}).ready ? ' · ' + esc(name) + ' is ready' : ''}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
   const inc = duels.filter(d => d.to === me()), out = duels.filter(d => d.from === me());
   $('duelIn').innerHTML = inc.map(row).join('') || '<div class="dim">No one has invited you yet.</div>';
   $('duelOut').innerHTML = out.map(row).join('') || '<div class="dim">You have not invited anyone.</div>';
@@ -2992,7 +3020,8 @@ $('openDuel').onclick = enterDuels;
 $('duelsBack').onclick = showHome;
 for (const id of ['duelIn', 'duelOut']) $(id).onclick = ev => { const at = ev.target.closest('.rank[data-dir]'), d = at && duels.find(x => x.dir === at.dataset.dir); if (d) showRoom(d); };
 // Setting one up: who, which song, which difficulty. Then the invite goes into both players' queues.
-$('duelNew').onclick = async () => {
+$('duelNew').onclick = () => duelSetUp(false); $('duelBattle').onclick = () => duelSetUp(true);
+async function duelSetUp(battle) {
   const note = text => { $('duelNote').textContent = text; };
   if (!signedIn() || !localStorage.who) return note('Sign in first.');
   const others = rankRows(0).filter(p => p.who !== me());
@@ -3000,11 +3029,11 @@ $('duelNew').onclick = async () => {
   if (duels.filter(d => d.from === me()).length >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
   if (!(await allSongs()).some(x => x.levels && x.levels.levels)) return note('There are no songs to play yet.');
   // Who, then the song (picked on the main page, with its sort and search), then the difficulty.
-  pickFrom('Invite who?', others.map(p => [p.who, p.name]), null, who => { picking = { them: others.find(p => p.who === who) }; showHome(); });
-};
+  pickFrom('Invite who?', others.map(p => [p.who, p.name]), null, who => { picking = { them: others.find(p => p.who === who), battle }; showHome(); });
+}
 $('pickStop').onclick = () => showDuels();
 function duelSong(song) {
-  const them = picking && picking.them, who = them && them.who; if (!them) return;
+  const them = picking && picking.them, who = them && them.who, battle = !!(picking && picking.battle); if (!them) return;
   const note = text => { $('duelNote').textContent = text; };
   const diffs = DIFFS.filter(k => ((song.levels && song.levels.levels || {})[k] || []).length >= 4);
   if (!diffs.length) return;
@@ -3016,8 +3045,8 @@ function duelSong(song) {
       if (out >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
       if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
       const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, at: Date.now() })));
-      await duelsRead(await tree()); note('Invite sent to ' + them.name + '. It is in your queue below.');
+      await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle' } : {}), at: Date.now() })));
+      await duelsRead(await tree()); note((battle ? 'Battle 1v1 invite' : 'Invite') + ' sent to ' + them.name + '. It is in your queue below.');
     } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
   });
 }
@@ -3029,7 +3058,7 @@ function showRoom(d) {
   duelAlerts = duelAlerts.filter(a => a.dir !== d.dir);
   show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
   $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
-    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · Traditional 1v1</div>
+    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${isBattle(d) ? 'Battle 1v1' : 'Traditional 1v1'}</div>${isBattle(d) ? '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Violet bars come down with an attack on them. Jerk your phone as one crosses the line to send it. The timing is tighter than for the gold bar.</div>' : ''}
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
     <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">The match starts once you are both ready and both on this screen. You stay ready when you go elsewhere in Cobra Keys, and you are called back when the other player is ready. Leaving or closing the app takes your ready away.</div>`;
   $('roomReady').onclick = async () => { const r = room; if (!r || r.started) return; if (r.ready) return roomUnready(false);
@@ -3112,11 +3141,133 @@ async function roomStart(r, live) {
   if (r.started) return; r.started = true; clearInterval(r.timer); room = null; readyOn.delete(r.d.dir);
   const song = (await allSongs()).find(x => x.id === r.d.invite.song), img = who => { const i = new Image(); i.src = faceOf(who); return i; };
   if (!song) { roomClose(r); return showDuels('That song is not on this phone.'); }
-  const d = duelNext = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key,
+  const d = duelNext = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key, battle: isBattle(r.d),
     me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(r.opp) };
   if (live) { d.ch.onmessage = ev => { try { duelGot(JSON.parse(ev.data)); } catch (e) {} }; d.ch.onclose = () => duelCut(); }
   else roomClose(r);
   startPlay(song, r.d.invite.key.split('@')[0]);
+}
+// ---- Battle 1v1: bars come down that carry an attack. A jerk of the phone as one crosses the line sends it to the other player.
+const ATTACKS = {
+  blackout: { name: 'Blackout', ms: 5000, icon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' },
+  ghosts: { name: 'Ghost tiles', ms: 10000, icon: 'M12 3a7 7 0 0 0-7 7v11l2.4-2 2.3 2 2.3-2 2.3 2 2.3-2 2.4 2V10a7 7 0 0 0-7-7zM9.5 9a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8zm5 0a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8z' },
+  tiny: { name: 'Tiny tiles', ms: 5000, icon: 'M5 10.5h14v3H5zM12 9 8.5 4.5h7zM12 15l-3.500 4.500h7z' },
+  surge: { name: 'Speed surge', ms: 10000, icon: 'M5 4h4l3 4 3-4h4l-7 8.500zM5 11.500h4l3 4 3-4h4L12 20z' },
+  tilt: { name: 'Tilt', ms: 10000, icon: 'M3 15.500 20.300 6.500l1 2.600L4 18.100zM5 5h5v2.200H7.200V10H5zM19 20h-5v-2.200h2.800V15H19z' },
+};
+const ATK_WARN = 1000, ATK_GAP = [45000, 115000], ATK_COLOR = '#c46bff';
+for (const k in ATTACKS) ATTACKS[k].path = new Path2D(ATTACKS[k].icon);
+/** This player's own attack bars for a match: 45 to 115 seconds apart, on a beat, clear of the gold bar and of the song's
+ *  end. Each player's are drawn by chance on their own phone, so the two get different bars, at different times. */
+function battleBars(p, gold) {
+  const ts = p.engine.tiles, end = ts[ts.length - 1].t - 12000, out = []; let from = 0, was = '';
+  for (;;) {
+    const lo = from + ATK_GAP[0], hi = Math.min(from + ATK_GAP[1], end), fine = b => b >= lo && b <= hi && Math.abs(b - gold) >= 6000;
+    let pool = p.beats.filter(fine); if (!pool.length) for (let b = lo; b <= hi; b += 500) if (fine(b)) pool.push(b);
+    if (!pool.length) return out;
+    from = Math.round(pool[Math.floor(Math.random() * pool.length)]);
+    const kinds = Object.keys(ATTACKS).filter(k => k !== was); was = kinds[Math.floor(Math.random() * kinds.length)];
+    out.push({ t: from, kind: was, state: 0, at: 0 });
+  }
+}
+/** This player jerked the phone: if an attack's bar is at the line, it goes to the other player. */
+function battleStrike(p, now) {
+  const d = p.duel; if (!d || !d.battle || !d.live || d.them.state !== 'playing') return false;
+  const s = p.engine.strike(now); if (!s) return false;
+  duelSend({ atk: s.kind, n: p.engine.strikes.indexOf(s) });
+  p.shot = { kind: s.kind, at: performance.now(), until: performance.now() + ATK_WARN + ATTACKS[s.kind].ms };
+  return true;
+}
+/** An attack came in: a second's warning, then it runs. */
+function battleHit(p, kind, n) {
+  const d = p.duel, A = Object.prototype.hasOwnProperty.call(ATTACKS, kind) && ATTACKS[kind];
+  if (!d.battle || !A || !Number.isInteger(n) || n < 0 || n > 40 || (d.took || (d.took = new Set())).has(n) || d.me.state !== 'playing') return;
+  d.took.add(n);
+  const now = songNow(), from = now + ATK_WARN, x = p.hex = { kind, from, until: from + A.ms, seen: performance.now(), way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
+  if (kind === 'tiny') { p.engine.tinyFrom = from; p.engine.tinyUntil = x.until; }
+  if (kind === 'ghosts') x.decoys = decoys(p, from, x.until);
+  if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+}
+/** Tiles, holds and slides that are not there: they come in from the top in free spots and are gone halfway down. */
+function decoys(p, from, until) {
+  const e = p.engine, out = [], room = Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 40, spans = e.tiles.filter(t => t.t > from - 2000 && t.t < until + p.approach + 3000);
+  const clear = (a, b, lanes) => ![...spans, ...out].some(t => t.t - room < b && t.t + t.hold + room > a && lanes.some(l => l >= Math.min(t.lane, t.to) && l <= Math.max(t.lane, t.to)));
+  let k = Math.floor(Math.random() * 3);
+  for (let at = from + p.approach; at < until + p.approach / 2; at += 650 + Math.random() * 600, k++)
+    for (let go = 0; go < 60; go++) {      // tiles, holds and slides in turn; where one finds no free spot, a shorter one, and then a tile
+      const kind = go < 45 ? k % 3 : 0, lane = Math.floor(Math.random() * LANES), t = at + (go % 45) * 20, hold = kind === 0 ? 0 : kind === 1 ? (go < 25 ? 450 + Math.random() * 350 : 300) : go < 25 ? 500 : 350;
+      const to = kind === 2 ? (lane === 0 ? 1 : lane === LANES - 1 ? LANES - 2 : lane + (Math.random() < 0.5 ? -1 : 1)) : lane;
+      if (!clear(t, t + hold, [lane, to])) continue;
+      out.push({ t, lane, to, hold, slide: to !== lane, state: PENDING, at: 0, held: 0, wiggleRate: 0, wiggleAt: -1e5 }); break;
+    }
+  return out;
+}
+const eased = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); };
+/** How strongly the attack [kind] is at work right now, 0 to 1, easing in and out over [ms]. */
+const hexed = (p, kind, now, ms) => p.hex && p.hex.kind === kind ? Math.min(eased((now - p.hex.from) / ms), eased((p.hex.until - now) / ms)) : 0;
+/** The slope of the board under a tilt: how many pixels down for each pixel to the right. Ten degrees at its full. */
+const slopeOf = (p, now) => { const k = hexed(p, 'tilt', now, 500); return k ? Math.tan(10 * Math.PI / 180 * k) * p.hex.way : 0; };
+function atkIcon(kind, x, y, size, color) { g.save(); g.translate(x - size / 2, y - size / 2); g.scale(size / 24, size / 24); g.fillStyle = color; g.fill(ATTACKS[kind].path, 'evenodd'); g.restore(); }
+/** The bars that carry an attack, on the board: violet, crackling, with the attack's sign in the middle. */
+function drawStrikes(p, now, hitY, pxPerMs, clock) {
+  const e = p.engine; if (!p.duel || !p.duel.live) return;
+  for (const s of e.strikes) {
+    const y = hitY - (s.t - now) * pxPerMs; if (s.state === 1 || y < -40 || y > H + 60) continue;
+    const fade = s.state === 2 ? Math.max(0, 1 - (now - s.t - e.strikeWithin) / 300) : 1; if (!fade) continue;
+    const haze = g.createLinearGradient(0, y - 110, 0, y); haze.addColorStop(0, 'rgba(170,60,255,0)'); haze.addColorStop(1, 'rgba(170,60,255,.36)');
+    g.globalAlpha = fade; g.fillStyle = haze; g.fillRect(0, y - 110, W, 110);
+    g.shadowColor = ATK_COLOR; g.shadowBlur = 18; const bar = g.createLinearGradient(0, 0, W, 0), sh = clock * 0.0014 % 1;
+    bar.addColorStop(0, '#6a1fb0'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#a63df0'); bar.addColorStop(sh, '#f6e0ff'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#a63df0'); bar.addColorStop(1, '#6a1fb0');
+    g.fillStyle = bar; g.fillRect(0, y - 6, W, 12); g.shadowBlur = 0;
+    g.strokeStyle = 'rgba(240,215,255,.9)'; g.lineWidth = 1.6;      // sparks that jump along the bar, drawn afresh a dozen times a second
+    for (let b = 0; b < 2; b++) { g.beginPath(); for (let k = 0; k <= 16; k++) { const x = W * k / 16, j = Math.sin(k * 12.9898 + b * 78.2 + Math.floor(clock / 80) * 37.7) * 43758.5453, up = (j - Math.floor(j) - 0.5) * 30; k ? g.lineTo(x, y + up) : g.moveTo(x, y + up); } g.stroke(); }
+    g.fillStyle = '#1a0628'; circle(W / 2, y, 21); g.strokeStyle = ATK_COLOR; g.lineWidth = 3; circle(W / 2, y, 21, true); atkIcon(s.kind, W / 2, y, 26, '#fff');
+    g.globalAlpha = 1;
+  }
+}
+/** Over the board: the attack that is on this player, and the one they just sent. */
+function drawBattle(p, now, hitY, y0, clock) {
+  const d = p.duel, x = p.hex, shot = p.shot, F = (w, s) => `${w} ${s}px -apple-system,Roboto,sans-serif`; g.textAlign = 'center';
+  if (d.note && now < 5000) { g.font = F(600, 13); const w = Math.min(W - 20, g.measureText(d.note).width + 24); g.fillStyle = 'rgba(0,0,0,.72)'; rr(W / 2 - w / 2, y0 + 118, w, 28, 14); g.fillStyle = '#ffb37a'; g.fillText(d.note, W / 2, y0 + 137, W - 36); }
+  if (x && now < x.until) {
+    const A = ATTACKS[x.kind], since = clock - x.seen, left = Math.max(0, Math.min(1, (x.until - now) / A.ms));
+    if (since < ATK_WARN) {      // the warning: a red-violet flash at the edges, the sign and the name
+      const q = since / ATK_WARN, edge = g.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, H * 0.7), beat = 0.5 + 0.5 * Math.sin(clock * 0.03);
+      edge.addColorStop(0, 'rgba(200,40,255,0)'); edge.addColorStop(1, `rgba(200,40,255,${0.55 * beat * (1 - q * 0.5)})`); g.fillStyle = edge; g.fillRect(0, 0, W, H);
+      const k = 1 + 0.5 * Math.pow(1 - Math.min(1, q * 4), 2); g.globalAlpha = Math.min(1, q * 8) * Math.min(1, (1 - q) * 5);
+      g.fillStyle = '#1a0628'; circle(W / 2, H * 0.3, 40 * k); g.strokeStyle = '#ff5ad0'; g.lineWidth = 4; circle(W / 2, H * 0.3, 40 * k, true); atkIcon(x.kind, W / 2, H * 0.3, 50 * k, '#fff');
+      g.font = F(800, 32); g.lineWidth = 6; g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(A.name + '!', W / 2, H * 0.3 + 84); g.fillStyle = '#ff8be0'; g.fillText(A.name + '!', W / 2, H * 0.3 + 84);
+      g.globalAlpha = 1;
+    } else {      // then a small sign with the time it has left
+      g.font = F(700, 13); const w = g.measureText(A.name).width + 52, y = y0 + 130; g.fillStyle = 'rgba(26,6,40,.88)'; rr(W / 2 - w / 2, y - 15, w, 30, 15); atkIcon(x.kind, W / 2 - w / 2 + 18, y - 1, 17, '#ff8be0');
+      g.fillStyle = '#fff'; g.fillText(A.name, W / 2 + 10, y + 3); g.fillStyle = '#ff5ad0'; g.fillRect(W / 2 - w / 2 + 14, y + 9, (w - 28) * left, 2.500);
+    }
+  }
+  if (!shot) return;
+  const age = clock - shot.at, ox = W - 23, oy = y0 + 94, A = ATTACKS[shot.kind], FLY = 520, sy = hitY;
+  if (age < 420) {      // the bar bursts: a flash along the line, and rings
+    const q = age / 420; g.globalAlpha = (1 - q) * 0.75; const f = g.createLinearGradient(0, sy - 90, 0, sy + 90); f.addColorStop(0, 'rgba(196,107,255,0)'); f.addColorStop(0.5, '#ecd2ff'); f.addColorStop(1, 'rgba(196,107,255,0)'); g.fillStyle = f; g.fillRect(0, sy - 90, W, 180);
+    g.strokeStyle = ATK_COLOR; g.lineWidth = 7 * (1 - q) + 1; circle(W / 2, sy, 30 + 210 * q, true); g.lineWidth = 3; circle(W / 2, sy, 20 + 130 * q, true); g.globalAlpha = 1;
+  }
+  const at = q => { const a = q * q, cx = W * 0.12, cy = H * 0.34; return [(1 - a) * (1 - a) * W / 2 + 2 * (1 - a) * a * cx + a * a * ox, (1 - a) * (1 - a) * sy + 2 * (1 - a) * a * cy + a * a * oy]; };
+  if (age < FLY + 120) {      // it flies to the other player's picture in an arc, with a tail of sparks
+    for (let k = 22; k >= 0; k--) { const q = (age - k * 9) / FLY; if (q <= 0 || q >= 1) continue; const [px, py] = at(q); g.globalAlpha = (1 - k / 23) * 0.8; g.fillStyle = k % 3 ? ATK_COLOR : '#ffd9ff'; circle(px + Math.sin(k * 7.3 + clock * 0.02) * k * 0.45, py + Math.cos(k * 5.1 + clock * 0.02) * k * 0.45, 13 * (1 - k / 26)); }
+    g.globalAlpha = 1; if (age < FLY) { const [px, py] = at(age / FLY); g.fillStyle = '#fff'; circle(px, py, 17); atkIcon(shot.kind, px, py, 24, '#7a1fc0'); }
+  }
+  const hit = age - FLY;
+  if (hit >= 0 && hit < 600) {      // it lands
+    const q = hit / 600, out = 1 - (1 - q) * (1 - q); g.globalAlpha = 1 - q; g.fillStyle = '#fff'; circle(ox, oy, 16 * (1 - q)); g.strokeStyle = '#ff5ad0'; g.lineWidth = 5 * (1 - q) + 1; circle(ox, oy, 14 + 62 * out, true); g.lineWidth = 3;
+    for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6 + 0.2, r = 18 + 58 * out; g.strokeStyle = k % 2 ? '#ffd9ff' : ATK_COLOR; g.beginPath(); g.moveTo(ox + Math.cos(a) * r, oy + Math.sin(a) * r); g.lineTo(ox + Math.cos(a) * (r + 16 * (1 - q)), oy + Math.sin(a) * (r + 16 * (1 - q))); g.stroke(); }
+    g.globalAlpha = 1;
+  }
+  if (age < 1300) {      // what was sent, in words
+    const k = 1 + 0.6 * Math.pow(1 - Math.min(1, age / 180), 2); g.globalAlpha = Math.min(1, (1300 - age) / 350); g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.7)';
+    g.font = F(800, Math.round(34 * k)); g.lineWidth = 7; g.strokeText(A.name + '!', W / 2, H * 0.57); g.fillStyle = '#e3b5ff'; g.fillText(A.name + '!', W / 2, H * 0.57);
+    g.font = F(700, 15); g.lineWidth = 4; const to = 'Sent to ' + d.oppName; g.strokeText(to, W / 2, H * 0.57 + 26); g.fillStyle = '#fff'; g.fillText(to, W / 2, H * 0.57 + 26); g.globalAlpha = 1;
+  }
+  if (hit >= 0 && clock < shot.until) {      // while it runs, their picture carries its sign
+    g.fillStyle = '#1a0628'; circle(ox - 2, oy + 17, 10); g.strokeStyle = '#ff5ad0'; g.lineWidth = 1.5; circle(ox - 2, oy + 17, 10, true); atkIcon(shot.kind, ox - 2, oy + 17, 13, '#fff');
+  }
 }
 // ---- the match
 const duelStats = p => { const e = p.engine; return { score: e.score, accuracy: e.accuracy, stars: e.stars, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps, life: Math.round(e.life), far: Math.min(100, Math.round(100 * e.resolved / Math.max(1, e.tiles.length))) }; };
@@ -3148,9 +3299,11 @@ async function duelLineUp(p) {
       (async () => { try { const t = await tree(), sha = t[duelPath(d, d.opp)]; if (sha && sha !== d.theirsSha) { d.theirsSha = sha; const doc = await (await gh('/contents/' + duelPath(d, d.opp), { raw: true })).json(); if (doc.result) duelGot(doc.result); } } catch (e) {} d.looking = false; d.lookedAt = Date.now(); })(); }
   }, 250);
   if (d.live) {
-    shade(`<h2>1v1</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`);
-    duelSend({ loaded: 1 }); await till(() => d.themLoaded, 12000);
+    shade(`<h2>${d.battle ? 'Battle 1v1' : '1v1'}</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`);
+    duelSend({ loaded: 1, battle: 1 }); await till(() => d.themLoaded, 12000);
     if (d.host) duelSend({ go: 1 }); else await till(() => d.go, 3000);
+    if (d.battle && !d.themBattle) { p.engine.strikes = []; d.note = d.oppName + ' has an older version: no attacks'; }
+    else if (d.battle && !p.engine.strikes.length) d.note = 'This song is too short for attacks';
   }
   if (d.ended) return false;
   if (d.them.state !== 'playing') { p.over = true; d.me.state = 'won'; d.me.stats = duelStats(p); duelEnd(); return false; }
@@ -3160,7 +3313,7 @@ async function duelLineUp(p) {
 function duelGot(m) {
   const p = play, d = p && p.duel; if (!d || d.ended) return;
   d.lastAt = Date.now();
-  if (m.loaded) d.themLoaded = true; if (m.go) d.go = true;
+  if (m.loaded) { d.themLoaded = true; d.themBattle = !!m.battle; } if (m.atk) battleHit(p, m.atk, m.n); if (m.go) d.go = true;
   if (m.s != null && d.them.state === 'playing') d.them.score = +m.s || 0;
   const state = m.dead ? 'dead' : m.left ? 'left' : m.done ? 'done' : m.end ? 'won' : null;
   if (m.r && typeof m.r === 'object' && (state || !d.them.stats)) { const r = {}; for (const k of ['score', 'accuracy', 'stars', 'streak', 'perfect', 'great', 'good', 'missed', 'wrong', 'life', 'far']) if (Number.isFinite(+m.r[k])) r[k] = +m.r[k]; d.them.stats = r; d.them.score = r.score || 0; }
@@ -3203,7 +3356,7 @@ function duelEnd() {
     : won === null ? 'No result came from ' + esc(d.oppName) : won === 'draw' ? 'The same score' : 'Highest score wins';
   // The outcome goes into the log of games as a record of its own: played, and won or lost. (A song played to its end
   // was already written down as a finished game, with its best score, like any other.)
-  logPlay({ duel: 1, won: won === 'draw' ? 'draw' : won, vs: d.opp, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: b.score, ended: d.me.state + '/' + d.them.state, by: localStorage.who || '', at: Date.now() });
+  logPlay({ duel: 1, ...(d.battle ? { battle: 1 } : {}), won: won === 'draw' ? 'draw' : won, vs: d.opp, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: b.score, ended: d.me.state + '/' + d.them.state, by: localStorage.who || '', at: Date.now() });
   setTimeout(() => { try { if (d.ch) d.ch.close(); } catch (e) {} try { if (d.pc) d.pc.close(); } catch (e) {} }, 1500);
   duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40));
   setTimeout(() => duelDrop(d.dir), d.live ? 500 : 25000);      // the 1v1 leaves both queues

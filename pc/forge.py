@@ -1813,6 +1813,7 @@ def push_duel(name: str, frm: str, to: str, tree: str, was, first: bool):
         now['invite'] = doc if isinstance(doc, dict) else {}
     inv = now['invite']
     song = str(inv.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(str(inv.get('key', '')).split('@')[0], '')
+    mode = 'Battle 1v1' if inv.get('mode') == 'battle' else '1v1'
     names = {frm: str(inv.get('fromName') or frm)[:24], to: str(inv.get('toName') or to)[:24]}
     became = []
     for who in (frm, to):
@@ -1832,13 +1833,13 @@ def push_duel(name: str, frm: str, to: str, tree: str, was, first: bool):
         times = _PUSH.setdefault('invited', {}).setdefault(to, [])
         if len([t for t in times if t > time.time() - 60]) < INVITES_A_MINUTE:
             times.append(time.time())
-            push_to(to, f'{names[frm]} invited you to a 1v1', song, 'duel-' + name)
+            push_to(to, f'{names[frm]} invited you to a {mode}', song, 'duel-' + name)
     for who in became:
         other = to if who == frm else frm
         if now['ready'].get(other) or time.time() - _PUSH['said'].get((name, who), 0) < READY_AGAIN:
             continue                            # they are both there already, or it was said a moment ago
         _PUSH['said'][(name, who)] = time.time()
-        push_to(other, f'{names[who]} is ready for your 1v1', song + '. Open Cobra Keys and ready up.', 'duel-' + name)
+        push_to(other, f'{names[who]} is ready for your {mode}', song + '. Open Cobra Keys and ready up.', 'duel-' + name)
     return now
 
 

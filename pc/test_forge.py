@@ -1705,3 +1705,14 @@ def test_nothing_is_cleared_while_a_song_is_being_added(past):
     head = past.head
     past.look()
     assert past.head == head and forge._CLEAN['next'] is not None
+
+
+def test_a_battle_1v1_is_called_that_in_its_notifications(pc, fakes, hub, pushes):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    forge.check_mailbox(threads=False)
+    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD', 'mode': 'battle'})
+    forge.check_mailbox(threads=False)
+    hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 1})
+    forge.check_mailbox(threads=False)
+    assert [p[1] for p in pushes] == ['Cobra invited you to a Battle 1v1', 'Cobra is ready for your Battle 1v1']
