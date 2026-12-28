@@ -507,9 +507,11 @@
 
 <div id="tap" class="screen">
   <div class="top"><button class="plain" id="tapBack">Back</button><b id="tapCount" style="font-size:18px;color:#9fb5a8"></b></div>
-  <h1>Tap test</h1>
-  <div class="dim" id="tapNote"></div>
-  <button id="tapPad" style="flex:1;margin:16px 0;font-size:22px">Start</button>
+  <h1>Audio Sync Test</h1>
+  <div style="line-height:1.4"><b>This is the single most important screen you'll ever see.</b></div>
+  <div class="dim" style="margin-top:8px;line-height:1.4">This determines how your presses sync to the song you're hearing. This needs to occasionally be resynced if you feel things aren't lining up. This test also needs to be redone if you change audio outputs: phone speaker vs ear buds vs headphones etc. All of those devices have different audio latency.</div>
+  <button id="tapPad" style="flex:0 1 38vh;min-height:150px;margin:16px 0;font-size:22px">Start</button>
+  <div class="dim" id="tapNote" style="line-height:1.4"></div>
   <button id="tapDone" hidden>Continue</button>
   <button class="line" id="tapAgain" hidden>Do the test again</button>
 </div>
@@ -665,7 +667,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 147;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 148;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -4106,7 +4108,7 @@ function tapClicks() {
     }
   };
   more(); mine.timer = setInterval(more, 250);
-  $('tapPad').textContent = 'Tap on every click'; $('tapNote').textContent = (tapWhy ? tapWhy + ' ' : '') + 'Tap the big button on ' + TEST_TAPS + ' clicks in a row. Listen first for as long as you like.';
+  $('tapPad').textContent = 'Tap on every click'; $('tapNote').textContent = tapWhy;
 }
 let tapFirst = false;       // the test that opens with the app, as against the one in Settings
 let tapTour = false;        // the one that is part of the tutorial
@@ -4117,7 +4119,7 @@ function tapIntro() {
   $('tapCount').textContent = '0/' + TEST_TAPS; $('tapCount').style.color = '#9fb5a8';
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   // The clicks start straight away where the phone lets a page make sound unasked; otherwise with the first touch.
-  $('tapPad').textContent = 'Tap to hear the clicks'; $('tapNote').textContent = 'A quick check of how late your sound is, so the tiles line up. Use the earbuds or speaker you play with.';
+  $('tapPad').textContent = 'Tap to hear the clicks'; $('tapNote').textContent = tapWhy;
   ++tapTurn; tapWake();
 }
 /**
