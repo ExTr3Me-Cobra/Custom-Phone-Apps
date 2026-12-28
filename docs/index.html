@@ -65,6 +65,7 @@
   #pickBar button { width: auto; flex: none; margin: 0; padding: 8px 14px; }
   #home.picking #pickBar { display: flex; }
   #home.proudly #pickBar { border-color: #f5d547; background: #1d1806; }
+  #sheet.picking :is(#remove, #ghostBtn, #ghostNote, #rate, #sources, #rebuildOne, #accOne) { display: none !important; }
   #home.proudly #plus { display: none !important; }
   #home.picking #openDuel, #home.picking #openRanks, #home.picking #openSettings, #home.picking .row button { display: none !important; }
   @keyframes flameA { 0% { transform: scale(1, 1) skewX(-3deg); } 100% { transform: scale(.94, 1.1) skewX(4deg); } }
@@ -513,9 +514,9 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, or for a proudest score { proud, slot, other }
-const show = id => { if (id !== 'home' && id !== 'find') { picking = null; if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
+const show = id => { if (!['home', 'find', 'sheet'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
   document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud));
-  document.getElementById('home').classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'proudest score' : 'Pick the song for your ' + (picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
+  for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'proudest score' : 'Pick the song for your ' + (picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT'];      // Easy is only used by the tutorial
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert' };
 const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5 };
@@ -646,7 +647,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 131;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 132;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2671,10 +2672,10 @@ async function listSongs() {
   }
 }
 function showSheet(s) {
-  if (picking) return picking.proud ? proudSong(s) : duelSong(s);       // a song is being picked: its own page is not opened
-  current = s; show('sheet');
+  if (picking && picking.proud) return proudSong(s);       // for a 1v1 this same page picks the difficulty, without the buttons that have no use there
+  current = s; show('sheet'); const inviting = !!picking;      // settled now: a quick second tap on a difficulty must not start a game
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
-  if (canDelete(s)) {       // the genre: Cobra may change any song's, everyone else only a song they added
+  if (canDelete(s) && !picking) {       // the genre: Cobra may change any song's, everyone else only a song they added
     // The same list window as Sort: it opens at its top, with this song's genre marked.
     const paint = () => { $('sheetGenre').innerHTML = 'Genre: <button id="genreSet" style="display:inline-flex;align-items:center;width:auto;height:34px;margin:0 0 0 4px;padding:8px 12px;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;font-weight:600;font-size:14px;line-height:1">' + esc(shown(named(s.genre || 'Other'))) + '</button>';
       $('genreSet').onclick = () => pickFrom('Genre', GENRES_AZ.map(g => [g, shown(g)]), named(s.genre || 'Other'), async v => { s.genre = v; paint(); genreTried.add(s.id); await setGenre(s.id, v, null, 'hand'); }); };
@@ -2717,11 +2718,11 @@ function showSheet(s) {
     b.innerHTML = `<span>${LABEL[d]}</span><span class="lead">${lead ? crowned(lead, 26) + '<em>' + lead.score + '</em>' : ''}</span>` +
       `<small>${lead && lead.who === me() ? (lead.second ? '2nd Best<b>' + `<img class="mini" src="${faceOf(lead.second.who)}" title="${esc(lead.second.name)}" alt="">` + lead.second.score + '</b>' : '')
         : best ? 'Your Best<b>' + best.score + '</b>' : ''}</small><small class="tiles"><b>${notes.length}</b>tiles</small>`;
-    b.onclick = () => startPlay(s, d);
+    b.onclick = inviting ? () => duelSong(s, d) : () => startPlay(s, d);
     $('diffs').appendChild(b);
   }
   $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal'); ghostShow(s);
-  $('sheetNote').textContent = 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
+  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : 'Pick the difficulty to send the ' + (picking.battle ? 'Battle 1v1' : '1v1') + ' invite to ' + picking.them.name + '.') : 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
 }
 $('sheetBack').onclick = () => { if (backTo === 'find') { backTo = ''; show('find'); current = null; findNow(); } else showHome(); };
 
@@ -3047,24 +3048,20 @@ async function duelSetUp(battle) {
     picking = { them: BOTS[who] ? { who, name: BOTS[who].name } : others.find(p => p.who === who), battle }; showHome(); });
 }
 $('pickStop').onclick = () => { if (picking && picking.proud) $('openSettings').click(); else showDuels(); };
-function duelSong(song) {
+async function duelSong(song, key) {
   const them = picking && picking.them, who = them && them.who, battle = !!(picking && picking.battle); if (!them) return;
   const note = text => { $('duelNote').textContent = text; };
-  const diffs = DIFFS.filter(k => ((song.levels && song.levels.levels || {})[k] || []).length >= 4);
-  if (!diffs.length) return;
-  pickFrom('Which difficulty?', diffs.map(k => [k, LABEL[k] + ' · ' + song.levels.levels[k].length + ' tiles']), null, async key => {
-    if (BOTS[who]) return showBotRoom(who, song, key, battle);
-    showDuels('Sending the invite');
-    try {
-      const t = await tree(); let out = 0, theirs = 0;
-      for (const path in t) { const m = DUEL_DIR.exec(path); if (m) { if (m[2] === me()) out++; if (m[3] === who) theirs++; } }
-      if (out >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
-      if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
-      const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle' } : {}), at: Date.now() })));
-      await duelsRead(await tree()); note((battle ? 'Battle 1v1 invite' : 'Invite') + ' sent to ' + them.name + '. It is in your queue below.');
-    } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
-  });
+  if (BOTS[who]) return showBotRoom(who, song, key, battle);
+  showDuels('Sending the invite');
+  try {
+    const t = await tree(); let out = 0, theirs = 0;
+    for (const path in t) { const m = DUEL_DIR.exec(path); if (m) { if (m[2] === me()) out++; if (m[3] === who) theirs++; } }
+    if (out >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
+    if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
+    const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle' } : {}), at: Date.now() })));
+    await duelsRead(await tree()); note((battle ? 'Battle 1v1 invite' : 'Invite') + ' sent to ' + them.name + '. It is in your queue below.');
+  } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
 }
 // ---- the room: one 1v1, open on screen. Both players have to be here and ready for it to begin.
 function showRoom(d) {
