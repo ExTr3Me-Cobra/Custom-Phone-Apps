@@ -139,7 +139,7 @@
 <body>
 
 <div id="home" class="screen on">
-  <div class="top" style="gap:8px"><h1 style="flex:1 1 112px;min-width:112px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:190px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><select id="genre" title="Genre"></select><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
+  <div class="top" style="gap:8px"><h1 style="flex:1 1 112px;min-width:112px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:190px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Genre<select id="genre" title="Genre" style="position:absolute;inset:0;width:100%;height:100%;max-width:none;opacity:0;padding:0;border:0;font-size:16px"></select></label><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
   <input type="file" id="file" multiple hidden>
@@ -306,7 +306,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 51;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 52;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1476,7 +1476,8 @@ async function listSongs() {
   const every = (await allSongs()).sort(byTitle);   // always in alphabetical order
   // The Genre button: All, then the genres that have songs.
   const have = GENRES.filter(g => every.some(x => (x.genre || 'Other') === g)), pick = have.includes(localStorage.genre) ? localStorage.genre : 'All';
-  $('genre').innerHTML = ['All', ...have].map(g => `<option value="${esc(g)}"${g === pick ? ' selected' : ''}>${g === 'All' ? (pick === 'All' ? 'Genre: All' : 'All') : esc(g)}</option>`).join('');
+  $('genre').innerHTML = ['All', ...have].map(g => `<option value="${esc(g)}"${g === pick ? ' selected' : ''}>${g === 'All' ? 'All' : esc(g)}</option>`).join('');
+  $('genreBtn').style.background = pick === 'All' ? '#131c17' : '#2ee66b'; $('genreBtn').style.color = pick === 'All' ? '#2ee66b' : '#06301a';     // filled green while a genre is picked
   const songs = pick === 'All' ? every : every.filter(x => (x.genre || 'Other') === pick);
   if (!pending) $('homeNote').textContent = songs.length || far.length ? '' : 'No songs yet. Tap the green plus to add one.';
   $('songs').innerHTML = '';
