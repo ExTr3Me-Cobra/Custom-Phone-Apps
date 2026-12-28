@@ -535,7 +535,7 @@ const LANES = 4;
 
 // ---------------------------------------------------------------- settings (kept on this device)
 const prefs = {
-  get line() { return +(localStorage.line || 80); }, set line(v) { localStorage.line = v; },
+  get line() { return Math.max(50, Math.min(90, +localStorage.line || 80)); }, set line(v) { localStorage.line = Math.max(50, Math.min(90, v)); },      // the Perfect line, in % of the way down: never above the middle of the screen
   get thick() { return Math.max(1, Math.min(12, +(localStorage.thick || 2))); }, set thick(v) { localStorage.thick = v; },     // the Perfect line, in pixels
   get offset() { return +(localStorage.offset || 0); }, set offset(v) { localStorage.offset = v; },
   get fast() { return localStorage.fast === '1'; }, set fast(v) { localStorage.fast = v ? '1' : '0'; },
@@ -647,7 +647,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 141;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 142;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2548,7 +2548,7 @@ function drawBlast(b, now, laneW, y, bigH) {
 }
 /** Under water: the board is full nearly to the top, with waves, light from above and rising bubbles. */
 function drawWater(p, now, top, clock) {
-  const x = p.hex, full = x && x.kind === 'muffle' ? Math.min(eased((now - x.from + 500) / 900), eased((x.until - now) / 900)) : 0; if (!full) return;
+  const x = p.hex, full = x && x.kind === 'muffle' ? Math.min(eased((now - x.from) / 900), eased((x.until - now) / 900)) : 0; if (!full) return;
   const y = H - (H - top) * full, wave = (u, n) => y + Math.sin(u * 0.022 + clock * (0.0022 + n * 0.0009) + n * 2) * 7 + Math.sin(u * 0.047 - clock * 0.0031 + n) * 4;
   for (let n = 0; n < 2; n++) {
     const c = g.createLinearGradient(0, y, 0, H); c.addColorStop(0, n ? 'rgba(60,190,255,.34)' : 'rgba(30,120,230,.3)'); c.addColorStop(1, n ? 'rgba(0,40,120,.42)' : 'rgba(0,30,90,.32)');
@@ -3358,8 +3358,8 @@ function botStep(bot, now) {
   }
   for (const b of e.bombs) if (b.state === PENDING && !b.seen && now >= b.t) { b.seen = true; if (Math.random() < B.fooled && e.bombAt(b.lane, now)) e.boom(b, now); }      // some of the bombs fool it
   if (bot.goldTry && e.goldAt != null && now >= e.goldAt) { bot.goldTry = false; e.jerk(now); }
-  e.strikes.forEach((s, n) => { if (bot.tries[n] && now >= s.t) { bot.tries[n] = false; if (e.strike(now)) { bot.stock.push({ atk: s.kind, n }); bot.useAt = Math.max(bot.useAt, now + 1000 + Math.random() * 7000); } } });
-  if (bot.stock.length && now >= bot.useAt) { const m = bot.stock.splice(Math.floor(Math.random() * bot.stock.length), 1)[0]; bot.sent.push(m); bot.useAt = now + ATK_WARN + ATTACKS[m.atk].ms + 1000 + Math.random() * 6000; }
+  e.strikes.forEach((s, n) => { if (bot.tries[n] && now >= s.t) { bot.tries[n] = false; if (e.strike(now)) { bot.stock.push(...usesOf(s.kind, n).map(u => ({ atk: u.kind, n: u.n }))); bot.useAt = Math.max(bot.useAt, now + 1000 + Math.random() * 7000); } } });
+  if (bot.stock.length && now >= bot.useAt) { const m = bot.stock.splice(Math.floor(Math.random() * bot.stock.length), 1)[0]; bot.sent.push(m); bot.useAt = now + ATTACKS[m.atk].ms + 1000 + Math.random() * 6000; }
   e.update(now); e.life = Math.max(e.life, 5);      // a bot always plays to the end, so there is always a whole song to practise on
 }
 /** Puts a bot in the other player's place: it says what another phone would say, and hears what this one sends. */
@@ -3368,7 +3368,7 @@ function botJoin(p, d, notes) {
   const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
   const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, battle: 2 }), 200);
     if (m.atk === 'bombs') bot.e.bombs = bombs({ engine: bot.e, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats }, songNow());
-    if (m.atk && ATTACKS[m.atk]) { const from = songNow() + ATK_WARN; bot.hex = { kind: m.atk, from, until: from + ATTACKS[m.atk].ms }; if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
+    if (m.atk && ATTACKS[m.atk]) { const from = songNow(); bot.hex = { kind: m.atk, from, until: from + ATTACKS[m.atk].ms }; if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
     if (m.dead) setTimeout(() => duelGot({ end: 1, r: stats() }), 0); };
   const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); d.lastAt = Date.now(); if (!p.source || p.over || done) return;
     const now = songNow(); botStep(bot, now); for (const m of bot.sent.splice(0)) duelGot(m);
@@ -3387,16 +3387,17 @@ const ATTACKS = {
   bombs: { name: 'Bomb tiles', ms: 10000, since: 2, color: '#ff6a3d', icon: [['#4a5058', 'M10 8a7 7 0 1 0 0 14 7 7 0 0 0 0-14z'], ['#e4eaee', 'M10 8a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 1.500], ['#e4eaee', 'M6.500 15a3.500 3.500 0 0 1 2.500-3.300', 1.600], ['#d9a066', 'M13.500 9c1-3 2.500-4 5-3.500', 2], ['#ffb02e', 'M19.500 1l1 2.700 2.700-.7-1.700 2.300 2 2-2.800-.1-.9 2.800-1.200-2.600-2.700.6 1.700-2.200-1.700-2.300 2.700.3z']] },
   muffle: { name: 'Muffle', ms: 10000, since: 2, color: '#38b6ff', icon: [['#1f86e0', 'M1 6.500c2-2.300 3.800-2.300 5.500 0s3.700 2.300 5.500 0 3.700-2.300 5.500 0 3.700 2.300 5.500 0V20a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z'], ['#a9e4ff', 'M1 6.500c2-2.300 3.800-2.300 5.500 0s3.700 2.300 5.500 0 3.700-2.300 5.500 0 3.700 2.300 5.500 0', 1.600], ['#fff', 'M5 12.500h3l4.500-3v10l-4.500-3H5z'], ['#fff', 'M15.500 12.200c1.500 1.300 1.500 3.300 0 4.600', 1.700]] },
   strobe: { name: 'Strobe', ms: 10000, since: 2, color: '#ffffff', icon: [['#fff', 'M12 6a6 6 0 0 0 0 12z'], ['#000', 'M12 6a6 6 0 0 1 0 12z'], ['#fff', 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', 1.500], ['#ffe14d', 'M12 .8v2.700M12 20.500v2.700M.8 12h2.700M20.500 12h2.700M4 4l2 2M18 18l2 2M20 4l-2 2M6 18l-2 2', 2]] },
-  flash: { name: 'Flashbang', ms: 2000, since: 2, color: '#fff6c2', icon: [['#fff6c2', 'M12 .5l2.200 5 4.700-2.800-1.200 5.300 5.500.6-4.200 3.600 4.200 3.600-5.500.6 1.200 5.300-4.700-2.800L12 23.500l-2.200-4.600-4.700 2.800 1.200-5.300-5.500-.6L5 12.200.8 8.600l5.500-.6-1.200-5.300 4.700 2.800z'], ['#33443a', 'M8.500 9h6.500v10.500H8.500zM9.700 5.500h4.100V9H9.700z'], ['#9fb8a8', 'M8.500 11.500h6.500M8.500 16.500h6.500', 1.200], ['#33443a', 'M13.800 6.200l3 1.500v5', 1.500]] },
+  flash: { name: 'Flashbang', ms: 2000, uses: 3, since: 2, color: '#fff6c2', icon: [['#fff6c2', 'M12 .5l2.200 5 4.700-2.800-1.200 5.300 5.500.6-4.200 3.600 4.200 3.600-5.500.6 1.200 5.300-4.700-2.800L12 23.500l-2.200-4.600-4.700 2.800 1.200-5.300-5.500-.6L5 12.200.8 8.600l5.500-.6-1.200-5.300 4.700 2.800z'], ['#33443a', 'M8.500 9h6.500v10.500H8.500zM9.700 5.500h4.100V9H9.700z'], ['#9fb8a8', 'M8.500 11.500h6.500M8.500 16.500h6.500', 1.200], ['#33443a', 'M13.800 6.200l3 1.500v5', 1.500]] },
 };
-const ATK_WARN = 1000, ATK_COLOR = '#c46bff';
+const ATK_COLOR = '#c46bff';
 for (const k in ATTACKS) ATTACKS[k].layers = ATTACKS[k].icon.map(([color, path, line]) => ({ color, line, path: new Path2D(path) }));
-/** The attack bars of both players for a match, [mine, theirs]: four different attacks each, and about one more for every minute past the third. Which ones,
- *  in what order and when are drawn by chance, within the first four fifths of the song and on its beats. No two bars of either player come at the same time. */
+/** The attack bars of both players for a match, [mine, theirs]: four different attacks, and about one more for every minute past the third. Which ones,
+ *  in what order and when are drawn by chance for each player alone, so the two can have quite different ones, within the first four fifths of the song and on its beats. No two bars of either player come at the same time. */
 function battleDeal(p, gold) {
   const ts = p.engine.tiles, end = ts[ts.length - 1].t, lo = Math.max(ts[0].t, 2500) + 2500, hi = end * 0.8; if (hi - lo < 5000) return [[], []];
   let on = p.beats.filter(b => b >= lo && b <= hi); if (on.length < 20) for (on = []; on.length < (hi - lo) / 250;) on.push(lo + on.length * 250);
-  const deck = n => { const out = []; while (out.length < n) { const all = Object.keys(ATTACKS); for (let k = all.length - 1; k > 0; k--) { const r = Math.floor(Math.random() * (k + 1)); [all[k], all[r]] = [all[r], all[k]]; } out.push(...all); } return out.slice(0, n); };
+  const mix = a => { for (let k = a.length - 1; k > 0; k--) { const r = Math.floor(Math.random() * (k + 1)); [a[k], a[r]] = [a[r], a[k]]; } return a; };
+  const deck = n => { const out = []; while (out.length < n) out.push(...mix(Object.keys(ATTACKS))); return out.slice(0, n); };
   for (let count = 4 + Math.max(0, Math.round(end / 60000 - 3)); count > 0; count--)
     for (let ease = 1; ease > 0.1; ease *= 0.75)      // short of room, they may come closer together, but never so close that one jerk could catch two
       for (let go = 0; go < 30; go++) {
@@ -3407,46 +3408,49 @@ function battleDeal(p, gold) {
       }
   return [[], []];
 }
+/** What one bar gives: one use of its attack, or three of a flashbang. Each use has a number of its own, by which the other phone knows it from a repeat. */
+const usesOf = (kind, n) => Array.from({ length: ATTACKS[kind].uses || 1 }, (_, k) => ({ kind, n: n + 14 * k }));
 const dealt = d => d.deal ? { bars: d.deal.map(s => [s.t, s.kind]) } : {};
 /** This player jerked the phone: if an attack's bar is at the line, the attack is theirs, and waits in a bubble at the right until it is used. */
 function battleStrike(p, now) {
   const d = p.duel; if (!d || !d.battle || !d.live || d.them.state !== 'playing') return false;
   const s = p.engine.strike(now); if (!s) return false;
-  (p.stock || (p.stock = [])).push({ kind: s.kind, n: p.engine.strikes.indexOf(s) });
+  (p.stock || (p.stock = [])).push(...usesOf(s.kind, p.engine.strikes.indexOf(s)));
   p.earned = { kind: s.kind, at: performance.now() };
   return true;
 }
-/** Where the earned attacks wait: bubbles down the right side, in the order they were earned, one for each kind with a number for more of the same.
- *  They stay well above the Perfect line, out of the way of the fingers. */
-const BUBBLE = 24;
+/** Where the earned attacks wait: small bubbles tight against the right side, one for each kind with a number for more of the same. The first
+ *  sits one full-sized tile above the Perfect line, and the rest stack up from there. */
+const BUBBLE = 12;
 function stockSpots(p) {
   const kinds = []; for (const a of p.stock || []) { const k = kinds.find(k => k.kind === a.kind); if (k) k.count++; else kinds.push({ kind: a.kind, count: 1 }); }
-  const top = safeTop + 168, room = H * p.line - Math.min(H * 0.12, W / LANES * 1.2) - 34 - top, step = Math.min(70, kinds.length > 1 ? room / (kinds.length - 1) : 70);
-  kinds.forEach((k, i) => { k.x = W - BUBBLE - 8; k.y = top + i * step; }); return kinds;
+  const low = H * p.line - Math.min(H * 0.12, W / LANES * 1.2) - BUBBLE, step = Math.min(31, (low - safeTop - 128) / Math.max(1, kinds.length - 1));
+  kinds.forEach((k, i) => { k.x = W - BUBBLE - 3; k.y = low - i * step; }); return kinds;
 }
 /** A touch at [x, y]: on a bubble it uses that attack, if none is still running. True where it was on a bubble, whether or not it could be used. */
 function stockTap(p, x, y, now) {
   if (!p.stock || !p.stock.length) return false;
-  let spot = null, near = BUBBLE + 8; for (const k of stockSpots(p)) { const far = Math.hypot(x - k.x, y - k.y); if (far <= near) { near = far; spot = k; } }
+  let spot = null, near = BUBBLE + 10; for (const k of stockSpots(p)) { const far = Math.hypot(x - k.x, y - k.y); if (far <= near) { near = far; spot = k; } }
   if (!spot) return false;
+  const flip = flipOf(p, now), lane = laneOf(flip < 0 ? W - x : x); if (p.engine.near(lane, now, p.engine.greatWithin)) return false;      // a tile is due in that lane right now: the tap is for the tile
   const d = p.duel; if (now < (p.coolUntil || -1e9) || !d || !d.live || d.ended || d.them.state !== 'playing') return true;
   const one = p.stock.splice(p.stock.map(a => a.kind).lastIndexOf(spot.kind), 1)[0]; duelSend({ atk: one.kind, n: one.n });      // (the last of its kind, so the bubbles keep their order)
-  const ms = ATK_WARN + ATTACKS[spot.kind].ms; p.coolFrom = now; p.coolUntil = now + ms;      // nothing else can be used until this one is over
+  const ms = ATTACKS[spot.kind].ms; p.coolFrom = now; p.coolUntil = now + ms;      // nothing else can be used until this one is over
   p.shot = { kind: spot.kind, x: spot.x, y: spot.y, at: performance.now(), until: performance.now() + ms / p.rate }; p.earned = null;
   if (navigator.vibrate) navigator.vibrate(35);
   return true;
 }
-/** An attack came in: a second's warning, then it runs. */
+/** An attack came in: it runs at once, with nothing said about it. */
 function battleHit(p, kind, n) {
   const d = p.duel, A = Object.prototype.hasOwnProperty.call(ATTACKS, kind) && ATTACKS[kind];
   // Should the one before still be running (it can start a little late), this one waits for its end.
   if (d.battle && A && p.hex && kind !== 'bombs' && p.hex.until > songNow()) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n); }, Math.min(4000, (p.hex.until - songNow()) / p.rate + 20)); return; }
-  if (!d.battle || !A || !Number.isInteger(n) || n < 0 || n > 40 || (d.took || (d.took = new Set())).has(n) || d.me.state !== 'playing') return;
+  if (!d.battle || !A || !Number.isInteger(n) || n < 0 || n > 60 || (d.took || (d.took = new Set())).has(n) || d.me.state !== 'playing') return;
   d.took.add(n);
-  const now = songNow(), from = now + ATK_WARN;
-  if (kind === 'bombs') { p.engine.bombs = p.engine.bombs.filter(b => b.t > now - 2000).concat(bombs(p, now)); return; }      // no warning of any kind
-  const x = p.hex = { kind, from, until: from + A.ms, seen: performance.now(), way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
-  if (kind === 'tiny') { p.engine.tinyFrom = from; p.engine.tinyUntil = x.until; }
+  const now = songNow(), from = now;
+  if (kind === 'bombs') { p.engine.bombs = p.engine.bombs.filter(b => b.t > now - 2000).concat(bombs(p, now)); return; }
+  const x = p.hex = { kind, from, until: from + A.ms, way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
+  if (kind === 'tiny') { p.engine.tinyFrom = from + 300; p.engine.tinyUntil = x.until; }
   if (kind === 'ghosts') x.decoys = decoys(p, from, x.until);
   if (kind === 'mirror') { x.from = calmAt(p, from + FLIP / 2) - FLIP / 2; x.until = calmAt(p, x.from + A.ms - FLIP / 2) + FLIP / 2; }
   if (kind === 'muffle' || kind === 'flash') {
@@ -3454,7 +3458,6 @@ function battleHit(p, kind, n) {
     p.wet = kind === 'flash' ? { on, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on, off, in: 0.4, out: 0.6, low: 420 }; try { sink(p); } catch (e) {}
     if (kind === 'flash') blastSound(true, on, 2.4);
   }
-  if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
 }
 /** Tiles, holds and slides that are not there: they come in from the top in free spots and are gone halfway down. */
 function decoys(p, from, until) {
@@ -3532,41 +3535,26 @@ function drawStock(p, now, hitY, clock, F) {
   }
   const cool = now < (p.coolUntil || -1e9) ? (p.coolUntil - now) / (p.coolUntil - p.coolFrom) : 0;
   for (const s of spots) {
-    const A = ATTACKS[s.kind], fresh = got && got.kind === s.kind, count = s.count - (fresh && age < FLY ? 1 : 0); if (!count) continue;
+    const A = ATTACKS[s.kind], fresh = got && got.kind === s.kind, count = s.count - (fresh && age < FLY ? A.uses || 1 : 0); if (!count) continue;
     const pop = fresh && age < FLY + 260 && age >= FLY ? 1 + 0.35 * Math.sin((age - FLY) / 260 * Math.PI) : cool ? 1 : 1 + 0.035 * Math.sin(clock * 0.006), r = BUBBLE * pop;
-    g.fillStyle = 'rgba(22,6,36,.94)'; circle(s.x, s.y, r); if (!cool) { g.globalAlpha = 0.35 + 0.2 * Math.sin(clock * 0.006); g.strokeStyle = A.color; g.lineWidth = 7; circle(s.x, s.y, r + 1, true); g.globalAlpha = 1; }
-    g.strokeStyle = A.color; g.lineWidth = 2.5; circle(s.x, s.y, r, true); atkIcon(s.kind, s.x, s.y, 30 * pop);
+    g.fillStyle = 'rgba(22,6,36,.94)'; circle(s.x, s.y, r); if (!cool) { g.globalAlpha = 0.35 + 0.2 * Math.sin(clock * 0.006); g.strokeStyle = A.color; g.lineWidth = 4; circle(s.x, s.y, r + 1, true); g.globalAlpha = 1; }
+    g.strokeStyle = A.color; g.lineWidth = 1.5; circle(s.x, s.y, r, true); atkIcon(s.kind, s.x, s.y, 17 * pop);
     if (cool) { g.fillStyle = 'rgba(255,255,255,.78)'; g.beginPath(); g.moveTo(s.x, s.y); g.arc(s.x, s.y, r + 1, -Math.PI / 2 + (1 - cool) * Math.PI * 2, Math.PI * 1.5); g.closePath(); g.fill(); }
-    g.font = F(800, 10); g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.85)'; const lx = Math.min(s.x, W - 4 - g.measureText(A.name).width / 2); g.strokeText(A.name, lx, s.y + BUBBLE + 12); g.fillStyle = '#fff'; g.fillText(A.name, lx, s.y + BUBBLE + 12);
-    if (count > 1) { g.fillStyle = '#ff3b5c'; circle(s.x - 18, s.y - 18, 10); g.fillStyle = '#fff'; g.font = F(800, 12); g.fillText(String(count), s.x - 18, s.y - 13.8); }
+    if (count > 1) { g.fillStyle = '#ff3b5c'; circle(s.x - 11, s.y - 8, 6.5); g.fillStyle = '#fff'; g.font = F(800, 9); g.fillText(String(count), s.x - 11, s.y - 4.8); }
   }
   if (age < FLY) {      // it flies from the bar into its bubble
-    const to = spots.find(s => s.kind === got.kind), q = age / FLY, a = q * q * (3 - 2 * q); if (to) { const x = W / 2 + (to.x - W / 2) * a, y = hitY + (to.y - hitY) * a - 70 * Math.sin(q * Math.PI); g.fillStyle = '#1a0628'; circle(x, y, 24); g.strokeStyle = ATTACKS[got.kind].color; g.lineWidth = 3; circle(x, y, 24, true); atkIcon(got.kind, x, y, 32); }
+    const to = spots.find(s => s.kind === got.kind), q = age / FLY, a = q * q * (3 - 2 * q); if (to) { const x = W / 2 + (to.x - W / 2) * a, y = hitY + (to.y - hitY) * a - 70 * Math.sin(q * Math.PI); const r = 26 + (BUBBLE - 26) * a; g.fillStyle = '#1a0628'; circle(x, y, r); g.strokeStyle = ATTACKS[got.kind].color; g.lineWidth = 2.5; circle(x, y, r, true); atkIcon(got.kind, x, y, r * 1.4); }
   }
   if (age < 1300) {      // what was earned, in words
-    const k = 1 + 0.6 * Math.pow(1 - Math.min(1, age / 180), 2), name = ATTACKS[got.kind].name; g.globalAlpha = Math.min(1, (1300 - age) / 350); g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.7)';
+    const k = 1 + 0.6 * Math.pow(1 - Math.min(1, age / 180), 2), uses = ATTACKS[got.kind].uses, name = ATTACKS[got.kind].name + (uses ? ' x' + uses : ''); g.globalAlpha = Math.min(1, (1300 - age) / 350); g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.7)';
     g.font = F(800, Math.round(28 * k)); g.lineWidth = 7; g.strokeText(name + ' earned', W / 2, H * 0.57); g.fillStyle = '#e3b5ff'; g.fillText(name + ' earned', W / 2, H * 0.57);
     g.font = F(700, 15); g.lineWidth = 4; g.strokeText('Tap its bubble to use it', W / 2, H * 0.57 + 26); g.fillStyle = '#fff'; g.fillText('Tap its bubble to use it', W / 2, H * 0.57 + 26); g.globalAlpha = 1;
   }
 }
-/** Over the board: the attack that is on this player, and the one they just sent. */
+/** Over the board: the attacks this player has, and the one they just sent. (An attack on them has no sign: they see only what it does.) */
 function drawBattle(p, now, hitY, y0, clock) {
-  const d = p.duel, x = p.hex, shot = p.shot, F = (w, s) => `${w} ${s}px -apple-system,Roboto,sans-serif`; g.textAlign = 'center';
+  const d = p.duel, shot = p.shot, F = (w, s) => `${w} ${s}px -apple-system,Roboto,sans-serif`; g.textAlign = 'center';
   if (d.note && now < 5000) { g.font = F(600, 13); const w = Math.min(W - 20, g.measureText(d.note).width + 24); g.fillStyle = 'rgba(0,0,0,.72)'; rr(W / 2 - w / 2, y0 + 118, w, 28, 14); g.fillStyle = '#ffb37a'; g.fillText(d.note, W / 2, y0 + 137, W - 36); }
-  if (x && now < x.until) {
-    const A = ATTACKS[x.kind], since = clock - x.seen, left = Math.max(0, Math.min(1, (x.until - now) / A.ms));
-    if (since < ATK_WARN) {      // the warning: a red-violet flash at the edges, the sign and the name
-      const q = since / ATK_WARN, edge = g.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, H * 0.7), beat = 0.5 + 0.5 * Math.sin(clock * 0.03);
-      edge.addColorStop(0, 'rgba(200,40,255,0)'); edge.addColorStop(1, `rgba(200,40,255,${0.55 * beat * (1 - q * 0.5)})`); g.fillStyle = edge; g.fillRect(0, 0, W, H);
-      const k = 1 + 0.5 * Math.pow(1 - Math.min(1, q * 4), 2); g.globalAlpha = Math.min(1, q * 8) * Math.min(1, (1 - q) * 5);
-      g.fillStyle = '#1a0628'; circle(W / 2, H * 0.3, 40 * k); g.strokeStyle = '#ff5ad0'; g.lineWidth = 4; circle(W / 2, H * 0.3, 40 * k, true); atkIcon(x.kind, W / 2, H * 0.3, 50 * k);
-      g.font = F(800, 32); g.lineWidth = 6; g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(A.name + '!', W / 2, H * 0.3 + 84); g.fillStyle = '#ff8be0'; g.fillText(A.name + '!', W / 2, H * 0.3 + 84);
-      g.globalAlpha = 1;
-    } else {      // then a small sign with the time it has left
-      g.font = F(700, 13); const w = g.measureText(A.name).width + 52, y = y0 + 130; g.fillStyle = 'rgba(26,6,40,.88)'; rr(W / 2 - w / 2, y - 15, w, 30, 15); atkIcon(x.kind, W / 2 - w / 2 + 18, y - 1, 19);
-      g.fillStyle = '#fff'; g.fillText(A.name, W / 2 + 10, y + 3); g.fillStyle = '#ff5ad0'; g.fillRect(W / 2 - w / 2 + 14, y + 9, (w - 28) * left, 2.500);
-    }
-  }
   drawStock(p, now, hitY, clock, F);
   if (!shot) return;
   const age = clock - shot.at, ox = W - 23, oy = y0 + 94, A = ATTACKS[shot.kind], FLY = 520, sx = shot.x, sy = shot.y;
