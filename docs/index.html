@@ -232,7 +232,7 @@
 
 <div id="sorter" style="position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:20px">
   <div style="background:#131c17;border:1px solid #2c4034;border-radius:16px;padding:16px;width:100%;max-width:340px;max-height:78%;display:flex;flex-direction:column">
-    <b style="font-size:17px">Sort</b>
+    <b style="font-size:17px" id="sortTitle">Sort</b>
     <div id="sortList" style="overflow-y:auto;margin-top:10px;flex:1;min-height:0;-webkit-overflow-scrolling:touch"></div>
     <button class="plain" id="sortClose" style="width:100%;margin-top:8px;flex:none">Cancel</button>
   </div>
@@ -441,7 +441,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 86;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 87;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1873,8 +1873,10 @@ function showSheet(s) {
   current = s; show('sheet');
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
   if (canDelete(s)) {       // the genre: Cobra may change any song's, everyone else only a song they added
-    $('sheetGenre').innerHTML = 'Genre: <select id="genreSet">' + GENRES_AZ.map(g => `<option value="${esc(g)}"${g === named(s.genre || 'Other') ? ' selected' : ''}>${esc(shown(g))}</option>`).join('') + '</select>';
-    $('genreSet').onchange = async ev => { s.genre = ev.target.value; genreTried.add(s.id); await setGenre(s.id, s.genre, null, 'hand'); };
+    // The same list window as Sort: it opens at its top, with this song's genre marked.
+    const paint = () => { $('sheetGenre').innerHTML = 'Genre: <button id="genreSet" style="display:inline-flex;align-items:center;width:auto;height:34px;margin:0 0 0 4px;padding:8px 12px;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;font-weight:600;font-size:14px;line-height:1">' + esc(shown(named(s.genre || 'Other'))) + '</button>';
+      $('genreSet').onclick = () => pickFrom('Genre', GENRES_AZ.map(g => [g, shown(g)]), named(s.genre || 'Other'), async v => { s.genre = v; paint(); genreTried.add(s.id); await setGenre(s.id, v, null, 'hand'); }); };
+    paint();
   } else $('sheetGenre').textContent = 'Genre: ' + shown(named(s.genre || 'Other'));
   $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() ? '' : 'none';
   $('sheetArt').innerHTML = artTag(s); $('sheetArt').style.display = artOf(s) ? 'block' : 'none';
@@ -1980,12 +1982,18 @@ $('ranksBack').onclick = showHome;
 $('genre').onchange = ev => { localStorage.genre = ev.target.value; listSongs(); };
 // The Sort window is the game's own list, so it always opens at its top (a phone's own picker opens at the chosen one).
 const sorter = on => { $('sorter').style.display = on ? 'flex' : 'none'; };
-$('genreBtn').onclick = ev => {
-  ev.preventDefault(); const now = $('genre').value;
-  $('sortList').innerHTML = [...$('genre').options].map(o => `<button data-v="${esc(o.value)}"${o.value === now ? ' class="on"' : ''}>${esc(o.textContent)}</button>`).join('');
+let sortPicked = null;
+/** Opens the list window: a title, the choices ([value, words]), the one chosen now, and what to do with a pick. */
+const pickFrom = (title, choices, now, picked) => {
+  $('sortTitle').textContent = title; sortPicked = picked;
+  $('sortList').innerHTML = choices.map(([v, words]) => `<button data-v="${esc(v)}"${v === now ? ' class="on"' : ''}>${esc(words)}</button>`).join('');
   sorter(true); $('sortList').scrollTop = 0;
 };
-$('sortList').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; sorter(false); $('genre').value = b.dataset.v; localStorage.genre = b.dataset.v; listSongs(); };
+$('genreBtn').onclick = ev => {
+  ev.preventDefault();
+  pickFrom('Sort', [...$('genre').options].map(o => [o.value, o.textContent]), $('genre').value, v => { $('genre').value = v; localStorage.genre = v; listSongs(); });
+};
+$('sortList').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; sorter(false); if (sortPicked) sortPicked(b.dataset.v); };
 $('sortClose').onclick = () => sorter(false);
 $('sorter').onclick = ev => { if (ev.target === $('sorter')) sorter(false); };
 $('remove').onclick = async () => {
