@@ -203,7 +203,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 27;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 28;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1296,13 +1296,17 @@ $('lineDone').onclick = () => { lining = false; $('lineDone').hidden = true; $('
 (() => { const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top);width:0'; document.body.appendChild(probe); safeTop = probe.offsetHeight || 0; })();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 async function boot() {
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}     // asks the phone to keep the sign-in and the songs
   // A sign-in link carries the name and the key after the #; it signs this device in once.
   const inv = new URLSearchParams(location.hash.slice(1));
   if (inv.get('key')) {
     history.replaceState(null, '', location.pathname + location.search);
     $('nameIn').value = inv.get('name') || ''; $('keyIn').value = inv.get('key'); $('repoIn').value = inv.get('repo') || '';
-    if (!inv.get('name')) return showSignIn('Choose a name, then sign in.');     // an invite for someone else: they pick their own name
-    try { await signIn(inv.get('name'), inv.get('key'), inv.get('repo')); } catch (e) { return showSignIn('Could not sign in: ' + e.message + '.'); }
+    // An invite for someone else: they pick their own name, once. Opening the invite again keeps the name already chosen.
+    const name = inv.get('name') || localStorage.who || '';
+    if (!name) return showSignIn('Choose a name, then sign in.');
+    if (!(signedIn() && !inv.get('name') && localStorage.libKey === inv.get('key')))
+    try { await signIn(name, inv.get('key'), inv.get('repo')); } catch (e) { return showSignIn('Could not sign in: ' + e.message + '.'); }
   }
   if (!signedIn()) return showSignIn();
   if (!localStorage.tutorialDone) return showLesson(0);   // the first visit starts with the tutorial
