@@ -311,6 +311,7 @@
   <button class="mode" id="duelNew"><b>Traditional 1v1</b><small>You pick the song. Both play it at the same time. Highest score wins, and the match ends early if someone dies.</small></button>
   <button class="mode" disabled><b>Battle 1v1</b><small>Coming later</small></button>
   <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
+  <button class="line" id="pushAsk" style="display:none;margin-top:4px">Notify me about invites</button>
   <h3 class="cap">Invites for you <span id="duelInN"></span></h3><div id="duelIn"></div>
   <h3 class="cap">Invites you sent <span id="duelOutN"></span></h3><div id="duelOut"></div>
 </div>
@@ -369,6 +370,12 @@
   <div class="set">
   <label><input type="checkbox" id="duck" style="width:auto;margin-right:8px">Music stumbles on a mistake</label>
   <div class="dim">A missed tile or a wrong tap makes the music dip and go dull for a moment, with a soft thud.</div>
+  </div>
+  <div class="set">
+  <label>Notifications</label>
+  <div class="dim">This phone is told when someone invites you to a 1v1, and when the other player is ready and waiting for you.</div>
+  <button class="line" id="pushSet" style="margin-top:8px">Turn on notifications</button>
+  <div class="dim" id="pushNote" style="margin-top:6px;color:#ffb37a"></div>
   </div>
   <div class="set">
   <label>Gold bar</label>
@@ -502,7 +509,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 103;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 104;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -997,6 +1004,7 @@ async function sync() {
     }
     try { await people(t); } catch (e) {}
     try { await duelsRead(t); } catch (e) {}
+    try { await pushKeep(t); } catch (e) {}
     try { await flushPlays(t); } catch (e) {}
     try { await genres(t); } catch (e) {}
     const list = [];
@@ -2264,7 +2272,67 @@ function duelsShow() {
   $('duelInN').textContent = inc.length + ' of ' + DUEL_MOST; $('duelOutN').textContent = out.length + ' of ' + DUEL_MOST;
 }
 const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
-function showDuels(note) { show('duels'); $('duelNote').textContent = note || ''; duelBadge(); duelsShow(); duelsLook(); }
+function showDuels(note) { show('duels'); $('duelNote').textContent = note || ''; duelBadge(); duelsShow(); duelsLook(); pushShow(); }
+
+// ---- Notifications. This page cannot send any itself, so the PC helper does: a phone that allows them
+// leaves its address for them in the library (push/subs/<player>/), and the helper, which watches the 1v1s,
+// tells that phone about an invite or about the other player being ready.
+const pushCan = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushIsOn = () => pushCan() && Notification.permission === 'granted' && !!localStorage.pushOn;
+const iPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const fromB64 = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+function pushShow(note) {
+  const on = pushIsOn();
+  $('pushSet').textContent = on ? 'Turn off notifications' : 'Turn on notifications';
+  $('pushAsk').style.display = on || !signedIn() ? 'none' : '';
+  if (note !== undefined) { $('pushNote').textContent = note; if ($('duels').classList.contains('on') && note) $('duelNote').textContent = note; }
+}
+// Gives this phone's address to the library, for the player signed in on it. [t] is the library's list of files.
+async function pushSave(t) {
+  const reg = await navigator.serviceWorker.ready;
+  const key = (await (await gh('/contents/push/key.json', { raw: true })).json()).key;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && localStorage.pushKey !== key) { await sub.unsubscribe(); sub = null; }       // the helper was set up anew: its old key is no use
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64(key) });
+  const doc = sub.toJSON(), id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(doc.endpoint)))].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
+  const path = 'push/subs/' + me() + '/' + id + '.json', old = localStorage.pushOn;
+  if (old && old !== path && t[old]) await dropFile(old, t[old]);                          // another name was signed in here before
+  if (!t[path]) await putFile(path, new TextEncoder().encode(JSON.stringify({ endpoint: doc.endpoint, keys: doc.keys, at: Date.now() })));
+  localStorage.pushOn = path; localStorage.pushKey = key; localStorage.pushKeySha = t['push/key.json'] || '';
+}
+async function pushOn() {
+  if (!signedIn() || !localStorage.who) return pushShow('Sign in first.');
+  if (!pushCan()) return pushShow(iPhone() ? 'On an iPhone this only works from the Home Screen: in Safari tap Share, then Add to Home Screen, open Cobra Keys from there and try again.' : 'This browser cannot show notifications.');
+  if (!navigator.serviceWorker.controller && !(await navigator.serviceWorker.getRegistration())) return pushShow('Notifications are not ready yet. Close Cobra Keys, open it again and try once more.');
+  pushShow('Asking...');
+  let t;
+  try { t = await tree(); } catch (e) { return pushShow('Could not turn on notifications: ' + e.message + '.'); }
+  if (!t['push/key.json']) return pushShow('The PC helper has to be updated first. Notifications are sent by it.');
+  const said = await Notification.requestPermission();
+  if (said !== 'granted') return pushShow(said === 'denied' ? 'Notifications are blocked for Cobra Keys on this phone. Allow them in the site settings (the icon next to the address, or the app\'s settings), then try again.' : 'Notifications were not allowed.');
+  try { await pushSave(t); pushShow('Notifications are on for this phone.'); }
+  catch (e) { pushShow('Could not turn on notifications' + (navigator.brave ? '. In Brave, open Settings, then Privacy and security, and turn on "Use Google services for push messaging". Then try again.' : ': ' + (e.message || 'the phone refused') + '.')); }
+}
+async function pushOff(quiet) {
+  const path = localStorage.pushOn; localStorage.removeItem('pushOn');
+  try { const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) {}
+  try { if (path) { const t = await tree(); await dropFile(path, t[path]); } } catch (e) {}
+  if (!quiet) pushShow('Notifications are off for this phone.');
+}
+// Looked at whenever the library is: the address is put back if it went missing, moved if the name on this
+// phone changed, and renewed if the helper has a new key.
+async function pushKeep(t) {
+  if (!pushIsOn() || !localStorage.who) return;
+  const key = t['push/key.json'], want = localStorage.pushOn;
+  if (!key) return;
+  if (t[want] && want.startsWith('push/subs/' + me() + '/') && localStorage.pushKeySha === key) return;
+  await pushSave(t);
+}
+$('pushSet').onclick = () => pushIsOn() ? pushOff() : pushOn();
+$('pushAsk').onclick = pushOn;
+// Tapping a notification opens the 1v1 screen.
+const fromNote = () => { if (signedIn() && !play && !$('room').classList.contains('on')) showDuels(); };
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.open === '1v1') fromNote(); });
 $('openDuel').onclick = () => showDuels();
 $('duelsBack').onclick = showHome;
 for (const id of ['duelIn', 'duelOut']) $(id).onclick = ev => { const at = ev.target.closest('.rank[data-dir]'), d = at && duels.find(x => x.dir === at.dataset.dir); if (d) showRoom(d); };
@@ -2536,7 +2604,7 @@ $('linkGo').onclick = () => {
   adder(false); addFromLink(t);
 };
 $('linkIn').onkeydown = ev => { if (ev.key === 'Enter') $('linkGo').click(); };
-$('signOut').onclick = () => { if (confirm('Sign out on this device? Your songs stay on it.')) { localStorage.removeItem('libKey'); showSignIn(); } };
+$('signOut').onclick = async () => { if (confirm('Sign out on this device? Your songs stay on it.')) { await pushOff(true); localStorage.removeItem('libKey'); showSignIn(); } };
 const inviteLink = mine => async () => {
   const link = SITE + '#' + (mine ? 'name=' + encodeURIComponent(localStorage.who || '') + '&' : '') + 'key=' + encodeURIComponent(localStorage.libKey) + (localStorage.repo ? '&repo=' + encodeURIComponent(localStorage.repo) : '');
   try { await navigator.clipboard.writeText(link); $('whoNote').textContent = mine ? 'Copied. Open the link on your other device.' : 'Copied. Whoever opens it picks their own name and gets the same songs. Only send it to people you want in.'; }
@@ -2622,7 +2690,7 @@ $('openSettings').onclick = () => {
   motionPeak = 0; clearInterval(motionTimer); motionTimer = setInterval(motionShow, 120); setTimeout(motionShow, 0);
   showProud();
   $('rebuildAll').closest('.set').style.display = boss() ? '' : 'none';     // Cobra only
-  show('settings'); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
+  show('settings'); pushShow(''); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
   $('myFace').src = faceOf(me());
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {
@@ -2944,6 +3012,7 @@ async function boot() {
   if (!(q0.get('url') || q0.get('text') || q0.get('title')) && firstTest()) return;     // every fresh open starts with the tap test
   if (!localStorage.tutorialDone) return showLesson(0);   // the first visit goes on to the tutorial
   await showHome();
+  if (/[?&]open=1v1/.test(location.search)) { history.replaceState(null, '', location.pathname); showDuels(); }      // opened from a notification
   // Shared to Cobra Keys from Spotify or YouTube (Android, once the app is on the home screen).
   const q = new URLSearchParams(location.search), shared = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
   if (shared) { history.replaceState(null, '', location.pathname); addFromLink(shared); }

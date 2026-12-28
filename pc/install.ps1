@@ -82,7 +82,7 @@ Check 'Installing Demucs and yt-dlp'
 
 # The icon next to the clock. Without these the helper still works, with its page in the browser instead.
 Say 'Installing the parts for the icon next to the clock'
-& $uv pip install --python $py 'pystray' 'Pillow'
+& $uv pip install --python $py 'pystray' 'Pillow' 'pywebpush'
 $tray = ($LASTEXITCODE -eq 0)
 if (-not $tray) { Write-Host '   That did not work. The helper will still run; its page opens in your browser instead.' -ForegroundColor Yellow }
 

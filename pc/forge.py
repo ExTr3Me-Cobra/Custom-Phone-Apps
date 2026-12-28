@@ -1325,6 +1325,7 @@ def check_mailbox(threads: bool = True) -> float:
             if _BOX['for'] != (repo, token):    # a new token or repository: forget what was known
                 _BOX.update(etag=None, repo_ok=None, tries={}, given_up=set(), trouble=None)
                 _BOX['for'] = (repo, token)
+                _PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={})
         # One question answers "has anything in the library changed since last time?". While nothing
         # has, GitHub answers "no" for free (it does not count against the hourly allowance).
         status, headers, top = gh('GET', gh_path('') + '?ref=' + BRANCH, etag=_BOX['etag'])
@@ -1358,6 +1359,12 @@ def check_mailbox(threads: bool = True) -> float:
                     threading.Thread(target=_work, args=(reqid, sha), daemon=True).start()
                 else:
                     _work(reqid, sha)
+            try:
+                check_push(top)                 # 1v1 invites and ready-ups: the phones are told
+            except GitHubError:
+                raise
+            except Exception as e:  # noqa: BLE001 - notifications must never stop the mailbox
+                log('notifications check failed:', type(e).__name__, str(e)[:120])
         if time.time() - _BOX['cleaned'] > 3600:
             _BOX['cleaned'] = time.time()
             clean_old_status()
@@ -1372,6 +1379,160 @@ def check_mailbox(threads: bool = True) -> float:
         LIBRARY.update(ok=False, message='Something went wrong while checking the library. It will try again.', at=time.time())
         _BOX['etag'] = None
         return 60
+
+
+# ------------------------------------------------------------------ notifications to the phones
+#
+# The phones cannot be told anything by the game's page itself (it is only a page, with no server), so this
+# PC does it. A phone that allows notifications leaves its address for them in the library, under
+# push/subs/<player>/. This PC keeps its own key pair for signing what it sends: the private half never
+# leaves this PC, the public half is put in the library (push/key.json) so the phones know whom to accept.
+# What is sent: "you were invited to a 1v1" and "the other player is ready". Only things that happen while
+# this helper is running are sent: what happened while it was off is not sent later.
+
+PUSH_SITE = 'https://extr3me-cobra.github.io'     # who is sending, as the phone makers ask
+DUEL_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24})')
+PLAYER = re.compile(r'[a-z0-9-]{1,24}')
+LEVEL_NAMES = {'EASY': 'Easy', 'NORMAL': 'Normal', 'HARD': 'Hard', 'EXPERT': 'Expert'}
+READY_AGAIN = 30                    # seconds before the same player's ready-up is announced again
+_PUSH = {'state': None, 'subs': {}, 'sub_docs': {}, 'subs_tree': None, 'duels_tree': None, 'key_ok': False, 'said': {}}
+
+
+def push_keys():
+    """This PC's key pair for notifications, made the first time: (where the private key is kept, the public
+    key as the phones need it). None when what is needed for notifications is not installed."""
+    try:
+        import base64
+        from cryptography.hazmat.primitives import serialization
+        from py_vapid import Vapid01
+    except Exception:  # noqa: BLE001 - an older install without it: everything else still works
+        return None
+    path = home() / 'push-key.pem'
+    if path.exists():
+        v = Vapid01.from_file(str(path))
+    else:
+        v = Vapid01()
+        v.generate_keys()
+        v.save_key(str(path))
+    raw = v.public_key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    return str(path), base64.urlsafe_b64encode(raw).rstrip(b'=').decode('ascii')
+
+
+def gh_dir(folder: str):
+    """A folder of the library as ({file: sha}, {folder: sha}). Both empty when there is no such folder."""
+    status, _, doc = gh('GET', gh_path(folder) + '?ref=' + BRANCH)
+    if status == 404 or not isinstance(doc, list):
+        return {}, {}
+    rows = [e for e in doc if isinstance(e, dict)]
+    return ({str(e.get('name')): str(e.get('sha')) for e in rows if e.get('type') == 'file'},
+            {str(e.get('name')): str(e.get('sha')) for e in rows if e.get('type') == 'dir'})
+
+
+def deliver(sub: dict, payload: dict, key_file: str) -> int:
+    """Hands one notification to the phone maker's service for one phone. Returns its answer (201 is "taken")."""
+    from pywebpush import WebPushException, webpush
+    try:
+        r = webpush(sub, json.dumps(payload), vapid_private_key=key_file, vapid_claims={'sub': PUSH_SITE},
+                    ttl=120, headers={'Urgency': 'high'}, timeout=15)
+        return int(getattr(r, 'status_code', 201) or 201)
+    except WebPushException as e:
+        return int(getattr(getattr(e, 'response', None), 'status_code', 0) or 0)
+
+
+def push_to(who: str, title: str, body: str, tag: str) -> int:
+    """Tells every phone of a player. Never raises. Returns how many phones took it."""
+    keys = push_keys()
+    if not keys:
+        return 0
+    sent = 0
+    for name, sub in list(_PUSH['subs'].get(who, {}).items()):
+        try:
+            code = deliver(sub, {'title': title, 'body': body, 'tag': tag, 'open': '1v1'}, keys[0])
+        except Exception as e:  # noqa: BLE001
+            log('a notification could not be sent:', type(e).__name__)
+            continue
+        if 200 <= code < 300:
+            sent += 1
+        elif code in (404, 410):                # that phone no longer takes notifications: forget its address
+            _PUSH['subs'][who].pop(name, None)
+            try:
+                gh_delete(f'push/subs/{who}/{name}', None, 'Cobra Keys: a phone stopped taking notifications')
+            except GitHubError:
+                pass
+        else:
+            log('a notification was turned away:', code)
+    log('notification for', who, '-', title, '- phones told:', sent)
+    return sent
+
+
+def check_push(top: list):
+    """Looks at the 1v1s in the library and tells the phones what is new. [top] is the library's top folder."""
+    keys = push_keys()
+    if not keys:
+        return
+    folders = {str(e.get('name')): str(e.get('sha')) for e in top if isinstance(e, dict) and e.get('type') == 'dir'}
+    if not _PUSH['key_ok']:                     # the phones read this PC's public key from the library
+        doc, sha = gh_read('push/key.json')
+        if not isinstance(doc, dict) or doc.get('key') != keys[1]:
+            gh_write('push/key.json', json.dumps({'key': keys[1]}).encode(), 'Cobra Keys: notification key', replace=True, sha=sha)
+        _PUSH['key_ok'] = True
+    # Which phones take notifications.
+    if 'push' in folders and folders['push'] != _PUSH['subs_tree']:
+        subs, docs = {}, {}
+        for who in gh_dir('push/subs')[1]:
+            if not PLAYER.fullmatch(who):
+                continue
+            for name, sha in gh_dir('push/subs/' + who)[0].items():
+                doc = _PUSH['sub_docs'].get(sha) or gh_read(f'push/subs/{who}/{name}')[0]
+                if isinstance(doc, dict) and str(doc.get('endpoint', '')).startswith('https://') and isinstance(doc.get('keys'), dict):
+                    docs[sha] = doc
+                    subs.setdefault(who, {})[name] = {'endpoint': doc['endpoint'], 'keys': {'p256dh': str(doc['keys'].get('p256dh', '')), 'auth': str(doc['keys'].get('auth', ''))}}
+        _PUSH.update(subs=subs, sub_docs=docs, subs_tree=folders['push'])
+    # The 1v1s. The first look after starting only notes what is there: nothing from before is announced.
+    first = _PUSH['state'] is None
+    if not first and folders.get('duels') == _PUSH['duels_tree']:
+        return
+    old, new = _PUSH['state'] or {}, {}
+    for name, tree in (gh_dir('duels')[1] if 'duels' in folders else {}).items():
+        m = DUEL_NAME.fullmatch(name)
+        if not m:
+            continue
+        frm, to = m.group(1), m.group(2)
+        was = old.get(name)
+        if was and was['tree'] == tree:
+            new[name] = was
+            continue
+        files = gh_dir('duels/' + name)[0]
+        if 'invite.json' not in files:
+            continue
+        now = {'tree': tree, 'files': files, 'invite': (was or {}).get('invite'), 'ready': dict((was or {}).get('ready', {}))}
+        if not isinstance(now['invite'], dict):
+            now['invite'] = gh_read(f'duels/{name}/invite.json')[0] or {}
+        inv = now['invite']
+        song = str(inv.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(str(inv.get('key', '')).split('@')[0], '')
+        names = {frm: str(inv.get('fromName') or frm)[:24], to: str(inv.get('toName') or to)[:24]}
+        became = []
+        for who in (frm, to):
+            sha = files.get(who + '.json')
+            if sha == (was or {}).get('files', {}).get(who + '.json'):
+                continue
+            doc = gh_read(f'duels/{name}/{who}.json')[0] if sha else None
+            ready = bool(isinstance(doc, dict) and doc.get('ready'))
+            if ready and not now['ready'].get(who):
+                became.append(who)
+            now['ready'][who] = ready
+        new[name] = now
+        if first:
+            continue
+        if not was:
+            push_to(to, f'{names[frm]} invited you to a 1v1', song, 'duel-' + name)
+        for who in became:
+            other = to if who == frm else frm
+            if now['ready'].get(other) or time.time() - _PUSH['said'].get((name, who), 0) < READY_AGAIN:
+                continue                        # they are both there already, or it was said a moment ago
+            _PUSH['said'][(name, who)] = time.time()
+            push_to(other, f'{names[who]} is ready for your 1v1', song + '. Open Cobra Keys and ready up.', 'duel-' + name)
+    _PUSH.update(state=new, duels_tree=folders.get('duels'))
 
 
 def mailbox():
@@ -2042,6 +2203,16 @@ def selftest() -> int:
     log('selftest stems:', stems, 'on', SPLITTER.device_name)
     ok = bool(stems) and all((folder / s['file']).stat().st_size > 1000 for s in stems)
     shutil.rmtree(folder, ignore_errors=True)
+    # Notifications: the key pair can be made and can sign.
+    try:
+        from py_vapid import Vapid01
+        keys = push_keys()
+        Vapid01.from_file(keys[0]).sign({'sub': PUSH_SITE, 'aud': 'https://example.com'})
+        import pywebpush  # noqa: F401
+        log('selftest notifications: ready')
+    except Exception as e:  # noqa: BLE001
+        log('selftest notifications: NOT ready -', type(e).__name__, str(e)[:120])
+        ok = False
     return 0 if ok else 1
 
 

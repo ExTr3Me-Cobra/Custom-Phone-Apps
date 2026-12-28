@@ -531,7 +531,7 @@ class FakeGitHub:
             if not inside and not folders and name:
                 return 404, {}, b'{"message": "Not Found"}'
             listing = [{'type': 'file', 'name': p.split('/')[-1], 'sha': self.sha(self.files[p]), 'size': len(self.files[p])} for p in sorted(inside)]
-            listing += [{'type': 'dir', 'name': d, 'sha': 'tree'} for d in sorted(folders)]
+            listing += [{'type': 'dir', 'name': d, 'sha': hashlib.sha1(repr(sorted((p, self.sha(v)) for p, v in self.files.items() if p.startswith(deep + d + '/'))).encode()).hexdigest()} for d in sorted(folders)]
             return 200, {'etag': etag}, json.dumps(listing).encode()
         assert body['branch'] == 'main' and body['message']
         if self.read_only:
@@ -564,6 +564,8 @@ class FakeGitHub:
 def hub(pc, fakes, monkeypatch):
     h = FakeGitHub()
     monkeypatch.setattr(forge, 'github', h)
+    h.real_push_keys = forge.push_keys
+    monkeypatch.setattr(forge, 'push_keys', lambda: None)      # notifications are off unless a test asks for them
     assert forge.set_library_token(TOKEN) == ''
     return h
 
@@ -1311,3 +1313,112 @@ def test_a_single_song_gets_samples_of_its_other_sources(pc, fakes, hub, monkeyp
     forge._BOX['cleaned'] = 0
     forge.check_mailbox(threads=False)
     assert not [p for p in hub.files if p.startswith('previews/') or p.startswith('status/')]
+
+
+# ------------------------------------------------------------------ notifications
+
+REAL_DELIVER = forge.deliver
+SUB = {'endpoint': 'https://push.example/abc', 'keys': {'p256dh': 'BKey', 'auth': 'secret'}}
+
+
+@pytest.fixture
+def pushes(hub, monkeypatch):
+    sent = []
+    monkeypatch.setattr(forge, 'push_keys', hub.real_push_keys)
+    forge._PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={})
+    monkeypatch.setattr(forge, 'deliver', lambda sub, payload, key: (sent.append((sub['endpoint'], payload['title'], payload['body'])), 201)[1])
+    return sent
+
+
+def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    hub.put('push/subs/cobra/phone9.json', {**SUB, 'endpoint': 'https://push.example/cobra'})
+    # A 1v1 from before the helper started is not announced.
+    hub.put('duels/cobra.puffy.oldone1/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Old', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert pushes == []
+    assert len(hub.get('push/key.json')['key']) > 80 and (forge.home() / 'push-key.pem').exists()      # the public half is in the library, the private half stays here
+    key = hub.get('push/key.json')['key']
+    # A new invite: the invited player's phone is told, and nobody else's.
+    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert pushes == [('https://push.example/abc', 'Cobra invited you to a 1v1', 'Fuel · Hard')]
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 1                                                  # said once
+    # The invited player readies up first: the one who sent the invite is told.
+    hub.put('duels/cobra.puffy.abc1234/puffy.json', {'ready': 123})
+    forge.check_mailbox(threads=False)
+    assert pushes[-1] == ('https://push.example/cobra', 'Puffy is ready for your 1v1', 'Fuel · Hard. Open Cobra Keys and ready up.') and len(pushes) == 2
+    # The other one readies up too: both are there, so nothing more is said. Nor when their files change while they connect.
+    hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 124})
+    forge.check_mailbox(threads=False)
+    hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 124, 'offer': 'x', 'n': 'a'})
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 2
+    # Ready taken away and given again within moments is not said twice; later it is.
+    hub.put('duels/cobra.puffy.abc1234/cobra.json', {})
+    hub.put('duels/cobra.puffy.abc1234/puffy.json', {})
+    forge.check_mailbox(threads=False)
+    hub.put('duels/cobra.puffy.abc1234/puffy.json', {'ready': 200})
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 2
+    forge._PUSH['said'].clear()
+    hub.put('duels/cobra.puffy.abc1234/puffy.json', {})
+    forge.check_mailbox(threads=False)
+    hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 300})
+    forge.check_mailbox(threads=False)
+    assert pushes[-1][:2] == ('https://push.example/abc', 'Cobra is ready for your 1v1') and len(pushes) == 3
+    assert hub.get('push/key.json')['key'] == key                           # the key is made once
+
+
+def test_a_phone_that_stopped_taking_notifications_is_forgotten(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    forge.check_mailbox(threads=False)
+    monkeypatch.setattr(forge, 'deliver', lambda sub, payload, key: 410)
+    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert 'push/subs/puffy/phone1.json' not in hub.files
+    # And a notification that cannot be sent at all never stops the helper's other work.
+    monkeypatch.setattr(forge, 'deliver', lambda *a: (_ for _ in ()).throw(RuntimeError('no network')))
+    hub.put('push/subs/puffy/phone2.json', SUB)
+    hub.put('duels/cobra.puffy.def5678/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
+    assert forge.check_mailbox(threads=False) == forge.POLL_SECONDS and forge.LIBRARY['ok'] is True
+
+
+def test_a_real_notification_is_signed_and_can_be_opened_by_the_phone(pc, hub, pushes, monkeypatch):
+    """The real sending code against a stand-in for the phone maker's service on this machine."""
+    pytest.importorskip('pywebpush')
+    import http_ece
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    got = {}
+
+    class Service(BaseHTTPRequestHandler):
+        def do_POST(self):
+            got['headers'] = {k.lower(): v for k, v in self.headers.items()}
+            got['body'] = self.rfile.read(int(self.headers['Content-Length']))
+            self.send_response(201)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(('127.0.0.1', 0), Service)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv('NO_PROXY', '127.0.0.1')
+    monkeypatch.setenv('no_proxy', '127.0.0.1')
+    phone, auth = ec.generate_private_key(ec.SECP256R1()), os.urandom(16)
+    pub = phone.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    enc = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=').decode()      # noqa: E731
+    sub = {'endpoint': f'http://127.0.0.1:{srv.server_port}/send/abc', 'keys': {'p256dh': enc(pub), 'auth': enc(auth)}}
+    keys = forge.push_keys()
+    try:
+        assert REAL_DELIVER(sub, {'title': 'Cobra invited you to a 1v1', 'body': 'Fuel'}, keys[0]) == 201
+    finally:
+        srv.shutdown()
+    assert got['headers']['content-encoding'] == 'aes128gcm' and got['headers']['ttl'] == '120'
+    assert got['headers']['authorization'].startswith('vapid t=') and 'k=' + keys[1] in got['headers']['authorization']
+    assert json.loads(http_ece.decrypt(got['body'], private_key=phone, auth_secret=auth)) == {'title': 'Cobra invited you to a 1v1', 'body': 'Fuel'}
