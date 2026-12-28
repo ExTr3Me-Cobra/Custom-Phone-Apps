@@ -255,7 +255,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 48;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 49;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1353,7 +1353,7 @@ function lessonDone(i, e) {
 
 // ---------------------------------------------------------------- the screens
 let current = null, busy = false;
-async function showHome() { show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); }
+async function showHome() { show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); }
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
 async function listSongs() {
   $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());     // the way into Settings
@@ -1535,7 +1535,7 @@ function tapClicks() {
     }
   };
   more(); mine.timer = setInterval(more, 250);
-  $('tapPad').textContent = 'Tap on every click'; $('tapNote').textContent = 'Tap the big button on ' + TEST_TAPS + ' clicks in a row. Listen first for as long as you like.';
+  $('tapPad').textContent = 'Tap on every click'; $('tapNote').textContent = (tapWhy ? tapWhy + ' ' : '') + 'Tap the big button on ' + TEST_TAPS + ' clicks in a row. Listen first for as long as you like.';
 }
 let tapFirst = false;       // the test that opens with the app, as against the one in Settings
 let tapTurn = 0;
@@ -1561,9 +1561,36 @@ for (const k of ['pointerup', 'touchend', 'click']) addEventListener(k, () => { 
 /** Opens the tap test once every time the app is opened afresh. Says whether it did. */
 function firstTest() {
   if (sessionStorage.tested) return false;
+  // Reopened within half an hour of last being used, with a test already done: no test, unless the sound device turns out to have changed.
+  if (localStorage.testedAt && Date.now() - lastSeen < REOPEN_MS) { sessionStorage.tested = '1'; watchDevice = true; return false; }
   tapFirst = true; tapIntro(); return true;
 }
-const tapLeave = () => { tapStop(); test = null; tapTurn++; if (tapFirst) { tapFirst = false; sessionStorage.tested = '1'; if (localStorage.tutorialDone) showHome(); else showLesson(0); } else $('openSettings').onclick(); };
+const REOPEN_MS = 30 * 60000, DEVICE_MS = 40;
+let watchDevice = false, retest = false, tapWhy = '';
+/** How late this phone says its sound comes out, in ms, or null where the phone does not say. Earbuds and the speaker differ. */
+const told = () => ctx && ctx.state === 'running' && ctx.outputLatency > 0 ? Math.round(ctx.outputLatency * 1000) : null;
+const lastSeen = +localStorage.seen || 0;      // when the app was last in use before this open
+const seen = () => { localStorage.seen = Date.now(); };
+seen(); setInterval(seen, 20000); addEventListener('pagehide', seen); document.addEventListener('visibilitychange', seen);
+/** Opens the tap test when the sound device has changed, as soon as no song is being played. */
+function deviceTest() {
+  if (!retest || play || busy || test || !$('home').classList.contains('on')) return;
+  retest = false; tapFirst = true; tapWhy = 'Your sound device looks like it changed.'; tapIntro();
+}
+/** Compares the sound delay the phone reports now with the one at the last tap test. */
+function deviceCheck() {
+  const now = told(), then = localStorage.testedLag;
+  if (now == null || then == null || then === '') return;
+  if (Math.abs(now - +then) >= DEVICE_MS) { retest = true; deviceTest(); }
+}
+// After a skipped test the first touch wakes the sound, and a moment later the phone can say how late it is.
+addEventListener('pointerup', () => {
+  if (!watchDevice) return; watchDevice = false;
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  Promise.resolve(ctx.resume()).catch(() => {}); setTimeout(deviceCheck, 600); setTimeout(deviceCheck, 2500);
+}, true);
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => { if (sessionStorage.tested && localStorage.testedAt) setTimeout(deviceCheck, 1500); });
+const tapLeave = () => { tapWhy = ''; tapStop(); test = null; tapTurn++; if (tapFirst) { tapFirst = false; sessionStorage.tested = '1'; if (localStorage.tutorialDone) showHome(); else showLesson(0); } else $('openSettings').onclick(); };
 $('tapTest').onclick = () => { tapFirst = false; tapIntro(); }; $('tapAgain').onclick = tapIntro;
 $('tapBack').onclick = tapLeave; $('tapDone').onclick = tapLeave;
 $('tapPad').onpointerdown = ev => {
@@ -1581,6 +1608,7 @@ function tapResult() {
   const late = test.taps.map(t => t - Math.round(t / CLICK_MS) * CLICK_MS).sort((a, b) => a - b);
   $('tapPad').disabled = true; $('tapPad').textContent = 'Finished'; $('tapAgain').hidden = false; $('tapDone').hidden = !tapFirst;
   if (tapFirst) sessionStorage.tested = '1';      // greyed, so another test cannot start by accident
+  localStorage.testedAt = Date.now(); const lagNow = told(); if (lagNow == null) localStorage.removeItem('testedLag'); else localStorage.testedLag = lagNow;     // what a later open is compared with
   const heard = late[late.length >> 1], spread = late[Math.floor(late.length * 0.8)] - late[Math.floor(late.length * 0.2)];
   const known = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
   const o = Math.max(-300, Math.min(400, Math.round((heard - known) / 5) * 5));
