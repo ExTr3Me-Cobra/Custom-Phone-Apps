@@ -255,7 +255,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 47;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 48;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -372,49 +372,89 @@ async function people(t) {
 // The answer is kept in the song's details in the library, so every device shows the same. Cobra can change it.
 const GENRES = ['Pop', 'Hip-Hop', 'Rock', 'Metal', 'EDM', 'R&B', 'Country & Folk', 'Latin', 'Classical', 'Jazz & Blues', 'Soundtrack', 'Other'];
 const FOLD = [
-  [/metal|djent|grindcore|deathcore|metalcore/i, 'Metal'],
-  [/danc|electro|house|techno|trance|dubstep|drum|jungle|bass|garage|breakbeat|idm|edm|rave|hardstyle|hardcore|ambient|downtempo|synth|chiptune|trap edm|future/i, 'EDM'],
-  [/hip.?hop|rap|trap|grime|drill/i, 'Hip-Hop'],
-  [/r&b|soul|funk|motown|disco/i, 'R&B'],
-  [/latin|reggaeton|urbano|salsa|bachata|regional mex|cumbia|baile/i, 'Latin'],
-  [/classical|opera|orchestra|baroque|piano|chamber/i, 'Classical'],
-  [/jazz|blues|swing|bebop/i, 'Jazz & Blues'],
-  [/soundtrack|score|anime|video game|musical|tv|film|disney|children/i, 'Soundtrack'],
-  [/country|folk|americana|bluegrass|singer/i, 'Country & Folk'],
-  [/rock|alternative|indie|punk|grunge|emo|ska|goth/i, 'Rock'],
-  [/pop|k-pop|j-pop|vocal|easy listening/i, 'Pop'],
+  [/metal|djent|grindcore|deathcore|screamo|post.?hardcore|thrash|breakcore/i, 'Metal'],
+  [/soundtrack|\bscore\b|anime|video ?game|\bgame\b|musical|\btv\b|film|disney|children|vocaloid|j-?core/i, 'Soundtrack'],
+  [/latin|reggaeton|urbano|salsa|bachata|regional mex|cumbia|baile|corrido|banda|mariachi/i, 'Latin'],
+  [/hip.?hop|\brap\b|rapper|\btrap\b|grime|drill|phonk|crunk|boom bap|memphis/i, 'Hip-Hop'],
+  [/danc|electro|house|techno|trance|dubstep|drum.?(and|n|&).?bass|\bdnb\b|jungle|\bbass\b|riddim|garage|breakbeat|\bidm\b|\bedm\b|rave|hardstyle|happy hardcore|ambient|downtempo|synth|chiptune|future|glitch|big room|complextro|speedcore|club/i, 'EDM'],
+  [/r&b|rnb|rhythm and blues|soul|funk|motown|disco|neo.?soul/i, 'R&B'],
+  [/classical|opera|orchestra|baroque|\bpiano\b|chamber|symphon|romantic era|concerto/i, 'Classical'],
+  [/jazz|blues|swing|bebop|big band/i, 'Jazz & Blues'],
+  [/country|folk|americana|bluegrass|singer.?songwriter|red dirt|outlaw/i, 'Country & Folk'],
+  [/rock|alternative|indie|punk|grunge|emo|\bska\b|goth|hardcore|shoegaze|new wave|glam/i, 'Rock'],
+  [/pop|vocal|easy listening|adult contemporary|boy band|girl group|teen/i, 'Pop'],
 ];
 const broad = name => { for (const [re, g] of FOLD) if (re.test(name || '')) return g; return 'Other'; };
-/** A guess from the title alone, for songs the catalogue does not know. */
-const hinted = x => /d&b|dnb|drum ?(and|&|n) ?bass|dubstep|\bremix\b|\bedm\b|techno|\bhouse\b|trance|hardstyle|\brave\b|bass ?boost|nightcore/i.test((x.title || '') + ' ' + (x.artist || '')) ? 'EDM' : 'Other';
-const plain = text => (text || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\b(feat|ft|featuring)\b.*$/, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
-/** Asks the catalogue. A page may read it directly; where the phone refuses that, it is asked the older way. */
-function catalogue(term) {
-  const url = 'https://itunes.apple.com/search?media=music&entity=song&limit=8&term=' + encodeURIComponent(term);
-  return fetch(url).then(r => { if (!r.ok) throw 0; return r.json(); }).catch(() => new Promise((ok, no) => {
+/** The broad genre most of these names point at. Each is [name, weight]; names that fit nothing do not vote. */
+function vote(names) {
+  const tally = {};
+  for (const [name, w] of names) { const g = broad(name); if (g !== 'Other') tally[g] = (tally[g] || 0) + (w || 1); }
+  const top = Object.keys(tally).sort((x, y) => tally[y] - tally[x])[0];
+  return top || null;
+}
+/** A guess from the title and artist alone, for songs no catalogue knows. */
+function hinted(x) {
+  const text = (x.title || '') + ' ' + (x.artist || '');
+  if (/d&b|dnb|drum ?(and|&|n) ?bass|dubstep|\bedm\b|techno|\bhouse\b|trance|hardstyle|\brave\b|bass ?boost|nightcore|riddim|\bvip\b/i.test(text)) return 'EDM';
+  if (/\bost\b|soundtrack|theme (song|from)|opening|ending|beat saber|\banime\b/i.test(text)) return 'Soundtrack';
+  if (/sonata|symphony|concerto|\bop\. ?\d|nocturne|prelude|fugue|étude|etude/i.test(text)) return 'Classical';
+  if (/\bremix\b|\bbootleg\b|\bflip\b/i.test(text)) return 'EDM';
+  return null;
+}
+const plain = text => (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\b(feat|ft|featuring)\b.*$/, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+/** Reads a catalogue. A page may read it directly; where the phone refuses that, it is asked the older way. */
+function ask(url, older) {
+  return fetch(url).then(r => { if (!r.ok) throw 0; return r.json(); }).catch(e => { if (!older) throw e; return new Promise((ok, no) => {
     const name = 'ck' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), tag = document.createElement('script');
     const end = (f, v) => { clearTimeout(timer); delete window[name]; tag.remove(); f(v); }, timer = setTimeout(() => end(no, new Error('no answer')), 8000);
     window[name] = doc => end(ok, doc); tag.onerror = () => end(no, new Error('no answer'));
     tag.src = url + '&callback=' + name; document.head.appendChild(tag);
-  }));
+  }); });
 }
-/** The broad genre of a song, or null when the catalogue could not be reached just now. */
+const catalogue = (term, more) => ask('https://itunes.apple.com/search?media=music&entity=song&limit=' + (more ? 25 + '&attribute=artistTerm' : 10) + '&term=' + encodeURIComponent(term), true);
+/** The names an artist line holds: "A, B & C feat. D" is A, B, C and D. */
+const artistsOf = text => (text || '').split(/,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\band\b/i).map(plain).filter(Boolean);
+/**
+ * The broad genre of a song and where it came from, or null when nothing could be reached just now. Tried in
+ * turn: the song itself in the music catalogue, its artist's other songs there, what a second catalogue says
+ * of the artist, and last the words of the title.
+ */
 async function findGenre(x) {
-  const title = plain(x.title), artist = plain(x.artist);
-  if (!title) return 'Other';
-  let found;
-  try { found = ((await catalogue((artist + ' ' + title).trim())).results || []); } catch (e) { return null; }
-  const fits = r => { const t = plain(r.trackName), a = plain(r.artistName); return (t.includes(title) || title.includes(t)) && (!artist || a.includes(artist.split(' ')[0]) || artist.includes(a)); };
-  const hit = found.find(fits);
-  return hit && hit.primaryGenreName ? broad(hit.primaryGenreName) : hinted(x);
+  const title = plain(x.title), artists = artistsOf(x.artist), first = artists[0] || '';
+  if (!title) return { genre: 'Other', from: 'nothing' };
+  const byThem = r => { const a = plain(r.artistName); return !!a && artists.some(n => a.includes(n) || n.includes(a)); };
+  let reached = false;
+  try {
+    const found = (await catalogue((first + ' ' + title).trim())).results || []; reached = true;
+    const exact = found.find(r => { const t = plain(r.trackName); return !!t && (t.includes(title) || title.includes(t)) && (!first || byThem(r)); });
+    if (exact && broad(exact.primaryGenreName) !== 'Other') return { genre: broad(exact.primaryGenreName), from: 'song' };
+    const near = vote(found.filter(byThem).map(r => [r.primaryGenreName, 1])); if (near) return { genre: near, from: 'artist' };
+    if (!first) { const any = found.find(r => plain(r.trackName) === title); if (any && broad(any.primaryGenreName) !== 'Other') return { genre: broad(any.primaryGenreName), from: 'title match' }; }
+  } catch (e) {}
+  for (const name of artists.slice(0, 2)) {
+    try {
+      const found = (await catalogue(name, true)).results || []; reached = true;
+      const g = vote(found.filter(r => plain(r.artistName) === name).map(r => [r.primaryGenreName, 1])); if (g) return { genre: g, from: 'artist' };
+    } catch (e) {}
+    try {
+      const doc = await ask('https://musicbrainz.org/ws/2/artist/?fmt=json&limit=3&query=' + encodeURIComponent('artist:"' + name + '"')); reached = true;
+      const who = (doc.artists || []).find(o => plain(o.name) === name) || (doc.artists || []).find(o => o.score >= 95);
+      const g = who && vote((who.tags || []).map(tg => [tg.name, Math.max(1, tg.count || 1)])); if (g) return { genre: g, from: 'artist tags' };
+    } catch (e) {}
+  }
+  const guess = hinted(x); if (guess) return { genre: guess, from: 'words' };
+  return reached ? { genre: 'Other', from: 'unknown' } : null;
 }
+const GENRE_V = 2;        // how well genres are worked out; an "Other" from an older way is looked up again
+const settled = o => !!o && GENRES.includes(o.genre) && (o.genre !== 'Other' || (o.genreV || 0) >= GENRE_V);
 /** Writes a song's genre on this device and into its details in the library. */
-async function setGenre(id, genre, t) {
-  const x = (await allSongs()).find(o => o.id === id); if (x) await putSong({ ...x, genre });
+async function setGenre(id, genre, t, from) {
+  const mark = { genre, genreV: from === 'hand' ? 9 : GENRE_V, genreFrom: from || 'hand' };
+  const x = (await allSongs()).find(o => o.id === id); if (x) await putSong({ ...x, ...mark });
   try {
     t = t || await tree(); const path = 'songs/' + id + '/meta.json'; if (!t[path]) return;
     const meta = await (await gh('/contents/' + path, { raw: true })).json();
-    if (meta.genre !== genre) await putFile(path, textBytes(JSON.stringify({ ...meta, genre })), t[path]);
+    if (meta.genre !== genre || (meta.genreV || 0) < mark.genreV) await putFile(path, textBytes(JSON.stringify({ ...meta, ...mark })), t[path]);
   } catch (e) {}
 }
 const genreTried = new Set();
@@ -422,16 +462,16 @@ const genreTried = new Set();
 async function genres(t) {
   let asked = 0;
   for (const x of await allSongs()) {
-    if (x.genre) continue;
+    if (settled(x)) continue;
     const ms = t['songs/' + x.id + '/meta.json'];
     try {
       if (ms && !metaCache.has(ms)) metaCache.set(ms, await (await gh('/contents/songs/' + x.id + '/meta.json', { raw: true })).json());
-      const theirs = ms && metaCache.get(ms).genre;
-      if (GENRES.includes(theirs)) { await putSong({ ...x, genre: theirs }); continue; }
+      const theirs = ms && metaCache.get(ms);
+      if (settled(theirs)) { await putSong({ ...x, genre: theirs.genre, genreV: theirs.genreV || GENRE_V }); continue; }
     } catch (e) {}
     if (genreTried.has(x.id) || asked >= 4) continue;
     genreTried.add(x.id); asked++;
-    const g = await findGenre(x); if (g) await setGenre(x.id, g, t);
+    const g = await findGenre(x); if (g) await setGenre(x.id, g.genre, t, g.from);
   }
 }
 
@@ -1360,9 +1400,9 @@ async function listSongs() {
 function showSheet(s) {
   current = s; show('sheet');
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
-  if (boss()) {
+  if (canDelete(s)) {       // the genre: Cobra may change any song's, everyone else only a song they added
     $('sheetGenre').innerHTML = 'Genre: <select id="genreSet">' + GENRES.map(g => `<option${g === (s.genre || 'Other') ? ' selected' : ''}>${esc(g)}</option>`).join('') + '</select>';
-    $('genreSet').onchange = async ev => { s.genre = ev.target.value; genreTried.add(s.id); await setGenre(s.id, s.genre); };
+    $('genreSet').onchange = async ev => { s.genre = ev.target.value; genreTried.add(s.id); await setGenre(s.id, s.genre, null, 'hand'); };
   } else $('sheetGenre').textContent = 'Genre: ' + (s.genre || 'Other');
   $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() ? '' : 'none';
   $('sheetArt').innerHTML = artTag(s); $('sheetArt').style.display = artOf(s) ? 'block' : 'none';
