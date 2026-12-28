@@ -654,7 +654,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 125;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 126;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -722,7 +722,8 @@ function addSums(a, b) {
   for (const k in b.keys || {}) a.keys[k] = (a.keys[k] || 0) + b.keys[k];
   return a;
 }
-function logPlay(entry) { if (isAcc(entry.song || '')) return;      // an experiment's plays stay out of everyone's numbers
+function logPlay(entry) { if (isAcc(entry.song || '') || (play && play.duel && play.duel.bot)) return;      // a match against a bot is never written down;
+           // an experiment's plays stay out of everyone's numbers
   plays.push(entry); if (plays.length > 2000) plays = plays.slice(-2000); keep('plays', plays); }
 async function flushPlays(t) {
   if (!plays.length || !localStorage.who) return;
@@ -794,7 +795,17 @@ let goneBy = stored('goneBy', {});        // player -> what their best scores on
 let gamesBy = stored('gamesBy', {});      // player -> finished games, as last read from the game logs
 let leaders = stored('leaders', {});      // song -> { NORMAL: { who, name, score }, ... }
 let scoreDocs = stored('scoreDocs', {});  // fingerprint of a scores file -> what it says
-const faceOf = who => (faces[who] && faces[who].url) || FACE;
+// Bots to practise 1v1s against. A ':' can never be in a player's own name mark, so a bot is never taken for a player.
+//   off: how far its taps stray (ms), miss: tiles it lets go by, stray: taps where there is no tile, let: holds and slides it lets go of early,
+//   gold, atk: how often it catches the gold bar and an attack's bar
+const BOTS = {
+  'bot:1': { name: 'Rookie Bot', stars: 1, color: '#6fd39a', off: 82, miss: 0.045, stray: 0.006, let: 0.1, gold: 0.35, atk: 0.4 },
+  'bot:2': { name: 'Skilled Bot', stars: 2, color: '#5ab0ff', off: 50, miss: 0.0125, stray: 0.002, let: 0.03, gold: 0.7, atk: 0.65 },
+  'bot:3': { name: 'Pro Bot', stars: 3, color: '#ff6b5a', off: 38, miss: 0.006, stray: 0.001, let: 0.015, gold: 0.95, atk: 0.9 },
+};
+const starsOf = B => '★'.repeat(B.stars) + '☆'.repeat(3 - B.stars);
+for (const k in BOTS) BOTS[k].face = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#16201b"/><path d="M32 9v8" stroke="${BOTS[k].color}" stroke-width="3"/><circle cx="32" cy="8" r="3.500" fill="${BOTS[k].color}"/><rect x="13" y="17" width="38" height="30" rx="9" fill="${BOTS[k].color}"/><rect x="18" y="24" width="28" height="13" rx="6.500" fill="#0a0f0c"/><circle cx="26" cy="30.500" r="3" fill="#fff"/><circle cx="38" cy="30.500" r="3" fill="#fff"/><path d="M25 42h14" stroke="#0a0f0c" stroke-width="2.500"/><rect x="24" y="50" width="16" height="14" rx="4" fill="${BOTS[k].color}"/></svg>`);
+const faceOf = who => BOTS[who] ? BOTS[who].face : (faces[who] && faces[who].url) || FACE;
 /** A player's picture with a crown on it. */
 const crowned = (lead, size) => `<span class="who" title="${esc(lead.name || lead.who)}"${size ? ` style="width:${size}px;height:${size}px"` : ''}><img src="${faceOf(lead.who)}" alt=""><i style="background-image:url(&quot;${CROWN}&quot;)"></i></span>`;
 /** Who leads a song: the highest score on any of its difficulties. */
@@ -1831,7 +1842,7 @@ async function startPlay(song, diff) {
   if (motionOk && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = spot;
   if (ghost && ghost.run) { const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
     play.ghost = { opp: ghost.foe.who, oppName: ghost.foe.name, run: ghost.run.run, final: ghost.run.stats, at: 0, live: true, lean: 0, them: { score: 0 }, imgMe: img(me()), imgThem: img(ghost.foe.who) }; }
-  if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) play.engine.strikes = battleBars(play, spot); if (!(await duelLineUp(play))) return; }      // both phones start the song together
+  if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) play.engine.strikes = battleBars(play, spot); if (duel.bot) botJoin(play, duel, notes, spot); if (!(await duelLineUp(play))) return; }      // both phones start the song together
   shade(null);
   begin(0);
   resize(); requestAnimationFrame(frame);
@@ -2005,6 +2016,7 @@ function runFailed() {
 async function finish() {
   const p = play, e = p.engine; p.over = true; stopSound();
   if (p.song.lesson != null) { lessonDone(p.song.lesson, e); return; }
+  if (p.duel && p.duel.bot) { duelMine('done'); return; }      // practice: no score, no best, no game is kept
   ghostKeep(p);
   const old = (p.song.best || {})[p.scoreKey];
   const isBest = !old || e.score > old.score;
@@ -2839,7 +2851,7 @@ const isBattle = d => !!d && !!d.invite && d.invite.mode === 'battle', modeName 
 const oppOf = d => d.from === me() ? d.to : d.from, oppNameOf = d => shownName(oppOf(d), d.from === me() ? d.invite.toName : d.invite.fromName);
 function duelAlert(a) { duelAlerts = duelAlerts.filter(x => !(x.kind === a.kind && x.dir === a.dir)); duelAlerts.push(a); duelPop(); }
 async function duelNotice(t) {
-  if (play && play.duel) return;
+  if (play && play.duel && !play.duel.bot) return;
   const first = duelSeen === null; if (first) duelSeen = [];
   for (const dir of [...readyOn.keys()]) if (!duels.some(d => d.dir === dir)) readyOn.delete(dir);
   for (const d of duels) {
@@ -2875,7 +2887,7 @@ $('gameFire').innerHTML = fireSvg('flG');
 function duelPop() {
   const on = (document.querySelector('.screen.on') || {}).id, inGame = on === 'game' || on === 'tap';
   // Going into a song on your own while ready, and coming out of it: the other player is told.
-  const solo = inGame && !(play && play.duel);
+  const solo = inGame && !(play && play.duel && !play.duel.bot);
   if (solo !== duelPop.solo) { duelPop.solo = solo; if (readyOn.size) readyMark(solo ? { playing: Date.now() } : {}); }
   $('gameFire').style.display = inGame && duelAlerts.some(a => a.kind !== 'lost') ? 'flex' : 'none'; $('gameFire').style.marginTop = play && play.duel ? '120px' : '';      // in a 1v1, under the lead bar
   if (duelShown || !duelAlerts.length || inGame || on === 'room' || on === 'signin' || on === 'face' || on === 'perm' || !signedIn()) return;
@@ -2901,7 +2913,7 @@ setInterval(duelPop, 1000);
 // changed?" costs nothing while the answer is no; only a yes is followed by a proper look.
 let watchTag = '', watching = false;
 async function duelWatch(now) {
-  if (watching || !signedIn() || !localStorage.who || document.hidden || room || syncing || (play && play.duel)) return;
+  if (watching || !signedIn() || !localStorage.who || document.hidden || room || syncing || (play && play.duel && !play.duel.bot)) return;
   watching = true;
   try {
     let changed = !!now || !watchTag, tag = watchTag;
@@ -3025,11 +3037,11 @@ async function duelSetUp(battle) {
   const note = text => { $('duelNote').textContent = text; };
   if (!signedIn() || !localStorage.who) return note('Sign in first.');
   const others = rankRows(0).filter(p => p.who !== me());
-  if (!others.length) return note('There is no one else to invite yet.');
-  if (duels.filter(d => d.from === me()).length >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
+  const full = duels.filter(d => d.from === me()).length >= DUEL_MOST, tooMany = () => note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
   if (!(await allSongs()).some(x => x.levels && x.levels.levels)) return note('There are no songs to play yet.');
   // Who, then the song (picked on the main page, with its sort and search), then the difficulty.
-  pickFrom('Invite who?', others.map(p => [p.who, p.name]), null, who => { picking = { them: others.find(p => p.who === who), battle }; showHome(); });
+  pickFrom('Invite who?', [...others.map(p => [p.who, p.name]), ...Object.keys(BOTS).map(k => [k, starsOf(BOTS[k]) + '  ' + BOTS[k].name + ' (practice)'])], null, who => { if (full && !BOTS[who]) return tooMany();
+    picking = { them: BOTS[who] ? { who, name: BOTS[who].name } : others.find(p => p.who === who), battle }; showHome(); });
 }
 $('pickStop').onclick = () => showDuels();
 function duelSong(song) {
@@ -3038,6 +3050,7 @@ function duelSong(song) {
   const diffs = DIFFS.filter(k => ((song.levels && song.levels.levels || {})[k] || []).length >= 4);
   if (!diffs.length) return;
   pickFrom('Which difficulty?', diffs.map(k => [k, LABEL[k] + ' · ' + song.levels.levels[k].length + ' tiles']), null, async key => {
+    if (BOTS[who]) return showBotRoom(who, song, key, battle);
     showDuels('Sending the invite');
     try {
       const t = await tree(); let out = 0, theirs = 0;
@@ -3058,7 +3071,7 @@ function showRoom(d) {
   duelAlerts = duelAlerts.filter(a => a.dir !== d.dir);
   show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
   $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
-    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${isBattle(d) ? 'Battle 1v1' : 'Traditional 1v1'}</div>${isBattle(d) ? '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Violet bars come down with an attack on them. Jerk your phone as one crosses the line to send it. The timing is tighter than for the gold bar.</div>' : ''}
+    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${isBattle(d) ? 'Battle 1v1' : 'Traditional 1v1'}</div>${isBattle(d) ? BATTLE_HOW : ''}
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
     <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">The match starts once you are both ready and both on this screen. You stay ready when you go elsewhere in Cobra Keys, and you are called back when the other player is ready. Leaving or closing the app takes your ready away.</div>`;
   $('roomReady').onclick = async () => { const r = room; if (!r || r.started) return; if (r.ready) return roomUnready(false);
@@ -3147,6 +3160,57 @@ async function roomStart(r, live) {
   else roomClose(r);
   startPlay(song, r.d.invite.key.split('@')[0]);
 }
+// ---- Bots: practice matches on this phone alone. Nothing of them is written down: no score, no stat, no game, no 1v1.
+/** The screen before a match against a bot. */
+function showBotRoom(who, song, key, battle) {
+  const B = BOTS[who]; room = null; show('room'); $('roomDrop').textContent = '';
+  $('roomBody').innerHTML = `<div class="vs"><div><img src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img src="${B.face}" alt="">${B.name}<span style="display:block;color:#ffd23c;font-size:20px;letter-spacing:3px;margin-top:2px" aria-label="Skill: ${B.stars} of 3 stars">${starsOf(B)}</span></div></div>
+    <h2 style="text-align:center;margin:14px 0 2px">${esc(song.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(key))} · ${battle ? 'Battle 1v1' : 'Traditional 1v1'}</div>
+    <div style="margin:20px 0 6px;padding:14px 16px;border:2px solid #ffd23c;border-radius:16px;background:rgba(255,210,60,.08);text-align:center;line-height:1.45"><b style="display:block;color:#ffd23c;font-size:18px;margin-bottom:4px">For practice only</b>Matches against bots do not count. Nothing from this match goes toward your player stats, your best scores or the leaderboards.</div>
+    ${battle ? BATTLE_HOW : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
+  $('botGo').onclick = () => { const img = w => { const i = new Image(); i.src = faceOf(w); return i; };
+    duelNext = { bot: B, dir: '', opp: who, oppName: B.name, host: true, live: true, ch: null, pc: null, song: song.id, title: song.title, key, battle, me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(who) };
+    startPlay(song, key); };
+}
+/** A bot's own game of the song, by the same rules as the player's. */
+function botMake(B, notes, keySize, gold, strikes) {
+  const e = new Engine(notes, keySize, 1); e.goldAt = gold; e.strikes = strikes;
+  return { B, e, plans: new Map(), goldTry: Math.random() < B.gold, tries: strikes.map(() => Math.random() < B.atk), hex: null, sent: [] };
+}
+// What each attack does to a bot: its taps stray more, and more tiles get past it. (Tiny tiles halve its time to hit by the rules themselves.)
+const BOT_HURT = { blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 1.3, 1], surge: [1.5, 2, 2], tilt: [1.45, 1.8, 2] };
+function botStep(bot, now) {
+  const { B, e, plans } = bot, bell = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73;      // about one, either way
+  const hurt = t => bot.hex && t >= bot.hex.from && t < bot.hex.until ? BOT_HURT[bot.hex.kind] : [1, 1, 1];
+  for (let i = e.first; i < e.tiles.length; i++) {
+    const tile = e.tiles[i]; if (tile.t - 260 > now) break;
+    let plan = plans.get(tile);
+    if (!plan) { const [a, b, c] = hurt(tile.t), hard = 1 + tile.slide * 0.6;
+      plans.set(tile, plan = { at: tile.t + Math.max(-250, Math.min(200, bell() * B.off * a)), skip: Math.random() < B.miss * b * hard, stray: Math.random() < B.stray * c, let: tile.hold && Math.random() < B.let * b ? tile.t + tile.hold * (0.3 + 0.5 * Math.random()) : 1e12, off: bell() * B.off * a * 0.6, id: 100 + i }); }
+    if (plan.stray && now >= tile.t - 200) { plan.stray = false; e.wrongTap((tile.lane + 2) % LANES, now); }
+    if (tile.state === PENDING && !plan.skip && now >= plan.at) { plan.skip = true; if (!e.tap(plan.id, tile.lane, now)) e.wrongTap(tile.lane, now); }
+    if (tile.state === HOLDING) {
+      if (now >= plan.let) e.release(tile.pointer, now);
+      else if (tile.slide) { const steps = Math.abs(tile.to - tile.lane), way = tile.to > tile.lane ? 1 : -1, due = tile.t + Math.floor(tile.hold * (tile.crossed + 1) / steps); if (now >= due + Math.max(-100, Math.min(100, plan.off))) e.drag(tile.pointer, tile.lane + way * (tile.crossed + 1), now); }
+    }
+  }
+  if (bot.goldTry && e.goldAt != null && now >= e.goldAt) { bot.goldTry = false; e.jerk(now); }
+  e.strikes.forEach((s, n) => { if (bot.tries[n] && now >= s.t) { bot.tries[n] = false; if (e.strike(now)) bot.sent.push({ atk: s.kind, n }); } });
+  e.update(now); e.life = Math.max(e.life, 5);      // a bot always plays to the end, so there is always a whole song to practise on
+}
+/** Puts a bot in the other player's place: it says what another phone would say, and hears what this one sends. */
+function botJoin(p, d, notes, spot) {
+  const bot = botMake(d.bot, notes, p.keySize, p.engine.goldAt, d.battle && p.engine.tiles.length ? battleBars(p, spot) : []), stats = () => duelStats({ engine: bot.e });
+  const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
+  const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, battle: 1 }), 200);
+    if (m.atk && ATTACKS[m.atk]) { const from = songNow() + ATK_WARN; bot.hex = { kind: m.atk, from, until: from + ATTACKS[m.atk].ms }; if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
+    if (m.dead) setTimeout(() => duelGot({ end: 1, r: stats() }), 0); };
+  const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); d.lastAt = Date.now(); if (!p.source || p.over || done) return;
+    const now = songNow(); botStep(bot, now); for (const m of bot.sent.splice(0)) duelGot(m);
+    if (now > end) { done = true; duelGot({ done: 1, r: stats() }); } else if (Date.now() - told > 200) { told = Date.now(); duelGot({ s: bot.e.score }); } }, 25);
+  d.ch = { readyState: 'open', send: text => hear(JSON.parse(text)), close: () => clearInterval(timer) };
+}
+const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Violet bars come down with an attack on them. Jerk your phone as one crosses the line to send it. The timing is tighter than for the gold bar.</div>';
 // ---- Battle 1v1: bars come down that carry an attack. A jerk of the phone as one crosses the line sends it to the other player.
 const ATTACKS = {
   blackout: { name: 'Blackout', ms: 5000, icon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' },
@@ -3335,7 +3399,8 @@ function duelMine(state) {
 }
 function duelAsk() {
   if ($('shade').classList.contains('on')) return;
-  shade('<h2>Leave the match?</h2><div class="dim">The song keeps playing. Leaving counts as a loss.</div><button id="go">Keep playing</button><button class="line" id="quit">Leave and lose</button>');
+  const bot = play && play.duel && play.duel.bot;
+  shade(`<h2>Leave the match?</h2><div class="dim">The song keeps playing. ${bot ? 'This is practice, so nothing is lost by leaving.' : 'Leaving counts as a loss.'}</div><button id="go">Keep playing</button><button class="line" id="quit">${bot ? 'Leave' : 'Leave and lose'}</button>`);
   $('go').onclick = () => shade(null); $('quit').onclick = () => duelMine('left');
 }
 /** The match is over: both sides, side by side. */
@@ -3358,9 +3423,9 @@ function duelEnd() {
   // was already written down as a finished game, with its best score, like any other.)
   logPlay({ duel: 1, ...(d.battle ? { battle: 1 } : {}), won: won === 'draw' ? 'draw' : won, vs: d.opp, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: b.score, ended: d.me.state + '/' + d.them.state, by: localStorage.who || '', at: Date.now() });
   setTimeout(() => { try { if (d.ch) d.ch.close(); } catch (e) {} try { if (d.pc) d.pc.close(); } catch (e) {} }, 1500);
-  duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40));
-  setTimeout(() => duelDrop(d.dir), d.live ? 500 : 25000);      // the 1v1 leaves both queues
-  shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${esc(keyName(d.key))}</div>
+  if (!d.bot) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); }
+  if (!d.bot) setTimeout(() => duelDrop(d.dir), d.live ? 500 : 25000);      // the 1v1 leaves both queues
+  shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${esc(keyName(d.key))}</div>${d.bot ? '<div style="color:#ffd23c;font-weight:700;font-size:14px">Practice match: nothing was saved</div>' : ''}
     ${versus(a, b, won, d)}
     <button id="quit" style="margin-top:14px">Back to 1v1</button></div>`);
   $('shade').scrollTop = 0;
