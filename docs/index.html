@@ -665,7 +665,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 146;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 147;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1850,13 +1850,21 @@ async function startPlay(song, diff) {
   show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-  await ctx.resume();
+  await Promise.race([Promise.resolve(ctx.resume()).catch(() => {}), new Promise(ok => setTimeout(ok, 2500))]);
+  if (ctx.state !== 'running') {      // the phone wants a tap before it lets a page make sound
+    shade('<h2>Ready to play</h2><div class="dim">Your phone needs a tap to start the sound</div><button id="wake">Tap to start</button>');
+    await new Promise(ok => { const look = setInterval(() => { if (ctx.state === 'running' || (duel && duel.off)) { clearInterval(look); ok(); } }, 100); $('wake').onclick = () => Promise.resolve(ctx.resume()).catch(() => {}); });
+    if (!(duel && duel.off)) shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
+  }
+  if (duel && duel.off) return;
   let buffer;
   try {
     let sound = song.decoded ? null : song.audio ? song.audio.slice(0) : (await soundOf(song.id)).audio;
     if (!song.decoded && !sound) throw new Error('no sound');
     buffer = song.decoded || await new Promise((ok, no) => ctx.decodeAudioData(sound, ok, no)); sound = null;
   } catch (e) {
+    if (duel && duel.off) return;
+    if (duel && !duel.bot) return duelOff(duel, true, 'This phone could not read the sound of that song.');
     shade('<h2>This song would not open</h2><div class="dim">This browser could not read its sound.</div><button id="x">Back</button>');
     $('x').onclick = () => { if (duel) showDuels(); else show('sheet'); };
     return;
@@ -1873,8 +1881,10 @@ async function startPlay(song, diff) {
     await new Promise(ok => setTimeout(ok, 30));
     song.fast = quicker(buffer, rate);
   }
+  if (duel && duel.off) return;
   const doc = song.levels;
-  const notes = (doc.levels[diff] || []).filter(n => n[0] >= FIRST_TILE_MS);
+  const notes = ((doc && doc.levels || {})[diff] || []).filter(n => n[0] >= FIRST_TILE_MS);
+  if (duel && !duel.bot && !notes.length) return duelOff(duel, true, 'That song no longer has this difficulty on this phone.');
   const theme = doc.theme || [141, 150];
   play = {
     song, diff, rate, scoreKey: diff + (rate === 1 ? '' : '@1.5'), engine: new Engine(notes, KEY_SIZE[diff], rate), keySize: KEY_SIZE[diff],
@@ -1887,7 +1897,7 @@ async function startPlay(song, diff) {
   if (motionOk && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = spot;
   if (ghost && ghost.run) { const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
     play.ghost = { opp: ghost.foe.who, oppName: ghost.foe.name, run: ghost.run.run, final: ghost.run.stats, at: 0, live: true, lean: 0, them: { score: 0 }, imgMe: img(me()), imgThem: img(ghost.foe.who) }; }
-  if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) { const [mine, theirs] = battleDeal(play, spot, duel.arms, duel.count); play.engine.strikes = mine; if (duel.host) duel.deal = theirs; } if (duel.bot) botJoin(play, duel, notes); if (!(await duelLineUp(play))) return; }      // both phones start the song together
+  if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) { const [mine, theirs] = battleDeal(play, spot, duel.arms, duel.count); play.engine.strikes = mine; if (duel.host) duel.deal = theirs; } if (duel.bot) botJoin(play, duel, notes); duelLoading = null; if (!(await duelLineUp(play))) return; }      // both phones start the song together
   shade(null);
   begin(0);
   resize(); requestAnimationFrame(frame);
@@ -2129,8 +2139,8 @@ async function finish() {
   if (p.song.lesson != null) { lessonDone(p.song.lesson, e); return; }
   if (p.duel && p.duel.bot) { duelMine('done'); return; }      // practice: no score, no best, no game is kept
   ghostKeep(p);
+  if (p.duel) { duelMine('done'); await record(p); return; }      // told first: while it is written down, the match could end and count this run once more
   const isBest = await record(p);
-  if (p.duel) { duelMine('done'); return; }
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
   shade(`${p.ghost ? '<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
@@ -2678,8 +2688,8 @@ canvas.addEventListener('pointermove', ev => {
 });
 for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, touchTime(ev)); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) return duelWatch(true); if (play && play.duel) duelMine('left'); else pause(); allUnready(); });
-addEventListener('pagehide', () => { if (play && play.duel) duelMine('left'); allUnready(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) return duelWatch(true); if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) duelMine('left'); else pause(); allUnready(); });
+addEventListener('pagehide', () => { if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) duelMine('left'); allUnready(); });
 
 // ---------------------------------------------------------------- the tutorial
 // Short lessons on a little made-up piano tune: taps, holds, wobbling a hold, and slides.
@@ -3035,14 +3045,14 @@ let duelNext = null, room = null;     // the match the next game belongs to; the
 const duelDocs = new Map();
 async function dropFile(path, sha) { if (sha) try { await gh('/contents/' + path, { method: 'DELETE', ok: [404, 409, 422], body: JSON.stringify({ message: 'Cobra Keys: delete ' + path, branch: 'main', sha }) }); } catch (e) {} }
 const dropping = new Set();
-async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir); setTimeout(() => dropping.delete(dir), 60000); try { const t = await tree(); await dropFile(dir + '/invite.json', t[dir + '/invite.json']); for (const path in t) if (path.startsWith(dir + '/') && !path.endsWith('/invite.json')) await dropFile(path, t[path]); } catch (e) {} }
+async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir); setTimeout(() => dropping.delete(dir), 60000); for (let turn = 0; turn < 4; turn++) try { if (turn) await new Promise(ok => setTimeout(ok, 1500 * turn)); const t = await tree(), left = Object.keys(t).filter(path => path.startsWith(dir + '/')).sort((a, b) => b.endsWith('/invite.json') - a.endsWith('/invite.json')); if (!left.length) return; for (const path of left) await dropFile(path, t[path]); } catch (e) {} }
 const duelBadge = () => { const n = duels.filter(d => d.to === me()).length; $('duelBadge').textContent = n || ''; $('duelBadge').style.display = n ? 'flex' : 'none'; $('openDuel').classList.toggle('hot', n > 0); };
 async function duelsRead(t) {
   const list = [], done = stored('duelDone', []);
   for (const path in t) {
     const m = DUEL_DIR.exec(path); if (!m || (m[2] !== me() && m[3] !== me())) continue;
     if (done.includes('duels/' + m[1])) { duelDrop('duels/' + m[1]); continue; }      // played already: its files were still there
-    try { if (!duelDocs.has(t[path])) duelDocs.set(t[path], await (await gh('/contents/' + path, { raw: true })).json()); } catch (e) { continue; }
+    try { if (!duelDocs.has(t[path])) duelDocs.set(t[path], await (await gh('/contents/' + path, { raw: true })).json()); } catch (e) { const had = duels.find(d => d.dir === 'duels/' + m[1]); if (had) list.push(had); continue; }      // not read this time: what is known of it stays
     const inv = duelDocs.get(t[path]); if (!inv || typeof inv !== 'object' || typeof inv.key !== 'string' || typeof inv.song !== 'string') continue;      // not an invite
     list.push({ dir: 'duels/' + m[1], from: m[2], to: m[3], invite: inv });
   }
@@ -3054,6 +3064,9 @@ async function duelsRead(t) {
 // ---- 1v1s while you are doing something else in the app. Ready stays while the app is open, so you can play
 // on your own while you wait; an invite or the other player readying up comes as a popup (after the song, if
 // you are in one: until then a flaming 1v1 sits in the corner of the game).
+const appSince = Date.now(), mine1v1 = new Set();      // when the app was opened, and every ready given on this phone since (the same name may be ready on another device)
+/** Called from a tap: only then may a page start its sound, and a match begins by itself, without one. */
+function soundOn() { try { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state !== 'running') Promise.resolve(ctx.resume()).catch(() => {}); } catch (e) {} }
 const readyOn = new Map();          // 1v1 folder -> { ready: when, sha: this player's file }. Gone when the app closes.
 const duelTheirs = {};              // 1v1 folder -> the other player's file, as last read
 let duelRung = stored('duelRung', {}), duelSeen = stored('duelSeen', null), duelAlerts = [], duelShown = null;
@@ -3061,7 +3074,7 @@ const isBattle = d => !!d && !!d.invite && d.invite.mode === 'battle', modeName 
 const oppOf = d => d.from === me() ? d.to : d.from, oppNameOf = d => shownName(oppOf(d), d.from === me() ? d.invite.toName : d.invite.fromName);
 function duelAlert(a) { duelAlerts = duelAlerts.filter(x => !(x.kind === a.kind && x.dir === a.dir)); duelAlerts.push(a); duelPop(); }
 async function duelNotice(t) {
-  if (play && play.duel && !play.duel.bot) return;
+  if (duelLoading || (play && play.duel && !play.duel.bot)) return;
   const first = duelSeen === null; if (first) duelSeen = [];
   for (const dir of [...readyOn.keys()]) if (!duels.some(d => d.dir === dir)) readyOn.delete(dir);
   for (const d of duels) {
@@ -3069,7 +3082,7 @@ async function duelNotice(t) {
     const read = async (who, sha) => { if (!duelDocs.has(sha)) duelDocs.set(sha, await (await gh('/contents/' + d.dir + '/' + who + '.json', { raw: true })).json()); return duelDocs.get(sha) || {}; };
     if (held && !inRoom && mine) held.sha = mine;
     else if (!held && !inRoom && mine) {        // a ready left over from before the app was closed: taken away
-      try { if ((await read(me(), mine)).ready) await gh('/contents/' + d.dir + '/' + me() + '.json', { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes('{}')), sha: mine }) }); } catch (e) {}
+      try { const was = (await read(me(), mine)).ready; if (was && (was < appSince || mine1v1.has(was))) await gh('/contents/' + d.dir + '/' + me() + '.json', { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes('{}')), sha: mine }) }); } catch (e) {}
     }
     let doc = {}; try { if (theirs) doc = await read(oppOf(d), theirs); } catch (e) { continue; }
     duelTheirs[d.dir] = doc;
@@ -3096,8 +3109,8 @@ $('gameFire').innerHTML = fireSvg('flG');
 /** Shows the next waiting popup, when the player is not in the middle of something. In a game: the flaming logo instead. */
 function duelPop() {
   const on = (document.querySelector('.screen.on') || {}).id, inGame = on === 'game' || on === 'tap';
-  // Going into a song on your own while ready, and coming out of it: the other player is told.
-  const solo = inGame && !(play && play.duel && !play.duel.bot);
+  // Going into a song (on your own, or a 1v1 against someone else) while ready, and coming out of it: the other player is told.
+  const solo = inGame;
   if (solo !== duelPop.solo) { duelPop.solo = solo; if (readyOn.size) readyMark(solo ? { playing: Date.now() } : {}); }
   $('gameFire').style.display = inGame && duelAlerts.some(a => a.kind !== 'lost') ? 'flex' : 'none'; $('gameFire').style.marginTop = play && play.duel ? '120px' : '';      // in a 1v1, under the lead bar
   if (duelShown || !duelAlerts.length || inGame || on === 'room' || on === 'signin' || on === 'face' || on === 'perm' || !signedIn()) return;
@@ -3113,8 +3126,8 @@ function duelPop() {
     if (a.kind === 'ready' && readyOn.has(a.dir)) { const held = readyOn.get(a.dir);      // still ready, and the other player is told it will be a while
       gh('/contents/' + a.dir + '/' + me() + '.json', { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify({ ready: held.ready, skip: Date.now() }))), sha: held.sha || undefined }) })
         .then(async r => { if (r.ok && readyOn.get(a.dir) === held) held.sha = (await r.json()).content.sha; }).catch(() => {}); } };
-  if ($('popYes')) $('popYes').onclick = async () => { done(); hush();
-    if (a.kind === 'ready' && !readyOn.has(d.dir)) { if ((await allSongs()).some(x => x.id === d.invite.song)) readyOn.set(d.dir, { ready: Date.now(), sha: null });
+  if ($('popYes')) $('popYes').onclick = async () => { soundOn(); done(); hush();
+    if (a.kind === 'ready' && !readyOn.has(d.dir)) { if ((await allSongs()).some(x => x.id === d.invite.song)) { const at = Date.now(); mine1v1.add(at); readyOn.set(d.dir, { ready: at, sha: null }); }
       else { showRoom(d); room.note = 'This song is not on this phone yet. Open the main page and let it download, then come back.'; return roomSay(); } }
     showRoom(d); };
 }
@@ -3123,7 +3136,7 @@ setInterval(duelPop, 1000);
 // changed?" costs nothing while the answer is no; only a yes is followed by a proper look.
 let watchTag = '', watching = false;
 async function duelWatch(now) {
-  if (watching || !signedIn() || !localStorage.who || document.hidden || room || syncing || (play && play.duel && !play.duel.bot)) return;
+  if (watching || !signedIn() || !localStorage.who || document.hidden || room || duelLoading || syncing || (play && play.duel && !play.duel.bot)) return;
   watching = true;
   try {
     let changed = !!now || !watchTag, tag = watchTag;
@@ -3236,7 +3249,7 @@ function showPerm() {
     paint(); };
 }
 // Tapping a notification opens the 1v1 screen.
-const fromNote = () => { if (signedIn() && !play && !$('room').classList.contains('on')) enterDuels(); };
+const fromNote = () => { if (signedIn() && !play && !duelLoading && !$('room').classList.contains('on')) enterDuels(); };
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.open === '1v1') fromNote(); if (ev.data && ev.data.news) duelWatch(true); });
 $('openDuel').onclick = enterDuels;
 $('duelsBack').onclick = showHome;
@@ -3299,18 +3312,19 @@ async function duelSong(song, key, arms = [], count = 0) {
 }
 // ---- the room: one 1v1, open on screen. Both players have to be here and ready for it to begin.
 function showRoom(d) {
-  const host = d.from === me();
+  const host = d.from === me(); if (room) { clearInterval(room.timer); roomClose(room); }
   const held = readyOn.get(d.dir);      // ready from before: it stays while the app is open
-  room = { d, host, opp: host ? d.to : d.from, oppName: oppNameOf(d), ready: !!held, mine: {}, mineSha: held && held.sha, theirs: duelTheirs[d.dir] || {}, theirsSha: null, pc: null, note: '' };
+  room = { d, host, opp: host ? d.to : d.from, oppName: oppNameOf(d), ready: !!held, mine: null, mineSha: held && held.sha, theirs: duelTheirs[d.dir] || {}, theirsSha: null, pc: null, note: '' };
   duelAlerts = duelAlerts.filter(a => a.dir !== d.dir);
   show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
   $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
     <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${isBattle(d) ? 'Battle 1v1' : 'Traditional 1v1'}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks)) + BATTLE_HOW : ''}
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
     <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">Leaving the app in any way cancels your ready up, including turning your screen off.</div>`;
-  $('roomReady').onclick = async () => { const r = room; if (!r || r.started) return; if (r.ready) return roomUnready(false);
+  $('roomReady').onclick = async () => { const r = room; if (!r || r.started) return; soundOn(); if (r.ready) return roomUnready(false);
     if (!(await allSongs()).some(x => x.id === r.d.invite.song)) { r.note = 'This song is not on this phone yet. Open the main page and let it download, then come back.'; return roomSay(); }
-    const at = Date.now(); readyOn.set(r.d.dir, { ready: at, sha: r.mineSha }); r.ready = true; r.note = ''; r.bothAt = 0; roomSay(); try { await roomWrite(r, { ready: at, here: at }); } catch (e) {} roomTick(); };
+    if (room !== r || r.started || r.ready || document.hidden) return;      // the player moved on meanwhile
+    const at = Date.now(); mine1v1.add(at); readyOn.set(r.d.dir, { ready: at, sha: r.mineSha }); r.ready = true; r.note = ''; r.bothAt = 0; roomSay(); try { await roomWrite(r, { ready: at, here: at }); } catch (e) {} roomTick(); };
   roomSay(); room.timer = setInterval(roomTick, 2500);
   if (held) { const r = room; roomWrite(r, { ready: held.ready, here: Date.now() }).catch(() => {}).then(() => { if (room === r) roomTick(); }); } else roomTick();
 }
@@ -3318,7 +3332,7 @@ function roomSay() {
   const r = room; if (!r) return; const theirs = !!r.theirs.ready;
   $('roomMe').classList.toggle('ready', r.ready); $('roomThem').classList.toggle('ready', theirs);
   $('roomReady').textContent = r.ready ? 'Not ready' : 'Ready up'; $('roomReady').className = r.ready ? 'line' : '';
-  const there = theirs && !!r.theirs.here, skipped = theirs && (r.theirs.skip || 0) > (r.mine.here || 0);
+  const there = theirs && !!r.theirs.here, skipped = theirs && (r.theirs.skip || 0) > ((r.mine || {}).here || 0);
   $('roomState').textContent = r.note || (r.ready && there ? 'Both ready. Connecting your phones' :
     r.ready && theirs && r.theirs.playing ? r.oppName + ' is in a song right now. They are called over when it ends.' :
     r.ready && skipped ? r.oppName + ' is ready, but chose to skip for now. The match starts when they come to this screen.' :
@@ -3326,12 +3340,20 @@ function roomSay() {
     r.ready ? 'You are ready. Waiting for ' + r.oppName : there ? r.oppName + ' is ready and waiting for you' : theirs ? r.oppName + ' is ready. Ready up and they are called over.' : 'Neither of you is ready yet');
 }
 const roomPath = (r, who) => r.d.dir + '/' + who + '.json';
-async function roomWrite(r, doc, keepalive) {
-  r.mine = doc;
+/** Writes this player's file, one write after another and always the newest, so a slow one can never undo the one after it.
+ *  What could not be written is tried again by roomTick. */
+function roomWrite(r, doc, keepalive) {
+  r.mine = doc; r.unsent = true;
+  if (keepalive) return roomPut(r, doc, true);      // the app is closing: there is no time to wait in line
+  return r.line = (r.line || Promise.resolve()).catch(() => {}).then(() => r.unsent && !r.gone ? roomPut(r, r.mine) : null);
+}
+async function roomPut(r, doc, keepalive) {
   const send = sha => gh('/contents/' + roomPath(r, me()), { method: 'PUT', keepalive, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify(doc))), sha }) });
   let res = await send(r.mineSha);
   if (!res.ok && !keepalive) { try { r.mineSha = (await tree())[roomPath(r, me())]; } catch (e) {} res = await send(r.mineSha); }
-  if (res.ok) { r.mineSha = (await res.json()).content.sha; const held = readyOn.get(r.d.dir); if (held) held.sha = r.mineSha; }
+  if (!res.ok) throw new Error('not written');
+  if (r.mine === doc) r.unsent = false;
+  { r.mineSha = r.wrote = (await res.json()).content.sha; const held = readyOn.get(r.d.dir); if (held) held.sha = r.mineSha; }
 }
 function roomClose(r) { try { if (r.ch) r.ch.close(); } catch (e) {} try { if (r.pc) r.pc.close(); } catch (e) {} r.pc = null; r.ch = null; r.answered = false; r.n = null; r.bothAt = 0; }
 /** Takes this player's ready away: asked for, or because the app went to the back or closed. */
@@ -3347,18 +3369,26 @@ function allUnready() {
   if (n && !(r && n === 1)) duelAlert({ kind: 'lost', dir: '' });
 }
 $('roomBack').onclick = () => { roomLeave(); showDuels(); };
-$('roomDrop').onclick = async () => { const r = room; if (!r || r.started) return; const dir = r.d.dir; r.ready = false; readyOn.delete(dir); clearInterval(r.timer); roomClose(r); room = null;
+$('roomDrop').onclick = async () => { const r = room; if (!r || r.started) return; const dir = r.d.dir; r.ready = false; r.gone = true; readyOn.delete(dir); clearInterval(r.timer); roomClose(r); room = null;
   duels = duels.filter(x => x.dir !== dir); keep('duels', duels); showDuels(r.host ? 'Invite cancelled.' : 'Invite declined.'); await duelDrop(dir); duelsLook(); };
 const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] };
 /** Waits until the phone has listed the ways it can be reached (a few seconds at most), then gives its side of the link. */
 const gathered = pc => new Promise(ok => { if (pc.iceGatheringState === 'complete') return ok(); const t = setTimeout(ok, 3000); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } }); });
-function roomWire(r, ch) { r.ch = ch; ch.onopen = () => { if (room === r && !r.started) roomStart(r, true); }; }
+function roomWire(r, ch) {
+  r.ch = ch; r.early = []; ch.onmessage = ev => r.early.push(ev.data);      // whatever comes before this phone is set up for the match is kept for it
+  const go = () => { if (room === r && !r.started && r.ch === ch) roomStart(r, true); };
+  ch.onopen = go; if (ch.readyState === 'open') setTimeout(go, 0);
+}
 async function roomTick() {
   const r = room; if (!r || r.busy || r.started) return; r.busy = true;
   try {
     const t = await tree(); if (room !== r || r.started) return;
-    if (!t[r.d.dir + '/invite.json']) { clearInterval(r.timer); roomClose(r); room = null; readyOn.delete(r.d.dir); duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels(r.oppName + (r.host ? ' declined that 1v1.' : ' cancelled that 1v1.')); }
-    r.mineSha = t[roomPath(r, me())]; const ts = t[roomPath(r, r.opp)] || null;
+    if (!t[r.d.dir + '/invite.json']) { r.gone = true; clearInterval(r.timer); roomClose(r); room = null; readyOn.delete(r.d.dir); duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels(r.oppName + (r.host ? ' declined that 1v1.' : ' cancelled that 1v1.')); }
+    const own = t[roomPath(r, me())];
+    if (!r.unsent && r.wrote && own !== r.wrote) { if (r.odd === (own || 'none')) { r.unsent = true; r.odd = ''; } else r.odd = own || 'none'; } else r.odd = '';      // the other phone took this ready away though its player is here: twice in a row is no old answer
+    if (r.unsent && r.mine) await roomWrite(r, r.mine).catch(() => {}); else r.mineSha = own;
+    if (room !== r || r.started) return;
+    const ts = t[roomPath(r, r.opp)] || null;
     if (ts !== r.theirsSha) { r.theirs = ts ? await (await gh('/contents/' + roomPath(r, r.opp), { raw: true })).json() : {}; r.theirsSha = ts; }
     if (room !== r || r.started) return;
     const now = Date.now(), away = async () => {      // their ready is left over from before: they are not here
@@ -3369,7 +3399,7 @@ async function roomTick() {
       r.note = ''; if (!r.bothAt) r.bothAt = now;
       if (r.host) {
         if (!r.pc) { r.pc = new RTCPeerConnection(ICE); roomWire(r, r.pc.createDataChannel('duel')); r.n = now.toString(36);
-          await r.pc.setLocalDescription(await r.pc.createOffer()); await gathered(r.pc); await roomWrite(r, { ready: r.mine.ready, here: r.mine.here, offer: r.pc.localDescription.sdp, n: r.n }); r.offerAt = Date.now(); }
+          await r.pc.setLocalDescription(await r.pc.createOffer()); await gathered(r.pc); r.offerAt = Date.now(); await roomWrite(r, { ready: r.mine.ready, here: r.mine.here, offer: r.pc.localDescription.sdp, n: r.n }); }
         else if (!r.answered && r.theirs.answer && r.theirs.n === r.n) { r.answered = true; r.answerAt = now; await r.pc.setRemoteDescription({ type: 'answer', sdp: r.theirs.answer }); }
         else if (!r.answered && now - r.offerAt > 25000) await away();
         else if (r.answered && now - r.answerAt > 15000) { await roomWrite(r, { ...r.mine, go: r.n }); roomStart(r, false); }      // both are here, but the phones cannot reach each other directly
@@ -3386,13 +3416,37 @@ async function roomTick() {
 /** Both are ready and here: the match begins. [live]: the phones are linked directly. */
 async function roomStart(r, live) {
   if (r.started) return; r.started = true; clearInterval(r.timer); room = null; readyOn.delete(r.d.dir);
-  const song = (await allSongs()).find(x => x.id === r.d.invite.song), img = who => { const i = new Image(); i.src = faceOf(who); return i; };
-  if (!song) { roomClose(r); return showDuels('That song is not on this phone.'); }
-  const d = duelNext = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key, battle: isBattle(r.d), arms: armsOf(r.d.invite.attacks), count: r.d.invite.count,
+  const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
+  const d = duelLoading = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key, battle: isBattle(r.d), arms: armsOf(r.d.invite.attacks), count: r.d.invite.count,
     me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(r.opp) };
-  if (live) { d.ch.onmessage = ev => { try { duelGot(JSON.parse(ev.data)); } catch (e) {} }; d.ch.onclose = () => duelCut(); }
-  else roomClose(r);
-  startPlay(song, r.d.invite.key.split('@')[0]);
+  if (live) {
+    // Until this phone has the song ready, what the other one says waits in a line (see duelHeard), and it is told now and then that this phone is still there.
+    d.early = []; const hear = data => { let m; try { m = JSON.parse(data); } catch (e) { return; } if (!m || typeof m !== 'object') return; d.lastAt = Date.now();
+      if (play && play.duel === d) duelGot(m); else if (m.left && m.early) duelOff(d, false); else if (!m.k && d.early.length < 500) d.early.push(m); };
+    d.ch.onmessage = ev => hear(ev.data); d.ch.onclose = () => duelCut(); (r.early || []).forEach(hear);
+    d.alive = setInterval(() => { if (d.off || d.ended || (play && play.duel === d)) return clearInterval(d.alive); try { d.ch.send('{"k":1}'); } catch (e) {} }, 1000);
+  } else roomClose(r);
+  const song = (await allSongs()).find(x => x.id === r.d.invite.song); if (d.off) return;
+  if (!song) return duelOff(d, true, 'That song is not on this phone.');
+  duelNext = d; startPlay(song, r.d.invite.key.split('@')[0]);
+}
+let duelLoading = null;      // the 1v1 whose song is still being made ready on this phone
+// While this player waits, ready, or is in a match, the screen does not turn itself off: that would take the ready away, or lose the match.
+let awake = null, waking = false;
+setInterval(() => {
+  const want = !document.hidden && !!((room && room.ready) || duelLoading || (play && play.duel && !play.duel.ended));
+  if (want && !awake && !waking && navigator.wakeLock) { waking = true; navigator.wakeLock.request('screen').then(l => { awake = l; l.addEventListener('release', () => { if (awake === l) awake = null; }); }).catch(() => {}).then(() => { waking = false; }); }
+  else if (!want && awake) { const l = awake; awake = null; l.release().catch(() => {}); }
+}, 2000);
+/** A match that ends before its song began is called off: nothing is won, lost or written down, and the invite stays. [mine]: it was this phone that dropped out. */
+function duelOff(d, mine, why) {
+  if (d.off || d.ended || d.bot) return; d.off = d.ended = true; if (duelLoading === d) duelLoading = null;
+  clearInterval(d.beat); clearInterval(d.alive); clearTimeout(d.wait);
+  const m = { left: 1, early: 1 }; if (mine && d.live) { try { d.ch.send(JSON.stringify(m)); } catch (e) {} }
+  gh('/contents/' + duelPath(d, me()), { method: 'PUT', keepalive: true, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify(mine && !d.live ? { result: m } : {}))), sha: d.mineSha || undefined }) }).catch(() => {});      // this player's ready goes too
+  setTimeout(() => { try { if (d.ch) d.ch.close(); } catch (e) {} try { if (d.pc) d.pc.close(); } catch (e) {} }, 1500);
+  if (play && play.duel === d) { play.over = true; stopSound(); play = null; } shade(null);
+  showDuels((why || (mine ? 'You left before the match began.' : d.oppName + ' left before the match began.')) + ' It was called off, so nothing was counted. The invite is still here.');
 }
 // ---- Bots: practice matches on this phone alone. Nothing of them is written down: no score, no stat, no game, no 1v1.
 /** The screen before a match against a bot. */
@@ -3442,6 +3496,7 @@ function botJoin(p, d, notes) {
   const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, battle: 2 }), 200);
     if (m.atk === 'bombs') bot.e.bombs = bombs({ engine: bot.e, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats }, songNow());
     if (m.atk && ATTACKS[m.atk]) { const from = songNow(); bot.hex = { kind: m.atk, from, until: from + ATTACKS[m.atk].ms }; if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
+    if (m.done && !done) { done = true; setTimeout(() => duelGot({ done: 1, r: stats() }), 300); }      // the player's song ended first
     if (m.dead) setTimeout(() => duelGot({ end: 1, r: stats() }), 0); };
   const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); d.lastAt = Date.now(); if (!p.source || p.over || done) return;
     const now = songNow(); botStep(bot, now); for (const m of bot.sent.splice(0)) duelGot(m);
@@ -3520,6 +3575,7 @@ function stockTap(p, x, y, now) {
 /** An attack came in: it runs at once, with nothing said about it. */
 function battleHit(p, kind, n) {
   const d = p.duel, A = Object.prototype.hasOwnProperty.call(ATTACKS, kind) && ATTACKS[kind];
+  if (A && !p.source) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n); }, 500); return; }      // this phone's song has not started yet
   // Should the one before still be running (it can start a little late), this one waits for its end.
   if (d.battle && A && p.hex && kind !== 'bombs' && p.hex.until > songNow()) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n); }, Math.min(4000, (p.hex.until - songNow()) / p.rate + 20)); return; }
   if (!d.battle || !A || !Number.isInteger(n) || n < 0 || n > 60 || (d.took || (d.took = new Set())).has(n) || d.me.state !== 'playing') return;
@@ -3677,7 +3733,7 @@ function duelCut() {
 }
 /** Before the song starts: each phone says when it has the song ready, and they start together. Says whether the match is still on. */
 async function duelLineUp(p) {
-  const d = p.duel, till = async (test, ms) => { const end = Date.now() + ms; while (!test() && Date.now() < end && !d.ended && d.them.state === 'playing') await new Promise(ok => setTimeout(ok, 50)); };
+  const d = p.duel, live = d.live, till = async (test, ms) => { const end = Date.now() + ms; while (!test() && Date.now() < end && !d.ended && d.live === live && d.them.state === 'playing') await new Promise(ok => setTimeout(ok, 50)); };
   // The beat of the match: this player's score goes across four times a second; a link gone quiet means they left.
   d.beat = setInterval(() => { if (d.ended) return;
     if (d.live) { if (d.me.state === 'playing' && d.begun) duelSend({ s: p.engine.score }); else duelSend({ k: 1 });
@@ -3685,22 +3741,25 @@ async function duelLineUp(p) {
     else if (!d.looking && Date.now() - (d.lookedAt || 0) > 4000) { d.looking = true;
       (async () => { try { const t = await tree(), sha = t[duelPath(d, d.opp)]; if (sha && sha !== d.theirsSha) { d.theirsSha = sha; const doc = await (await gh('/contents/' + duelPath(d, d.opp), { raw: true })).json(); if (doc.result) duelGot(doc.result); } } catch (e) {} d.looking = false; d.lookedAt = Date.now(); })(); }
   }, 250);
-  if (d.live) {
+  clearInterval(d.alive); d.lastAt = Date.now(); for (const m of (d.early || []).splice(0)) duelGot(m);      // what the other phone said while this one was loading
+  if (d.live && !d.ended) {
     shade(`<h2>${d.battle ? 'Battle 1v1' : '1v1'}</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`);
-    duelSend({ loaded: 1, battle: 2, ...dealt(d) }); await till(() => d.themLoaded, 12000);
+    duelSend({ loaded: 1, battle: 2, ...dealt(d) }); await till(() => d.themLoaded, 60000);
+    if (d.live && !d.themLoaded && !d.ended && !d.bot) { duelOff(d, true, d.oppName + ' could not get the song ready.'); return false; }
     if (d.host) duelSend({ go: 1, ...dealt(d) }); else await till(() => d.go, 3000);
-    if (d.battle && !d.themBattle) { p.engine.strikes = []; d.note = d.oppName + ' has an older version: no attacks'; }
+    if (!d.live) {}      // the link dropped while they waited: the scores are compared at the end
+    else if (d.battle && !d.themBattle) { p.engine.strikes = []; d.note = d.oppName + ' has an older version: no attacks'; }
     else if (d.battle && d.themBattle < 2) { const old = Object.keys(ATTACKS).filter(k => !ATTACKS[k].since).sort(() => Math.random() - 0.5); p.engine.strikes.forEach((s, k) => { s.kind = old[k % old.length]; }); }      // their version knows only the first five
     else if (d.battle && !p.engine.strikes.length) d.note = 'This song is too short for attacks';
   }
-  if (d.ended) return false;
-  if (d.them.state !== 'playing') { p.over = true; d.me.state = 'won'; d.me.stats = duelStats(p); duelEnd(); return false; }
+  if (d.ended || play !== p) return false;
   d.begun = true; return true;
 }
 /** Something came from the other phone. */
 function duelGot(m) {
   const p = play, d = p && p.duel; if (!d || d.ended) return;
   d.lastAt = Date.now();
+  if (m.left && (m.early || !d.begun) && !d.bot) return duelOff(d, false);      // they were gone before it began
   if (m.loaded) { d.themLoaded = true; d.themBattle = +m.battle || 0; } if (m.atk) battleHit(p, m.atk, m.n); if (m.go) d.go = true;
   if (Array.isArray(m.bars) && d.battle && !d.host && !d.begun && m.bars.length <= 40 && m.bars.every(b => Array.isArray(b) && Number.isFinite(b[0]) && Object.prototype.hasOwnProperty.call(ATTACKS, b[1]))) p.engine.strikes = m.bars.map(b => ({ t: b[0], kind: b[1], state: 0, at: 0 }));      // the inviting phone deals for both, so the two never get one at the same time
   if (m.s != null && d.them.state === 'playing') d.them.score = +m.s || 0;
@@ -3716,6 +3775,8 @@ function duelGot(m) {
 /** This player's own game came to an end: the song was finished ('done'), life ran out ('dead'), or they left ('left'). */
 function duelMine(state) {
   const p = play, d = p && p.duel; if (!d || d.ended || d.me.state !== 'playing') return;
+  if (state === 'left' && !d.begun && !d.bot) return duelOff(d, true);
+  if (state === 'left' && p.engine.tiles.length && p.engine.finished && p.engine.life > 0) return void finish();      // every tile was played, and only the end of the music was left: that is a finished song
   if (state === 'left') { p.over = true; stopSound(); }
   d.me.state = state; d.me.stats = duelStats(p); duelSend({ [state]: 1, r: d.me.stats });
   if (state === 'left' || d.them.state !== 'playing') return duelEnd();
@@ -3741,13 +3802,14 @@ function duelEnd() {
   const p = play, d = p && p.duel; if (!d || d.ended) return; d.ended = true; clearTimeout(d.wait); clearInterval(d.beat); p.over = true; stopSound();
   if (d.cut && d.sent && d.them.state === 'playing' && d.me.state !== 'left') d.them.state = 'left';      // the link dropped and they never came back
   const a = d.me.stats || duelStats(p), b = d.them.stats || { score: d.them.score || 0 }, out = s => s === 'dead' || s === 'left';
-  const won = out(d.me.state) ? false : out(d.them.state) ? true : d.them.state === 'playing' ? null : a.score === b.score ? 'draw' : a.score > b.score;
-  const why = d.me.state === 'left' ? 'You left the match' : d.me.state === 'dead' ? 'Your life ran out' : d.them.state === 'left' ? esc(d.oppName) + ' left the match' : d.them.state === 'dead' ? esc(d.oppName) + ' ran out of life'
+  const both = out(d.me.state) && out(d.them.state), gap = (a.far || 0) - (b.far || 0) || (a.score || 0) - (b.score || 0);      // both ran out of life at once: whoever got further wins, then the higher score
+  const won = both ? (d.me.state === 'left' ? false : d.them.state === 'left' ? true : gap ? gap > 0 : 'draw') : out(d.me.state) ? false : out(d.them.state) ? true : d.them.state === 'playing' ? null : a.score === b.score ? 'draw' : a.score > b.score;
+  const why = both && d.me.state === 'dead' && d.them.state === 'dead' ? 'You both ran out of life at once. ' + (won === 'draw' ? 'It is a draw' : (won ? 'You' : esc(d.oppName)) + ' got further') : d.me.state === 'left' ? 'You left the match' : d.me.state === 'dead' ? 'Your life ran out' : d.them.state === 'left' ? esc(d.oppName) + ' left the match' : d.them.state === 'dead' ? esc(d.oppName) + ' ran out of life'
     : won === null ? 'No result came from ' + esc(d.oppName) : won === 'draw' ? 'The same score' : 'Highest score wins';
   // The outcome goes into the log of games as a record of its own: played, and won or lost. (A song played to its end
   // was already written down as a finished game, with its best score, like any other.)
   logPlay({ duel: 1, ...(d.battle ? { battle: 1 } : {}), won: won === 'draw' ? 'draw' : won, vs: d.opp, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: b.score, ended: d.me.state + '/' + d.them.state, by: localStorage.who || '', at: Date.now() });
-  if (!d.bot && d.me.state === 'won' && d.begun && p.engine.resolved > 0) record(p, true);      // won before the song was over: what was played counts too
+  if (!d.bot && d.me.state === 'won' && d.begun && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }      // won before the song was over: what was played counts too
   setTimeout(() => { try { if (d.ch) d.ch.close(); } catch (e) {} try { if (d.pc) d.pc.close(); } catch (e) {} }, 1500);
   if (!d.bot) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); }
   if (!d.bot) setTimeout(() => duelDrop(d.dir), d.live ? 500 : 25000);      // the 1v1 leaves both queues
@@ -4369,7 +4431,7 @@ async function lookForUpdate() {
   const theirs = text.slice(text.lastIndexOf('<scr' + 'ipt>') + 8, text.lastIndexOf('</scr' + 'ipt>'));
   if (theirs && theirs !== mineIs) newer = String(text.length) + ':' + theirs.length;
   // Reload once per new version only, so a copy that will not refresh can never make the page reload over and over.
-  if (newer && sessionStorage.triedFor !== newer && !play && !busy && !test && !lining && !room && !duelNext && !picking && !readyOn.size && !['signin', 'perm', 'game', 'face', 'tap'].some(id => $(id) && $(id).classList.contains('on'))) { sessionStorage.triedFor = newer; location.reload(); }
+  if (newer && sessionStorage.triedFor !== newer && !play && !busy && !test && !lining && !room && !duelNext && !duelLoading && !picking && !readyOn.size && !['signin', 'perm', 'game', 'face', 'tap'].some(id => $(id) && $(id).classList.contains('on'))) { sessionStorage.triedFor = newer; location.reload(); }
 }
 addEventListener('visibilitychange', () => { if (!document.hidden) lookForUpdate(); });
 // The song list looks at the library again every 20 seconds while it is open, and when the app comes back to the front.
