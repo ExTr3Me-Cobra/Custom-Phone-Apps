@@ -203,7 +203,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 31;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 32;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -763,9 +763,10 @@ async function finish() {
   $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
   // How the taps sat against the music over the whole song: if they lean one way, the sound timing is off by that much.
-  if (p.delayHigh - p.delayLow >= 15) $('lean').textContent = 'This phone reported its sound delay moving between ' + Math.round(p.delayLow) + ' and ' + Math.round(p.delayHigh) + ' ms during the song. ';
+  // Only Cobra sees this readout and the button that changes the timing.
+  if (boss() && p.delayHigh - p.delayLow >= 15) $('lean').textContent = 'This phone reported its sound delay moving between ' + Math.round(p.delayLow) + ' and ' + Math.round(p.delayHigh) + ' ms during the song. ';
   const offs = (e.offs || []).slice().sort((a, b) => a - b);
-  if (offs.length >= 20) {
+  if (boss() && offs.length >= 20) {
     const lean = Math.round(offs[offs.length >> 1] / p.rate), by = Math.round(lean / 5) * 5;
     $('lean').textContent += Math.abs(lean) < 15 ? 'Your taps sat right on the music (' + (lean >= 0 ? '+' : '') + lean + ' ms).' :
       'Your taps were typically ' + Math.abs(lean) + ' ms ' + (lean > 0 ? 'late' : 'early') + '. If the tiles felt off from the music, this fixes it:';
