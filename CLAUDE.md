@@ -157,8 +157,7 @@ models, curation scripts, real crops), `tools/` (PC setup, PC runner). Branch: *
 
 ## GitHub access in cloud sessions
 - `gh api` REST only (GraphQL is refused). Release lookup:
-  `gh api "repos/ExTr3Me-Cobra/Custom-Phone-Apps/releases?per_page=100"` filtered by
-  `target_commitish`; download assets with `gh api -H "Accept: application/octet-stream" <asset url>`;
+  `tools/wait_release.sh <sha>` (by tag: `git/matching-refs/tags/label-rescue-`; the release list is crowded by the repo's other apps, Dec 28); download assets with `gh api -H "Accept: application/octet-stream" <asset url>`;
   artifacts with `gh api repos/.../actions/artifacts/<id>/zip` (no Accept header).
 - CI: every push touching APK paths builds and publishes release `label-rescue-N` with `LabelRescue.apk`
   (`.github/workflows/build.yml`). `[train models]` in a commit runs `digits-cv.yml` (recipe decision), then
@@ -218,7 +217,7 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
 ## Known state / pending (short; every older entry word for word: `docs/project-notes.md`, "Known state snapshot (CLAUDE.md, Dec 19 afternoon ...)" and "... Dec 22 afternoon ...": grep there by tool name, card id, export id or photo id before working on any of it)
 - **Dec 27:** **Damaged-label rule changed by the owner ("yes change the rule"):** about half of NEW damaged labels train (see "New damaged labels are
   split"; checked on 40,000 made-up numbers: 50% training, 30% damaged exam, 20% final exam). Why: all 58 cropper cases on training labels are right,
-  all 43 bad ones sit on test labels, so no export could teach the cutter anything. **Halt Watcher rebuilt on signs of life** (core HaltJudge +
+  all 43 bad ones sit on test labels, so no export could teach the cutter anything. **Halt Watcher rebuilt on signs of life** (build 636; core HaltJudge +
   HaltJudgeTest; no switch: it only acts on a dead app): on the owner's phone /proc hides the app from the watcher process (its diary said "gone" in
   the second it started), so it never watched. Now the app writes crash_logs/alive.txt every 2 s while its screen shows (CrashLog.signOfLife, own
   thread) beside heartbeat.txt; both silent for 25 s with the screen showing and the watcher itself awake = record halted-*.txt and close the app; in

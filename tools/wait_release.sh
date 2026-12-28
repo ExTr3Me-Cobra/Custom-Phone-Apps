@@ -7,7 +7,10 @@ want=2409d4fe89f4c3a97add890d618d40cfc4e5e1cbbd9ad81df7a5351826940f8a
 apksigner=/opt/android-sdk/build-tools/36.0.0/apksigner
 end=$((SECONDS + timeout)); out=$(mktemp -d)
 while :; do
-  rel=$(gh api "repos/$repo/releases?per_page=30" --jq "[.[] | select((.target_commitish | startswith(\"$sha\")) and (.tag_name | startswith(\"label-rescue-\")))][0] | select(. != null) | [.tag_name, (.assets[] | select(.name==\"LabelRescue.apk\") | .url)] | @tsv" 2>/dev/null || true)
+  # By this app's own tags, not the release list: other apps in the repo publish there too and pushed ours off it (Dec 28).
+  t=$(gh api --paginate "repos/$repo/git/matching-refs/tags/label-rescue-" --jq ".[] | select(.object.sha | startswith(\"$sha\")) | .ref" 2>/dev/null | sed 's|refs/tags/||' | sort -V | tail -1 || true)
+  rel=""
+  [ -n "$t" ] && rel=$(gh api "repos/$repo/releases/tags/$t" --jq '[.tag_name, (.assets[] | select(.name=="LabelRescue.apk") | .url)] | select(length == 2) | @tsv' 2>/dev/null || true)
   [ -n "$rel" ] && break
   [ $SECONDS -ge $end ] && { echo "TIMEOUT: no release for $sha"; exit 2; }
   sleep 60
