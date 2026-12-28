@@ -196,7 +196,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 19;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 20;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1074,6 +1074,17 @@ async function listSongs() {
     const row = document.createElement('div'); row.className = 'row far';
     row.innerHTML = `<div class="swatch" style="background:#1c2a22">${artTag(m)}</div><div class="grow"><b>${esc(m.title)}</b><span class="dim">${esc(m.artist || '')} · in your library, tap to get it</span></div>`;
     row.onclick = () => fetchFar(m);
+    if (canDelete(m)) {       // a song that is only in the library can be deleted from there without getting it first
+      const del = document.createElement('button'); del.className = 'plain'; del.textContent = 'Delete'; del.style.cssText = 'width:auto;flex:none;padding:8px 10px';
+      del.onclick = async ev => {
+        ev.stopPropagation();
+        if (busy || !confirm('Delete "' + m.title + '" for everyone? Its sound, levels and scores are wiped from the library and from every device.')) return;
+        busy = true; say('Deleting ' + m.title);
+        try { await wipe(m.id); far = far.filter(x => x.id !== m.id); busy = false; await showHome(); }
+        catch (e) { busy = false; await showHome(); say('Could not delete it: ' + e.message + '.'); }
+      };
+      row.appendChild(del);
+    }
     $('songs').appendChild(row);
   }
 }
