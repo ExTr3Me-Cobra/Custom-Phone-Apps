@@ -16,7 +16,7 @@ Nothing is sent anywhere except to YouTube (to find and fetch the song), Spotify
 GitHub (the song library).
 
 Run:  python forge.py            (the installer sets this up to start with Windows)
-      python forge.py --open     (the same, and shows the status page; this is the Start menu shortcut)
+      python forge.py --open     (the same, and shows its window; this is the Start menu shortcut)
       python forge.py --selftest  (splits a few seconds of generated sound, to prove the setup works)
 """
 import hashlib
@@ -1373,6 +1373,15 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         if url.path == '/library-token':
             return self.save_token()
+        if url.path == '/show':
+            # The Start menu shortcut, when the helper is already running: bring the window up.
+            if not self.on_this_pc():
+                self.close_connection = True
+                return self.send_json({'error': 'open this page on the PC itself'}, 403)
+            if self.headers.get('Content-Length') not in (None, '0'):
+                self.close_connection = True      # nothing is expected, so nothing is read
+            SHOW.set()
+            return self.send_json({'ok': True})
         if not self.allowed():
             return
         length = int(self.headers.get('Content-Length') or 0)
@@ -1451,6 +1460,364 @@ def device_guess() -> str:
         return 'the processor'
 
 
+# ------------------------------------------------------------------ the icon by the clock, and the window
+#
+# On Windows the helper is its own little program: an icon among the "hidden icons" next to the clock,
+# and a small window that shows what the status page shows. Nothing here is loaded until it is needed,
+# so the tests, --selftest and a PC without these parts run as they always did; such a PC simply keeps
+# the status page in the browser.
+
+SHOW = threading.Event()          # someone asked to see the window (the icon, the Start menu, POST /show)
+RESTART = threading.Event()       # "Restart helper" was chosen
+BG, CARD, GREEN, YELLOW, ORANGE, PALE, WHITE = '#0a0f0c', '#121a15', '#2ee66b', '#f5d547', '#f5a547', '#9db5a8', '#e6f0ea'
+
+
+def helper_state() -> dict:
+    """How things stand, for the icon: {'library': 'ok' | 'off' | 'checking' | 'none', 'working': how many songs,
+    'kind': 'ok' | 'busy' | 'off', 'words': a few words for the tooltip}."""
+    working = sum(1 for j in list(JOBS.values()) if j.state in ('waiting', 'working'))
+    _, token = library_config()
+    library = 'none' if not token else 'ok' if LIBRARY['ok'] else 'checking' if LIBRARY['ok'] is None else 'off'
+    off = library in ('none', 'off')
+    if working:
+        words = f'working on {working} song{"" if working == 1 else "s"}' + (', library not connected' if off else '')
+    else:
+        words = 'library not connected' if off else 'checking the library' if library == 'checking' else 'connected'
+    return {'library': library, 'working': working, 'kind': 'off' if off else 'busy' if working else 'ok',
+            'words': 'Cobra Keys helper: ' + words}
+
+
+def library_words():
+    """The library's state in plain words for the window, and whether that is good news (None: neither)."""
+    repo, token = library_config()
+    if not token:
+        return 'Not connected: no token yet. Paste one below.', False
+    tail = f'  (token ending in {token[-4:]})'
+    trouble = _BOX['trouble']
+    if LIBRARY['ok'] and trouble and time.time() - trouble[1] < 1800:
+        return 'Connected, but a song could not be saved: ' + trouble[0] + tail, False
+    if LIBRARY['ok']:
+        return 'Connected.' + tail, True
+    if LIBRARY['ok'] is None:
+        return 'Checking...' + tail, None
+    return 'Not working: ' + str(LIBRARY['message']) + tail, False
+
+
+def job_lines(limit: int = 12) -> str:
+    """The latest songs and how far along each is, one or two lines per song."""
+    lines = []
+    for j in sorted(list(JOBS.values()), key=lambda j: -j.started)[:limit]:
+        pct = '' if j.progress is None or j.state != 'working' else f' ({int(j.progress * 100)}%)'
+        lines.append(f'{j.title}{"  -  " + j.artist if j.artist else ""}\n    {j.message}{pct}')
+    return '\n'.join(lines) or 'No songs asked for yet.'
+
+
+def make_icon(kind: str = 'ok', size: int = 64):
+    """The icon, drawn here: a snake in a ring. Green when all is well, orange when the library is not
+    connected, with a yellow dot while songs are being fetched."""
+    from PIL import Image, ImageDraw
+    img = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    colour = ORANGE if kind == 'off' else GREEN
+    d.ellipse((2, 2, 61, 61), fill=BG, outline=colour, width=3)
+    d.arc((19, 13, 45, 34), 90, 360, fill=colour, width=7)        # the top bend of the S
+    d.arc((19, 28, 45, 49), 270, 180, fill=colour, width=7)       # the bottom bend
+    d.ellipse((39, 17, 50, 28), fill=colour)                       # its head
+    d.ellipse((44, 20, 47, 23), fill=BG)                           # and eye
+    if kind == 'busy':
+        d.ellipse((40, 40, 62, 62), fill=YELLOW, outline=BG, width=3)
+    return img if size == 64 else img.resize((size, size))
+
+
+def wants_gui() -> bool:
+    """The icon and window are for Windows. COBRA_FORGE_GUI=1 tries them elsewhere; COBRA_FORGE_NO_GUI=1 never."""
+    if os.environ.get('COBRA_FORGE_NO_GUI'):
+        return False
+    return os.name == 'nt' or bool(os.environ.get('COBRA_FORGE_GUI'))
+
+
+def find_tcl():
+    """Python inside its own folder (as the installer sets it up) does not always find the files its
+    windows need. They are next to the real Python: point at them."""
+    try:
+        for base in (os.path.join(sys.base_prefix, 'tcl'), os.path.join(sys.base_prefix, 'lib')):
+            if not os.path.isdir(base):
+                continue
+            for name in sorted(os.listdir(base)):
+                folder = os.path.join(base, name)
+                if re.match(r'tcl\d', name) and os.path.isfile(os.path.join(folder, 'init.tcl')):
+                    os.environ.setdefault('TCL_LIBRARY', folder)
+                if re.match(r'tk\d', name) and os.path.isfile(os.path.join(folder, 'tk.tcl')):
+                    os.environ.setdefault('TK_LIBRARY', folder)
+    except OSError:
+        pass
+
+
+class Window:
+    """The helper's window. Everything here runs on the main thread; other threads only raise SHOW or RESTART."""
+
+    def __init__(self, tk, has_tray: bool):
+        self.tk, self.has_tray, self.device, self.last_jobs = tk, has_tray, '', None
+        root = self.root = tk.Tk()
+        root.withdraw()                               # hidden until someone asks to see it
+        root.title('Cobra Keys helper')
+        root.configure(bg=BG)
+        root.geometry('470x600')
+        root.minsize(400, 460)
+        root.protocol('WM_DELETE_WINDOW', self.hide)  # the X only hides it
+        try:
+            self.picture = tk.PhotoImage(data=self.icon_png())
+            root.iconphoto(True, self.picture)
+        except Exception:  # noqa: BLE001 - the window is fine without its own little picture
+            pass
+        font, small, big = ('Segoe UI', 10), ('Segoe UI', 9), ('Segoe UI', 30, 'bold')
+
+        def label(parent, text='', fg=WHITE, f=font, **more):
+            w = tk.Label(parent, text=text, fg=fg, bg=parent['bg'], font=f, justify='left', anchor='w', **more)
+            w.pack(fill='x')
+            return w
+
+        def card():
+            frame = tk.Frame(root, bg=CARD, padx=14, pady=10)
+            frame.pack(fill='x', padx=14, pady=6)
+            return frame
+
+        head = tk.Frame(root, bg=BG, padx=14)
+        head.pack(fill='x', pady=(12, 0))
+        label(head, 'Cobra Keys helper', GREEN, ('Segoe UI', 16, 'bold'))
+        label(head, 'This PC finds your songs and sends them to the game.', PALE, small)
+
+        c = card()
+        label(c, 'Code for the Android app (Cobra Keys > Settings > PC helper)', PALE, small)
+        self.code = label(c, '', YELLOW, big)
+        self.where = label(c, '', PALE, small)
+
+        c = card()
+        self.repo = label(c, 'Song library for the web game', PALE, small, wraplength=410)
+        self.library = label(c, '', WHITE, ('Segoe UI', 10, 'bold'), wraplength=410)
+        row = tk.Frame(c, bg=CARD)
+        row.pack(fill='x', pady=(8, 2))
+        self.token = tk.Entry(row, show='*', bg=BG, fg=WHITE, insertbackground=WHITE, relief='flat', font=font,
+                              highlightthickness=1, highlightbackground='#2a3a31', highlightcolor=GREEN)
+        self.token.pack(side='left', fill='x', expand=True, ipady=4)
+        self.token.bind('<Return>', lambda event: self.save())
+        tk.Button(row, text='Save', command=self.save, bg=GREEN, fg=BG, activebackground=GREEN, activeforeground=BG,
+                  relief='flat', font=('Segoe UI', 10, 'bold'), padx=14, cursor='hand2').pack(side='left', padx=(8, 0))
+        self.note = label(c, '', YELLOW, small, wraplength=410)
+        label(c, 'Paste a GitHub token here and press Save. It lets this PC put songs in your private library. '
+                 'Make one on GitHub: Settings > Developer settings > Fine-grained tokens, for that one repository '
+                 'only, with the permission "Contents: Read and write".', PALE, small, wraplength=410)
+
+        c = card()
+        c.pack_configure(fill='both', expand=True)
+        label(c, 'Songs', PALE, small)
+        self.jobs = tk.Text(c, bg=CARD, fg=WHITE, font=font, relief='flat', height=6, wrap='word',
+                            highlightthickness=0, borderwidth=0, cursor='arrow')
+        self.jobs.pack(fill='both', expand=True)
+        self.jobs.configure(state='disabled')
+
+        foot = tk.Frame(root, bg=BG, padx=14)
+        foot.pack(fill='x', pady=(0, 10))
+        label(foot, 'Closing this window only hides it. The helper keeps running: its icon is next to the clock '
+                    '(click the small arrow there to see hidden icons).' if has_tray else
+                    'Closing this window only tucks it away. The helper keeps running.', PALE, small, wraplength=430)
+        threading.Thread(target=self.find_device, daemon=True).start()
+        self.refresh()
+
+    @staticmethod
+    def icon_png() -> bytes:
+        import base64
+        import io
+        out = io.BytesIO()
+        make_icon('ok').save(out, 'PNG')
+        return base64.b64encode(out.getvalue())
+
+    def find_device(self):
+        self.device = device_guess()                  # can take a few seconds the first time: not on the main thread
+
+    def refresh(self):
+        """Fills in the window from how things stand now."""
+        self.code.configure(text=config()['code'])
+        where = f'This PC: {socket.gethostname()}  -  {lan_address()}:{PORT}'
+        self.where.configure(text=where + (f'  -  splitting runs on {self.device}' if self.device else ''))
+        self.repo.configure(text=f'Song library for the web game (GitHub: {library_config()[0]})')
+        words, good = library_words()
+        self.library.configure(text=words, fg=GREEN if good else WHITE if good is None else ORANGE)
+        text = job_lines()
+        if text != self.last_jobs:                    # only touched when it changed, so it does not flicker
+            self.last_jobs = text
+            self.jobs.configure(state='normal')
+            self.jobs.delete('1.0', 'end')
+            self.jobs.insert('1.0', text)
+            self.jobs.configure(state='disabled')
+
+    def save(self):
+        """The Save button: the same as the status page's. The token is never shown again."""
+        token = self.token.get().strip()
+        self.token.delete(0, 'end')
+        if not token:
+            self.note.configure(text='Paste the token into the box first.')
+            return
+        problem = set_library_token(token)
+        self.note.configure(text=problem or 'Saved. Checking it with GitHub...')
+        self.refresh()
+
+    def show(self):
+        root = self.root
+        root.deiconify()
+        root.lift()
+        try:
+            root.attributes('-topmost', True)         # in front of whatever is open, just for a moment
+            root.after(300, lambda: root.attributes('-topmost', False))
+            root.focus_force()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def hide(self):
+        if self.has_tray:
+            self.root.withdraw()
+        else:
+            self.root.iconify()                       # no icon by the clock to bring it back: keep it on the taskbar
+
+
+def make_tray():
+    """The icon by the clock, or None when this PC cannot have one. Its menu only raises flags; the main
+    thread does the work."""
+    import pystray
+    menu = pystray.Menu(
+        pystray.MenuItem('Open Cobra Keys helper', lambda icon, item: SHOW.set(), default=True),
+        pystray.MenuItem('Restart helper', lambda icon, item: RESTART.set()))
+    icon = pystray.Icon('cobra-keys-forge', make_icon('ok'), 'Cobra Keys helper', menu)
+    icon.run_detached()
+    return icon
+
+
+def restart_helper(tray=None):
+    """Starts a fresh copy of the helper and ends this one."""
+    log('restarting')
+    if tray is not None:
+        # Take the icon away first, or it would linger until the mouse passes over it. Done on the side
+        # and given two seconds at most: the restart must go ahead whatever the icon does.
+        def remove():
+            try:
+                tray.visible = False
+                tray.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        side = threading.Thread(target=remove, daemon=True)
+        side.start()
+        side.join(2)
+    flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+    try:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), '--after-restart'], creationflags=flags,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    except Exception as e:  # noqa: BLE001 - then at least keep this one running
+        log('could not restart:', e)
+        return
+    os._exit(0)
+
+
+def foreground():
+    """What the main thread does for as long as the helper runs: the icon and the window where there can
+    be any, and otherwise only wait (the status page in the browser is then the helper's face)."""
+    window = tray = None
+    if wants_gui():
+        try:
+            tray = make_tray()
+        except Exception as e:  # noqa: BLE001 - no pystray or Pillow, or no desktop to put an icon on
+            log('no icon by the clock:', type(e).__name__, str(e)[:120])
+        try:
+            find_tcl()
+            import tkinter
+            window = Window(tkinter, tray is not None)
+        except Exception as e:  # noqa: BLE001 - no tkinter, or no desktop
+            log('no window, the status page is used instead:', type(e).__name__, str(e)[:120])
+    shown = {'kind': None, 'words': None, 'at': 0.0}
+
+    def tick():
+        """A few times a second: act on what was asked for, and keep the icon and window up to date."""
+        if RESTART.is_set():
+            RESTART.clear()
+            restart_helper(tray)
+        if SHOW.is_set():
+            SHOW.clear()
+            if window is not None:
+                window.show()
+            else:
+                import webbrowser
+                webbrowser.open(f'http://localhost:{PORT}')
+        if time.time() - shown['at'] < 1.5:
+            return
+        shown['at'] = time.time()
+        if window is not None:
+            window.refresh()
+        if tray is not None:
+            state = helper_state()
+            if state['kind'] != shown['kind']:
+                tray.icon = make_icon(state['kind'])
+            if state['words'] != shown['words']:
+                tray.title = state['words']
+            shown['kind'], shown['words'] = state['kind'], state['words']
+
+    def safely():
+        try:
+            tick()
+        except Exception as e:  # noqa: BLE001 - one bad moment must not end the helper
+            log('window trouble:', type(e).__name__, str(e)[:200])
+
+    if window is not None:
+        def again():
+            safely()
+            window.root.after(300, again)
+        try:
+            again()
+            window.root.mainloop()
+            return                                    # the window was destroyed: nothing more to do here
+        except Exception as e:  # noqa: BLE001 - the window broke: carry on without it
+            log('the window stopped:', type(e).__name__, str(e)[:200])
+            window = None
+    while True:
+        safely()
+        time.sleep(0.3)
+
+
+def gui_check() -> int:
+    """Tried by the installer: can this PC show the window and draw the icon? Prints what it finds."""
+    ok = True
+    try:
+        assert make_icon('busy').size == (64, 64)
+        import pystray  # noqa: F401
+        print('icon by the clock: ok')
+    except Exception as e:  # noqa: BLE001
+        ok = False
+        print('icon by the clock: not available -', type(e).__name__, str(e)[:200])
+    try:
+        find_tcl()
+        import tkinter
+        window = Window(tkinter, True)
+        window.show()
+        window.root.update()
+        window.save()
+        window.hide()
+        window.root.update()
+        window.root.destroy()
+        print('window: ok')
+    except Exception as e:  # noqa: BLE001
+        ok = False
+        print('window: not available -', type(e).__name__, str(e)[:200])
+    return 0 if ok else 1
+
+
+def ask_running_helper_to_show() -> bool:
+    """The helper is already running: ask that one to bring its window up. True when it said yes."""
+    try:
+        req = urllib.request.Request(f'http://127.0.0.1:{PORT}/show', data=b'', method='POST')
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as r:
+            return 200 <= r.status < 300
+    except Exception:  # noqa: BLE001 - an older helper without a window, or something else on the port
+        return False
+
+
 def beacon():
     """Answers the phone's "is there a Cobra Keys PC here?" shout on the home network."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -1506,6 +1873,19 @@ def selftest() -> int:
     return 0 if ok else 1
 
 
+class Server(ThreadingHTTPServer):
+    """The helper's listener. Only one helper can have the port: a second copy fails to start, which is
+    how it knows the helper is already running."""
+    daemon_threads = True
+    # On Windows "reuse address" means two programs may share a port, which is exactly what must not happen.
+    allow_reuse_address = os.name != 'nt'
+
+    def server_bind(self):
+        if os.name == 'nt' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main():
     # Started without a window (at Windows sign-in) there is nowhere to print to.
     for stream in ('stdout', 'stderr'):
@@ -1513,28 +1893,36 @@ def main():
             setattr(sys, stream, open(os.devnull, 'w'))
     if '--selftest' in sys.argv:
         sys.exit(selftest())
+    if '--guicheck' in sys.argv:
+        sys.exit(gui_check())
     code = config()['code']
-    show = '--open' in sys.argv        # the Start menu shortcut: show the status page as well
-    try:
-        server = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
-    except OSError:
-        log('Already running (the port is in use).')
-        if show:
+    show = '--open' in sys.argv        # the Start menu shortcut: show the window as well
+    server = None
+    # Straight after "Restart helper" the old copy may need a moment to let go of the port.
+    for _ in range(40 if '--after-restart' in sys.argv else 1):
+        try:
+            server = Server(('0.0.0.0', PORT), Handler)
+            break
+        except OSError:
+            time.sleep(0.5)
+    if server is None:
+        # Already running. Windows starts this program every few minutes to make sure it is; that must
+        # pass without a trace. Only the Start menu shortcut asks for something: the window.
+        if show and not ask_running_helper_to_show():
             import webbrowser
             webbrowser.open(f'http://localhost:{PORT}')
         sys.exit(0)
-    if show:
-        import webbrowser
-        threading.Timer(1.0, lambda: webbrowser.open(f'http://localhost:{PORT}')).start()
-    server.daemon_threads = True
     tidy()
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=beacon, daemon=True).start()
     threading.Thread(target=keep_ytdlp_fresh, daemon=True).start()
     threading.Thread(target=mailbox, daemon=True).start()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     log(f'Cobra Keys Forge is running. Code for the phone: {code}. Status page: http://localhost:{PORT}')
+    if show:
+        SHOW.set()
     try:
-        server.serve_forever()
+        foreground()                   # the main thread belongs to the icon and the window
     except KeyboardInterrupt:
         pass
 

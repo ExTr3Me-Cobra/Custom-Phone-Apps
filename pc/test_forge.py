@@ -72,7 +72,7 @@ def test_youtube_links():
 def test_upload_split_and_fetch():
     """A phone sends a music file; the helper splits it and hands back the song and the parts."""
     work = tempfile.mkdtemp()
-    env = {**os.environ, 'COBRA_FORGE_HOME': work, 'COBRA_FORGE_FAKE_SPLIT': '1'}
+    env = {**os.environ, 'COBRA_FORGE_HOME': work, 'COBRA_FORGE_FAKE_SPLIT': '1', 'COBRA_FORGE_NO_GUI': '1'}
     proc = subprocess.Popen([sys.executable, os.path.join(HERE, 'forge.py')], env=env)
     try:
         import numpy as np
@@ -131,6 +131,12 @@ def test_upload_split_and_fetch():
                 break
             time.sleep(0.2)
         assert full['state'] == 'done' and sorted(x['name'] for x in full['stems']) == ['bass', 'other'], full
+        # Started again while it is running (Windows does this every few minutes, to bring it back if it
+        # was closed): the second copy leaves at once, without a word, and the first carries on.
+        second = subprocess.run([sys.executable, os.path.join(HERE, 'forge.py')], env=env, capture_output=True, timeout=30)
+        assert second.returncode == 0 and second.stdout == b'' and second.stderr == b''
+        assert proc.poll() is None and json.loads(http('GET', base + '/hello', code))['paired'] is True
+        assert open(os.path.join(work, 'forge.log'), encoding='utf-8').read().count('is running') == 1
         # The "is there a PC here?" shout gets an answer.
         import socket
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -923,3 +929,110 @@ def test_the_mailbox_with_the_real_queue_and_threads(pc, fakes, hub, monkeypatch
     assert len([p for p in hub.files if p.endswith('audio.m4a')]) == 1
     said = [c for c in hub.commits if c == ('PUT', 'status/real-1.json')]
     assert len(said) == 4                                                # finding, downloading, saving, done
+
+
+# ---- the icon by the clock and the window (what can be checked without a screen)
+
+def test_nothing_for_the_window_is_loaded_unless_it_is_shown():
+    code = ("import sys, forge; bad = [m for m in ('tkinter', 'pystray', 'PIL', 'webbrowser') if m in sys.modules]; "
+            "print(bad, forge.wants_gui())")
+    env = {k: v for k, v in os.environ.items() if not k.startswith('COBRA_FORGE_')}
+    out = subprocess.run([sys.executable, '-c', code], cwd=HERE, env=env, capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == f"[] {os.name == 'nt'}", out.stdout + out.stderr
+    for extra, want in (({'COBRA_FORGE_GUI': '1'}, True), ({'COBRA_FORGE_NO_GUI': '1'}, False),
+                        ({'COBRA_FORGE_GUI': '1', 'COBRA_FORGE_NO_GUI': '1'}, False)):
+        out = subprocess.run([sys.executable, '-c', 'import forge; print(forge.wants_gui())'], cwd=HERE,
+                             env={**env, **extra}, capture_output=True, text=True, timeout=60)
+        assert out.stdout.strip() == str(want)
+
+
+def test_the_icon_says_how_things_stand(pc, monkeypatch):
+    def state():
+        s = forge.helper_state()
+        return s['kind'], s['words']
+    assert state() == ('off', 'Cobra Keys helper: library not connected')              # no token yet
+    monkeypatch.setattr(forge, 'github', FakeGitHub())
+    forge.set_library_token(TOKEN)
+    assert state() == ('ok', 'Cobra Keys helper: checking the library')
+    forge.LIBRARY.update(ok=True, message='Connected.')
+    assert state() == ('ok', 'Cobra Keys helper: connected')
+    assert forge.library_words() == (f'Connected.  (token ending in {TOKEN[-4:]})', True)
+    assert forge.job_lines() == 'No songs asked for yet.'
+    one = forge.Job('yt-one', 'Halo', 'Beyoncé', 261)
+    forge.JOBS[one.id] = one
+    assert state() == ('busy', 'Cobra Keys helper: working on 1 song')
+    two = forge.Job('yt-two', 'Song Two', '', 100)
+    two.state, two.message, two.progress = 'working', 'Downloading the song', 0.42
+    forge.JOBS[two.id] = two
+    assert state() == ('busy', 'Cobra Keys helper: working on 2 songs')
+    assert 'Song Two\n    Downloading the song (42%)' in forge.job_lines() and 'Halo  -  Beyoncé\n    Waiting for its turn' in forge.job_lines()
+    forge.LIBRARY.update(ok=False, message='GitHub did not accept the token. It may have expired: paste a new one.')
+    assert state() == ('off', 'Cobra Keys helper: working on 2 songs, library not connected')
+    words, good = forge.library_words()
+    assert good is False and words.startswith('Not working: GitHub did not accept the token') and TOKEN[-5:] not in words
+    one.state = two.state = 'done'
+    assert state() == ('off', 'Cobra Keys helper: library not connected')
+    assert all(len(w) < 64 for w in ('Cobra Keys helper: working on 50 songs, library not connected',))     # Windows cuts tooltips
+
+
+def test_the_icon_is_drawn_in_code():
+    pytest.importorskip('PIL')
+    pictures = {kind: forge.make_icon(kind) for kind in ('ok', 'busy', 'off')}
+    assert all(p.size == (64, 64) and p.mode == 'RGBA' for p in pictures.values())
+    assert len({p.tobytes() for p in pictures.values()}) == 3                 # each state looks different
+    assert pictures['ok'].getpixel((32, 4))[:3] == (0x2e, 0xe6, 0x6b)         # green ring
+    assert pictures['off'].getpixel((32, 4))[:3] == (0xf5, 0xa5, 0x47)        # orange ring
+    assert pictures['busy'].getpixel((51, 51))[:3] == (0xf5, 0xd5, 0x47)      # yellow dot
+    assert pictures['ok'].getpixel((0, 0))[3] == 0                            # see-through corners
+    assert forge.make_icon('ok', 16).size == (16, 16)
+
+
+def test_asking_the_running_helper_to_show_its_window(pc, monkeypatch):
+    monkeypatch.setattr(forge, 'SHOW', threading.Event())
+    form = {'Host': f'localhost:{pc.port}'}
+    # Only from this PC itself, exactly like the token form.
+    for sneaky in ({**form, 'Origin': 'https://evil.example'}, {**form, 'Sec-Fetch-Site': 'cross-site'},
+                   {'Host': 'evil.example'}, {'Host': '192.168.1.10:47707'}, {**form, 'X-Forwarded-For': '203.0.113.9'}):
+        assert pc.json('POST', '/show', pc.code, b'', headers=sneaky) == (403, {'error': 'open this page on the PC itself'})
+    assert not forge.SHOW.is_set()
+    assert pc.json('GET', '/show', pc.code)[0] == 404
+    assert pc.json('POST', '/show', None, b'', headers=form) == (200, {'ok': True}) and forge.SHOW.is_set()
+    # What a second start with --open does.
+    forge.SHOW.clear()
+    monkeypatch.setattr(forge, 'PORT', pc.port)
+    assert forge.ask_running_helper_to_show() is True and forge.SHOW.is_set()
+    pc.server.shutdown()
+    pc.server.server_close()
+    assert forge.ask_running_helper_to_show() is False                         # nobody there: said, not raised
+
+
+def test_without_the_window_parts_it_falls_back_to_the_status_page(pc, monkeypatch):
+    """A PC with no tkinter and no pystray: the helper runs on, and "show" opens the page in the browser."""
+    import builtins
+    import webbrowser
+    real_import = builtins.__import__
+
+    def no_gui(name, *a, **k):
+        if name.split('.')[0] in ('tkinter', 'pystray', 'PIL'):
+            raise ImportError('No module named ' + name)
+        return real_import(name, *a, **k)
+    opened = []
+    monkeypatch.setenv('COBRA_FORGE_GUI', '1')
+    monkeypatch.delenv('COBRA_FORGE_NO_GUI', raising=False)
+    monkeypatch.setattr(builtins, '__import__', no_gui)
+    monkeypatch.setattr(webbrowser, 'open', lambda url: opened.append(url))
+    monkeypatch.setattr(forge, 'SHOW', threading.Event())
+    monkeypatch.setattr(forge, 'RESTART', threading.Event())
+    restarted = []
+    monkeypatch.setattr(forge, 'restart_helper', lambda tray=None: restarted.append(tray))
+    threading.Thread(target=forge.foreground, daemon=True).start()
+    forge.SHOW.set()
+    forge.RESTART.set()
+    for _ in range(100):
+        if opened and restarted:
+            break
+        time.sleep(0.05)
+    assert opened == [f'http://localhost:{forge.PORT}'] and restarted == [None]
+    assert not forge.SHOW.is_set() and pc.json('GET', '/hello', pc.code)[1]['paired'] is True
+    log = pc.log()
+    assert 'no icon by the clock' in log and 'no window, the status page is used instead' in log

@@ -41,14 +41,22 @@ irm https://raw.githubusercontent.com/ExTr3Me-Cobra/Custom-Phone-Apps/claude/cob
 It sets up its own Python with PyTorch, Demucs, yt-dlp, ffmpeg and Deno in
 `%LOCALAPPDATA%\Cobra Keys Forge`, the same versions Basilisk 7's GPU pack uses, so with Basilisk 7
 installed most of the big download is already on the PC. Windows asks once for permission to let
-phones on your home network reach it. When it finishes, a page opens showing this PC's 6-digit code.
+phones on your home network reach it. When it finishes, the helper's window opens showing this PC's
+6-digit code.
 
 **On the phone:** Settings (the cog) > PC helper > **Find my PC**, then type the code.
 
 Good to know:
 
-* The helper starts with Windows and has no window. **Cobra Keys Forge** in the Start menu opens
-  its page (http://localhost:47707): the code, and what it is working on.
+* The helper is its own small program. It lives as a green snake icon next to the clock (click the
+  small arrow there to see the hidden icons). Click the icon, or **Cobra Keys Forge** in the Start
+  menu, to open its window: the code, the song library, and what it is working on. Closing the
+  window only hides it. Hover over the icon to see how things stand; it turns orange when the song
+  library is not connected and shows a yellow dot while it fetches songs.
+* It is always running: it starts when you sign in to Windows, and if it is ever closed Windows
+  starts it again within two minutes. Right-click the icon for **Restart helper**.
+* On a PC where the window or the icon cannot be shown, the same information is on a page in the
+  browser instead (http://localhost:47707).
 * Away from home or with the PC off, a Spotify song arrives as Spotify's 30 second clip instead
   (played three times, a little faster each time). Open it later at home and tap
   **Get the full song from my PC**.
@@ -58,8 +66,8 @@ Good to know:
 * **The web game's song library.** The web version of the game keeps its songs in a private GitHub
   repository, so they are the same on every device, at home or away. A phone leaves a link there;
   the helper looks every few seconds, fetches the song and puts it in the library. For that the
-  helper needs a GitHub token: on its page, paste one into the **Song library** box and press Save
-  (a fine-grained token for that one repository, with "Contents: Read and write"). The page shows
+  helper needs a GitHub token: in its window, paste one into the **Song library** box and press Save
+  (a fine-grained token for that one repository, with "Contents: Read and write"). The window shows
   whether the library is connected. Without a token everything else works as before.
 * It keeps yt-dlp up to date by itself every few days, because YouTube changes often. If downloads
   stop working, run the install line again.
