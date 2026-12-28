@@ -379,7 +379,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 67;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 68;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1956,23 +1956,29 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
 { const NEED = 80; let from = null, far = 0;
   // While a finger drags it the pill follows at once; let go short of a refresh and it springs back up off the screen.
   const pill = (y, spring) => { const el = $('pull'); el.style.transition = spring ? 'transform .38s cubic-bezier(.5,-0.6,.6,1)' : 'none'; el.style.transform = 'translate(-50%,' + y + 'px)'; };
-  const away = () => pill(-70, true);
-  $('home').addEventListener('touchstart', ev => { from = $('home').scrollTop <= 0 && ev.touches.length === 1 && $('adder').hidden ? ev.touches[0].clientY : null; far = 0; }, { passive: true });
+  let watch = 0, going = false;
+  const away = () => { if (going) return; clearTimeout(watch); pill(-70, true); };
+  // A safety net under everything else: a pill that has not been moved for a moment is sent away and the pull is dropped,
+  // whatever the phone did or did not report about the finger.
+  const guard = () => { clearTimeout(watch); watch = setTimeout(() => { from = null; far = 0; away(); }, 900); };
+  $('home').addEventListener('touchstart', ev => { away(); from = $('home').scrollTop <= 0 && ev.touches.length === 1 && $('adder').hidden ? ev.touches[0].clientY : null; far = 0; }, { passive: true });
   $('home').addEventListener('touchmove', ev => {
     if (from == null) return;
     far = ev.touches[0].clientY - from;
     if (far <= 0 || $('home').scrollTop > 0) { far = 0; away(); return; }
     $('pull').textContent = busy ? 'Busy adding a song' : far >= NEED ? 'Let go to refresh' : 'Pull to refresh';
-    pill(Math.min(far, NEED + 20) * 0.6 - 30 + safeTop);
+    pill(Math.min(far, NEED + 20) * 0.6 - 30 + safeTop); guard();
   }, { passive: true });
   // Every way a touch can end is listened for on the whole page, so the pill can never be left hanging.
   const end = ev => {
     if (ev && ev.touches && ev.touches.length) return;        // another finger is still down
     const go = from != null && far >= NEED && !busy && ev && ev.type === 'touchend';
     from = null; far = 0;
-    if (go) { $('pull').textContent = 'Refreshing'; setTimeout(() => location.reload(), 150); } else away();
+    if (go) { going = true; clearTimeout(watch); $('pull').textContent = 'Refreshing'; setTimeout(() => location.reload(), 150); } else away();
   };
-  for (const k of ['touchend', 'touchcancel']) addEventListener(k, end, true);      // not the pointer kind: a phone cancels those the moment a drag begins
+  for (const k of ['touchend', 'touchcancel']) { addEventListener(k, end, true); document.addEventListener(k, end, true); $('home').addEventListener(k, end); }
+  for (const k of ['pointerup', 'mouseup', 'click', 'blur']) addEventListener(k, () => { if (from == null || k !== 'pointerup') away(); }, true);     // any sign the finger is gone
+  $('home').addEventListener('scroll', () => { if ($('home').scrollTop > 0) { from = null; far = 0; away(); } }, { passive: true });      // not the pointer kind: a phone cancels those the moment a drag begins
   document.addEventListener('visibilitychange', () => { from = null; far = 0; away(); });
 }
 // Pictures. The phone's own hold menu (save, share, open) never shows. Holding an album cover or a player's picture
