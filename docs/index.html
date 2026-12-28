@@ -646,7 +646,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 129;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 130;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1542,6 +1542,7 @@ class Engine {
     this.worth = stretch > 1 ? 1.5 : 1;       // at 1.5x speed every tile is worth one and a half times the points
     this.early = Math.floor(380 * stretch); this.late = Math.floor(210 * stretch);
     this.perfectWithin = Math.floor(70 * stretch * keySize); this.greatWithin = Math.floor(140 * stretch * keySize);
+    this.ease = keySize <= 0.5 ? Math.floor(10 * stretch) : 0;      // Expert: a tap that is early gets this much more room for a Perfect and a Great
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
     this.life = 100;      // runs out on mistakes, comes back on hits; at nothing the run has failed (see frame)
     this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
@@ -1615,8 +1616,8 @@ class Engine {
       if (tile.t - this.early > now) break;
       if (tile.lane === lane && tile.state === PENDING) {
         const half = this.tiny(tile) ? 0.5 : 1; if (tile.t - this.early * half > now) break;
-        const off = Math.abs(now - tile.t); (this.offs || (this.offs = [])).push(now - tile.t);
-        const judge = off <= this.perfectWithin * half ? 1 : off <= this.greatWithin * half ? 2 : 3;
+        const off = Math.abs(now - tile.t), ease = now < tile.t ? this.ease : 0; (this.offs || (this.offs = [])).push(now - tile.t);
+        const judge = off <= (this.perfectWithin + ease) * half ? 1 : off <= (this.greatWithin + ease) * half ? 2 : 3;
         this.sparks.push([lane, judge]);
         if (judge === 1) this.perfect++; else if (judge === 2) this.great++; else this.good++;
         this.life = Math.min(100, this.life + (judge === 1 ? 4 : 3));
