@@ -399,9 +399,8 @@
   <div style="display:flex;align-items:center;gap:12px;margin:6px 0 18px"><span class="who" style="width:52px;height:52px"><img id="myFace" alt=""></span><button class="line" id="faceChange" style="margin:0;flex:1">Change profile picture</button></div>
   </div>
   <div class="set">
-  <label>Proudest score</label>
+  <label>Proudest scores</label>
   <div id="proud"></div>
-  <button class="line" id="proudPick" style="margin:8px 0 18px">Choose your proudest score</button>
   </div>
   <div class="set">
   <label>Perfect line: <span id="lineV"></span>% of the way down</label>
@@ -654,7 +653,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 126;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 127;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -790,7 +789,11 @@ const songMs = x => x.durationMs || Math.max(0, ...Object.values((x.levels || {}
 let longSongs = {};
 let statsBy = stored('statsBy', {});      // player -> their game logs boiled down (see sumPlays)
 mod = stored('mod', mod);
-let cards = stored('cards', {});          // player -> their card: { name, proud: { id, key, title } }
+let cards = stored('cards', {});          // player -> their card: { name, proud: { id, key, title }, proud2: the same, at: when they were chosen }
+const proudOf = card => [(card || {}).proud, (card || {}).proud2].filter(p => p && p.id && p.key);
+/** This player's proudest scores, up to two. One chosen before there could be two is the first. */
+const proudPicks = () => { const old = stored('proud', null); return (stored('prouds', null) || [old]).filter(p => p && p.id && p.key).slice(0, 2); };
+const proudKeep = picks => { keep('prouds', picks); localStorage.proudAt = Math.max(Date.now(), (+localStorage.proudAt || 0) + 1); };
 let goneBy = stored('goneBy', {});        // player -> what their best scores on deleted songs come to: { n, songs, top: { score, k, title } }
 let gamesBy = stored('gamesBy', {});      // player -> finished games, as last read from the game logs
 let leaders = stored('leaders', {});      // song -> { NORMAL: { who, name, score }, ... }
@@ -896,12 +899,16 @@ async function people(t) {
     }
     keep('cardDocs', now);
     if (localStorage.who) {
-      const theirs = (by[me()] || {}).proud || null; let pick = stored('proud', null);
-      if (!pick && theirs) { pick = { id: theirs.id, key: theirs.key }; keep('proud', pick); }      // chosen on another device
-      const song = pick && (await allSongs()).find(x => x.id === pick.id), want = song ? { id: pick.id, key: pick.key, title: song.title } : null;
-      if (want && JSON.stringify(theirs) !== JSON.stringify(want)) {
-        const card = { name: localStorage.who, proud: want };
-        if (await putFile('people/' + me() + '.json', textBytes(JSON.stringify(card)), t['people/' + me() + '.json'])) by[me()] = card;
+      // The newest choice counts, whichever device it was made on.
+      const card = by[me()] || {}, at = +localStorage.proudAt || 0; let picks = proudPicks();
+      if ((card.at || 0) > at || (!at && !picks.length)) { picks = proudOf(card); if (picks.length || card.at) { keep('prouds', picks); if (card.at) localStorage.proudAt = card.at; } }
+      else {
+        const songs = await allSongs(), title = p => (songs.find(x => x.id === p.id) || p).title || (proudOf(card).find(q => q.id === p.id) || {}).title;
+        const want = picks.map(p => ({ id: p.id, key: p.key, title: title(p) })).filter(p => p.title);
+        if ((want.length || at) && JSON.stringify(proudOf(card)) !== JSON.stringify(want)) {
+          const next = { name: localStorage.who, proud: want[0] || null, ...(want[1] ? { proud2: want[1] } : {}), at };
+          if (await putFile('people/' + me() + '.json', textBytes(JSON.stringify(next)), t['people/' + me() + '.json'])) by[me()] = next;
+        }
       }
     }
     cards = by; keep('cards', by);
@@ -1201,7 +1208,7 @@ async function wipeOldExpert() {
   if (localStorage.wipedExpert) return;
   for (const x of await allSongs()) { const ks = Object.keys(x.best || {}).filter(k => OLD_KEY.test(k)); if (!ks.length) continue; const best = { ...x.best }; for (const k of ks) delete best[k]; await putSong({ ...x, best }); }
   plays = plays.filter(e => !OLD_KEY.test(e.key || '')); keep('plays', plays);
-  const pick = stored('proud', null); if (pick && OLD_KEY.test(pick.key || '')) localStorage.removeItem('proud');
+  const picks = proudPicks(), left = picks.filter(p => !OLD_KEY.test(p.key)); if (left.length < picks.length) keep('prouds', left);
   for (const of of [board, leaders]) for (const id in of) for (const k in of[id]) if (OLD_KEY.test(k)) delete of[id][k];
   keep('board', board); keep('leaders', leaders);
   localStorage.wipedExpert = '1';
@@ -3173,9 +3180,10 @@ function showBotRoom(who, song, key, battle) {
     startPlay(song, key); };
 }
 /** A bot's own game of the song, by the same rules as the player's. */
+// (It never lets its first attack go by, so every battle has at least one.)
 function botMake(B, notes, keySize, gold, strikes) {
   const e = new Engine(notes, keySize, 1); e.goldAt = gold; e.strikes = strikes;
-  return { B, e, plans: new Map(), goldTry: Math.random() < B.gold, tries: strikes.map(() => Math.random() < B.atk), hex: null, sent: [] };
+  return { B, e, plans: new Map(), goldTry: Math.random() < B.gold, tries: strikes.map((s, n) => !n || Math.random() < B.atk), hex: null, sent: [] };
 }
 // What each attack does to a bot: its taps stray more, and more tiles get past it. (Tiny tiles halve its time to hit by the rules themselves.)
 const BOT_HURT = { blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 1.3, 1], surge: [1.5, 2, 2], tilt: [1.45, 1.8, 2] };
@@ -3219,14 +3227,14 @@ const ATTACKS = {
   surge: { name: 'Speed surge', ms: 10000, icon: 'M5 4h4l3 4 3-4h4l-7 8.500zM5 11.500h4l3 4 3-4h4L12 20z' },
   tilt: { name: 'Tilt', ms: 10000, icon: 'M3 15.500 20.300 6.500l1 2.600L4 18.100zM5 5h5v2.200H7.200V10H5zM19 20h-5v-2.200h2.800V15H19z' },
 };
-const ATK_WARN = 1000, ATK_GAP = [45000, 115000], ATK_COLOR = '#c46bff';
+const ATK_WARN = 1000, ATK_FIRST = [18000, 45000], ATK_GAP = [45000, 115000], ATK_COLOR = '#c46bff';
 for (const k in ATTACKS) ATTACKS[k].path = new Path2D(ATTACKS[k].icon);
-/** This player's own attack bars for a match: 45 to 115 seconds apart, on a beat, clear of the gold bar and of the song's
+/** This player's own attack bars for a match: the first 18 to 45 seconds in, then 45 to 115 seconds apart, on a beat, clear of the gold bar and of the song's
  *  end. Each player's are drawn by chance on their own phone, so the two get different bars, at different times. */
 function battleBars(p, gold) {
   const ts = p.engine.tiles, end = ts[ts.length - 1].t - 12000, out = []; let from = 0, was = '';
   for (;;) {
-    const lo = from + ATK_GAP[0], hi = Math.min(from + ATK_GAP[1], end), fine = b => b >= lo && b <= hi && Math.abs(b - gold) >= 6000;
+    const gap = out.length ? ATK_GAP : ATK_FIRST, lo = from + gap[0], hi = Math.min(from + gap[1], end), fine = b => b >= lo && b <= hi && Math.abs(b - gold) >= 6000;
     let pool = p.beats.filter(fine); if (!pool.length) for (let b = lo; b <= hi; b += 500) if (fine(b)) pool.push(b);
     if (!pool.length) return out;
     from = Math.round(pool[Math.floor(Math.random() * pool.length)]);
@@ -3496,13 +3504,14 @@ const spanOf = ms => { const min = Math.round(ms / 60000); return min >= 60 ? Ma
 async function showProfile(who) {
   const N = n => (+n || 0).toLocaleString(), songs = await allSongs(), mine = who === me();
   const rows = [0, 1, 2, 3].map(rankRows), at = rows.map(r => r.find(p => p.who === who) || { n: 0, name: who }), place = rows.map(r => 1 + r.findIndex(p => p.who === who));
-  // Proudest score: their pick, with the score as the library has it (their own device knows its own best first).
-  const pick = mine ? stored('proud', null) || (cards[who] || {}).proud : (cards[who] || {}).proud; let badge = '<div class="dim">No proudest score chosen yet.</div>';
-  if (pick) {
+  // Proudest scores: their picks, with the score as the library has it (their own device knows its own best first).
+  const picks = mine && (stored('prouds', null) || proudPicks().length) ? proudPicks() : proudOf(cards[who]), badges = [];
+  for (const pick of picks) {
     const song = songs.find(x => x.id === pick.id), on = ((board[pick.id] || {})[pick.key] || []).find(o => o.who === who);
     const score = mine && song && (song.best || {})[pick.key] ? song.best[pick.key].score : on ? on.score : null, title = song ? song.title : pick.title;
-    if (title && score != null) badge = `<div class="badge" id="proudBadge"${mine ? '' : ' style="cursor:pointer"'}>${nthMedal(proudPlace(pick.id, pick.key, who, score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</b><span class="sub">${esc(keyName(pick.key))}</span></div><div class="pts">${N(score)}</div></div>`;
+    if (title && score != null) badges.push({ pick, html: `<div class="badge" data-proud="${badges.length}"${mine ? '' : ' style="cursor:pointer"'}>${nthMedal(proudPlace(pick.id, pick.key, who, score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</b><span class="sub">${esc(keyName(pick.key))}</span></div><div class="pts">${N(score)}</div></div>` });
   }
+  const badge = badges.length ? `<div style="display:flex;flex-direction:column;gap:10px">${badges.map(b => b.html).join('')}</div>` : '<div class="dim">No proudest score chosen yet.</div>';
   // Scores, from everyone's best scores.
   let played = 0, top = null;
   for (const id in board) { let any = false; for (const k in board[id]) for (const o of board[id][k]) if (o.who === who) { any = true; if (!/^EASY/.test(k) && (!top || o.score > top.score)) top = { score: o.score, id, k }; } if (any) played++; }
@@ -3515,7 +3524,7 @@ async function showProfile(who) {
   const mostSong = most && (songs.find(x => x.id === most[0]) || { title: most[1][1] });
   const stat = (label, value) => `<div class="stat"><span>${label}</span><b>${value}</b></div>`, ranked = (n, p) => N(n) + (n > 0 && p ? ' · ' + placeWord(p) : '');
   $('profileBody').innerHTML = `<div class="hero">${faceDot(who)}<h1>${esc(at[0].name)}</h1></div>
-    <h3 style="margin-top:0">Proudest score</h3>${badge}
+    <h3 style="margin-top:0">Proudest score${badges.length > 1 ? 's' : ''}</h3>${badge}
     <h3>Scores</h3><div>${stat('Total score', ranked(at[0].n, place[0]))}${stat('Crowns held', ranked(at[2].n, place[2]))}${stat('Songs with a score', N(played))}${stat('Highest score', top ? N(top.score) : '0')}${top ? stat('Scored on', esc((topSong ? topSong.title : 'A deleted song') + ' · ' + keyName(top.k))) : ''}</div>
     <h3>Games</h3><div>${stat('Games finished', ranked(S.n, place[1]))}${stat('Runs failed', N(S.failed))}${stat('Time played', spanOf(S.ms))}${stat('Longest streak', N(S.streak))}${stat('Five star games', N(S.fives))}${mostSong ? stat('Most played song', esc(mostSong.title) + ' · ' + N(most[1][0])) : ''}${fav ? stat('Favorite difficulty', esc(keyName(fav[0]))) : ''}</div>
     <h3>1v1</h3><div>${stat('Matches played', N(S.duels))}${stat('Won', ranked(S.duelWon || 0, place[3]))}${stat('Lost', N(S.duelLost))}</div>
@@ -3523,8 +3532,8 @@ async function showProfile(who) {
     <div class="dim" style="margin-top:12px">Failed runs are counted on their own line and add to nothing else.</div>`;
   setTimeout(hereLook, 0);
   // Someone else's proudest score can be challenged: the same song, on the same difficulty and speed.
-  const tag = $('proudBadge');
-  if (tag && !mine && pick) tag.onclick = async () => {
+  if (!mine) for (const tag of document.querySelectorAll('#profile [data-proud]')) tag.onclick = async () => {
+    const pick = badges[+tag.dataset.proud].pick;
     const name = at[0].name, song = songs.find(x => x.id === pick.id), diff = String(pick.key).split('@')[0], fast = /@1\.5$/.test(pick.key);
     if (!song || !(((song.levels || {}).levels || {})[diff] || []).length) return askBox('Not on this phone yet', 'That song has not been downloaded to this phone yet. Try again once it shows in your list.', 'OK');
     if (busy) return askBox('One moment', 'A song is being fetched right now. Try again when it is done.', 'OK');
@@ -3637,28 +3646,35 @@ $('rebuildAll').onclick = async () => {
 };
 /** A score's name for people: "Hard", or "Hard 1.5x". */
 const keyName = k => { const [d, r] = String(k).split('@'); return (LABEL[d] || d) + (r ? ' ' + r + 'x' : ''); };
-/** The proudest score: the song and difficulty this player picked, shown in Settings as a shining badge. */
+/** The proudest scores: up to two songs and difficulties this player picked, shown in Settings as shining badges. */
+let proudSlot = 0;
 async function showProud() {
-  const pick = stored('proud', null), song = pick && (await allSongs()).find(x => x.id === pick.id), best = song && (song.best || {})[pick.key];
-  const tiles = best && (((song.levels || {}).levels || {})[pick.key.split('@')[0]] || []).length;
-  $('proud').innerHTML = best ? `<div class="badge">${nthMedal(proudPlace(pick.id, pick.key, me(), best.score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}${best.accuracy ? ' · ' + best.accuracy + '%' : ''}${tiles ? ' · ' + tiles + ' tiles' : ''}</span></div><div class="pts">${best.score}</div></div>`
-    : '<div class="dim">Pick the song and difficulty you are most proud of. It shines here as your badge.</div>';
-  $('proudPick').textContent = best ? 'Change your proudest score' : 'Choose your proudest score';
+  const picks = proudPicks(), songs = await allSongs(); let html = picks.length ? '' : '<div class="dim">Pick up to two scores you are most proud of. They shine on your profile as your badges.</div>';
+  picks.forEach((pick, i) => {
+    const song = songs.find(x => x.id === pick.id), best = song && (song.best || {})[pick.key], tiles = best && (((song.levels || {}).levels || {})[pick.key.split('@')[0]] || []).length;
+    html += best ? `<div class="badge"${i ? ' style="margin-top:14px"' : ''}>${nthMedal(proudPlace(pick.id, pick.key, me(), best.score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}${best.accuracy ? ' · ' + best.accuracy + '%' : ''}${tiles ? ' · ' + tiles + ' tiles' : ''}</span></div><div class="pts">${best.score}</div></div>`
+      : `<div class="dim"${i ? ' style="margin-top:14px"' : ''}>${esc((song || pick).title || 'Your pick')} · ${esc(keyName(pick.key))}: this score is not on this phone.</div>`;
+    html += `<div style="display:flex;gap:10px;margin-top:8px"><button class="line" data-change="${i}" style="flex:1;margin:0">Change</button><button class="line" data-drop="${i}" style="flex:1;margin:0">Remove</button></div>`;
+  });
+  if (picks.length < 2) html += `<button class="line" data-change="${picks.length}" style="margin:${picks.length ? 14 : 8}px 0 0">${picks.length ? 'Add a second proudest score' : 'Choose your proudest score'}</button>`;
+  $('proud').innerHTML = html + '<div style="height:18px"></div>';
 }
+$('proud').onclick = ev => { const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.drop != null) { proudKeep(proudPicks().filter((p, i) => i !== +b.dataset.drop)); showProud(); sync(); } else { proudSlot = +b.dataset.change; proudChoose(); } };
 const prouds = on => { $('prouds').style.display = on ? 'flex' : 'none'; };
 $('proudClose').onclick = () => prouds(false); $('prouds').onclick = ev => { if (ev.target === $('prouds')) prouds(false); };
-$('proudPick').onclick = async () => {
-  const list = $('proudList'); list.innerHTML = '';
-  const rows = []; for (const x of (await allSongs()).sort(byTitle)) for (const k in x.best || {}) if (!/^EASY/.test(k) && x.best[k].score > 0) rows.push([x, k]);
-  if (!rows.length) list.innerHTML = '<div class="dim">Finish a song first, then come back to pick it.</div>';
+async function proudChoose() {
+  const list = $('proudList'), slot = proudSlot, other = proudPicks()[1 - slot]; list.innerHTML = '';
+  const rows = []; for (const x of (await allSongs()).sort(byTitle)) for (const k in x.best || {}) if (!/^EASY/.test(k) && x.best[k].score > 0 && !(other && other.id === x.id && other.key === k)) rows.push([x, k]);
+  if (!rows.length) list.innerHTML = '<div class="dim">' + (other ? 'You have no other score to pick yet.' : 'Finish a song first, then come back to pick it.') + '</div>';
   for (const [x, k] of rows) {
     const row = document.createElement('div'); row.className = 'pickRow';
     row.innerHTML = `<b>${esc(x.title)}</b><span class="dim" style="flex:none">${esc(keyName(k))}</span><span style="flex:none;font-weight:700;color:#2ee66b;min-width:52px;text-align:right">${x.best[k].score}</span>`;
-    row.onclick = () => { keep('proud', { id: x.id, key: k }); prouds(false); showProud(); sync(); };
+    row.onclick = () => { const picks = proudPicks(); picks[Math.min(slot, picks.length)] = { id: x.id, key: k, title: x.title }; proudKeep(picks); prouds(false); showProud(); sync(); };
     list.appendChild(row);
   }
   prouds(true);
-};
+}
 // Settings shows whether the motion sensor can be read (the gold bar needs it), with a live meter to try a jerk on.
 let motionTimer = 0;
 const motionShow = () => {
