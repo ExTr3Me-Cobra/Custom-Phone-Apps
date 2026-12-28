@@ -68,8 +68,8 @@
   <div class="top"><h1>Cobra Keys</h1><button class="plain" id="openSettings">Settings</button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
-  <button id="add">Add a music file</button>
-  <button class="line" id="addLink">Add from a Spotify or YouTube link</button>
+  <button id="addLink">Add from a Spotify or YouTube link</button>
+  <button class="line" id="add">Add a music file</button>
   <div class="dim" style="margin-top:10px">Songs you add are kept on this device and in your private library, so your other devices get them too.</div>
   <input type="file" id="file" multiple hidden>
 </div>
@@ -194,7 +194,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 23;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 24;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
