@@ -609,7 +609,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 110;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 111;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2276,7 +2276,7 @@ function songRow(s, favs) {
   const th = s.levels.theme || [141, 150];
   row.dataset.song = s.id;
   row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}</div><div class="grow"><b>${esc(s.title)}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
-  row.onclick = () => showSheet(s);
+  row.onclick = () => { prefs.fast = false; showSheet(s); };      // a song's page always opens at normal speed
   return row;
 }
 async function listSongs() {
@@ -2391,7 +2391,7 @@ async function findNow() {
   const found = (await allSongs()).filter(x => { const words = [...wordsOf(x.title), ...wordsOf(x.artist)], artist = wordsOf(x.artist).join(' ');
     return terms.every(t => words.some(w => w.startsWith(t))) || (terms.length > 0 && artist.startsWith(terms.join(' '))); }).sort(byTitle);
   $('findList').innerHTML = '';
-  for (const x of found) { const row = songRow(x, favs); row.classList.remove('fresh'); row.onclick = () => { backTo = 'find'; $('findIn').blur(); showSheet(x); }; $('findList').appendChild(row); }
+  for (const x of found) { const row = songRow(x, favs); row.classList.remove('fresh'); row.onclick = () => { backTo = 'find'; $('findIn').blur(); prefs.fast = false; showSheet(x); }; $('findList').appendChild(row); }
   $('findNote').textContent = found.length ? '' : terms.length ? 'No songs found.' : 'No songs yet.';
 }
 $('openFind').onclick = () => { show('find'); $('findIn').value = ''; findNow(); $('findIn').focus(); };
