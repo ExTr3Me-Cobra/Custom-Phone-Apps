@@ -66,6 +66,19 @@
   label { display: block; margin-top: 16px; font-weight: 600; }
   input[type=range] { width: 100%; accent-color: #2ee66b; }
   .gold { color: #f5d547; font-weight: 700; }
+  /* The proudest score in Settings: a gold badge that glows, with a light that sweeps across it. */
+  .badge { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; border: 2px solid #f5d547;
+    background: linear-gradient(135deg, #3a2d05, #1a2a14 55%, #3a2d05); animation: badgeGlow 2.4s ease-in-out infinite; }
+  .badge::after { content: ''; position: absolute; top: -20%; bottom: -20%; width: 34%; left: -40%; transform: skewX(-20deg); background: linear-gradient(90deg, transparent, rgba(255,246,190,.55), transparent); animation: badgeShine 2.8s ease-in-out infinite; }
+  .badge .medal { flex: none; width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #5a3d00;
+    background: radial-gradient(circle at 35% 30%, #fff6be, #f5d547 45%, #b8860b); box-shadow: 0 0 12px rgba(245,213,71,.7); animation: medal 2.4s ease-in-out infinite; }
+  .badge b { display: block; color: #fff6be; font-size: 16px; } .badge .sub { color: #e6cf7a; font-size: 13px; }
+  .badge .pts { margin-left: auto; flex: none; font-size: 22px; font-weight: 800; color: #f5d547; font-variant-numeric: tabular-nums; }
+  @keyframes badgeGlow { 0%, 100% { box-shadow: 0 0 10px rgba(245,213,71,.25); } 50% { box-shadow: 0 0 28px rgba(245,213,71,.7); } }
+  @keyframes badgeShine { 0% { left: -40%; } 55%, 100% { left: 120%; } }
+  @keyframes medal { 0%, 100% { transform: rotate(-8deg) scale(1); } 50% { transform: rotate(8deg) scale(1.1); } }
+  .pickRow { display: flex; align-items: center; gap: 8px; padding: 10px 8px; border-radius: 10px; background: #0f1713; margin-bottom: 6px; }
+  .pickRow b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The celebrations after a song. Moving up the leaderboard is gold: spinning rays, fireworks, confetti, a crown that
      drops in. A new best of one's own is green: rings that pulse out, bars and arrows that rise, a card that climbs in. */
   #cheer { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.78); display: none; align-items: center; justify-content: center; padding: 24px; overflow: hidden; }
@@ -149,6 +162,14 @@
 
 <div id="cheer"></div>
 
+<div id="prouds" style="position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:20px">
+  <div style="background:#131c17;border:1px solid #2c4034;border-radius:18px;padding:16px;width:100%;max-width:380px;max-height:80%;display:flex;flex-direction:column">
+    <b style="font-size:18px">Your proudest score</b>
+    <div id="proudList" style="overflow-y:auto;margin-top:10px;flex:1"></div>
+    <button class="plain" id="proudClose" style="width:100%;margin-top:6px">Cancel</button>
+  </div>
+</div>
+
 <div id="adder" hidden style="position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:20px">
   <div style="background:#131c17;border:1px solid #2c4034;border-radius:18px;padding:18px;width:100%;max-width:360px">
     <b style="font-size:18px">Add a song</b>
@@ -174,6 +195,9 @@
 <div id="settings" class="screen">
   <div class="top"><button class="plain" id="settingsBack">Back</button></div>
   <h1>Settings</h1>
+  <label>Proudest score</label>
+  <div id="proud"></div>
+  <button class="line" id="proudPick" style="margin:8px 0 18px">Choose your proudest score</button>
   <label>Perfect line: <span id="lineV"></span>% of the way down</label>
   <input type="range" id="line" min="50" max="90" step="1">
   <button class="line" id="moveLine" style="margin-top:6px">Move the perfect line on the screen</button>
@@ -306,7 +330,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 53;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 54;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1616,7 +1640,31 @@ $('rebuildAll').onclick = async () => {
   busy = false; await homeAgain();
   say((songs.length - failed) + ' rebuilt.' + (failed ? ' ' + failed + ' could not be.' : ''));
 };
+/** A score's name for people: "Hard", or "Hard 1.5x". */
+const keyName = k => { const [d, r] = k.split('@'); return (LABEL[d] || d) + (r ? ' ' + r + 'x' : ''); };
+/** The proudest score: the song and difficulty this player picked, shown in Settings as a shining badge. */
+async function showProud() {
+  const pick = stored('proud', null), song = pick && (await allSongs()).find(x => x.id === pick.id), best = song && (song.best || {})[pick.key];
+  $('proud').innerHTML = best ? `<div class="badge"><div class="medal">★</div><div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}</span></div><div class="pts">${best.score}</div></div>`
+    : '<div class="dim">Pick the song and difficulty you are most proud of. It shines here as your badge.</div>';
+  $('proudPick').textContent = best ? 'Change your proudest score' : 'Choose your proudest score';
+}
+const prouds = on => { $('prouds').style.display = on ? 'flex' : 'none'; };
+$('proudClose').onclick = () => prouds(false); $('prouds').onclick = ev => { if (ev.target === $('prouds')) prouds(false); };
+$('proudPick').onclick = async () => {
+  const list = $('proudList'); list.innerHTML = '';
+  const rows = []; for (const x of (await allSongs()).sort(byTitle)) for (const k in x.best || {}) if (!/^EASY/.test(k) && x.best[k].score > 0) rows.push([x, k]);
+  if (!rows.length) list.innerHTML = '<div class="dim">Finish a song first, then come back to pick it.</div>';
+  for (const [x, k] of rows) {
+    const row = document.createElement('div'); row.className = 'pickRow';
+    row.innerHTML = `<b>${esc(x.title)}</b><span class="dim" style="flex:none">${esc(keyName(k))}</span><span style="flex:none;font-weight:700;color:#2ee66b;min-width:52px;text-align:right">${x.best[k].score}</span>`;
+    row.onclick = () => { keep('proud', { id: x.id, key: k }); prouds(false); showProud(); };
+    list.appendChild(row);
+  }
+  prouds(true);
+};
 $('openSettings').onclick = () => {
+  showProud();
   for (let e = $('rebuildAll'), n = 0; e && n < 3; e = e.previousElementSibling, n++) e.style.display = boss() ? '' : 'none';     // Cobra only
   show('settings'); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
   $('myFace').src = faceOf(me());
