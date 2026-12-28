@@ -441,7 +441,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 88;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 89;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1286,7 +1286,12 @@ async function startPlay(song, diff) {
   };
   // The gold bar passes halfway through the tiles, on phones whose motion sensor can be read (in the tutorial, only in its own lesson).
   const ts = play.engine.tiles;
-  if (motionOk && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = Math.round((ts[0].t + ts[ts.length - 1].t) / 2);
+  if (motionOk && (song.lesson == null ? ts.length >= 8 : song.gold)) {
+    // As near the middle of the song as a bar line allows: it sits on the first beat of a bar.
+    const mid = (ts[0].t + ts[ts.length - 1].t) / 2, n = play.bar[0] || 4, off = play.bar[1] || 0; let at = null;
+    play.beats.forEach((b, i) => { if (((i - off) % n + n) % n === 0 && b > ts[0].t && b < ts[ts.length - 1].t && (at == null || Math.abs(b - mid) < Math.abs(at - mid))) at = b; });
+    play.engine.goldAt = Math.round(at == null ? mid : at);
+  }
   shade(null);
   begin(0);
   resize(); requestAnimationFrame(frame);
@@ -1296,7 +1301,7 @@ async function startPlay(song, diff) {
 // game asks (the tap on "Sign in" for a new player). Once answered, the iPhone does not show its question again.
 let motionNow = 0, motionPeak = 0;      // for the readout in Settings
 let motionOk = false, motionAsked = false, calm = [0, 0, 0], lastJerk = 0;
-const JERK = 11;      // metres per second squared, with gravity left out: far more than a tap on the glass gives
+const JERK = 8.8;      // metres per second squared, with gravity left out: far more than a tap on the glass gives
 function onMotion(ev) {
   let a = ev.acceleration, v = null;
   if (a && a.x != null) v = [a.x, a.y, a.z];
@@ -1558,20 +1563,6 @@ function draw(p, now) {
     g.fillStyle = WHITE(barStart ? 0.3 : 0.12); g.fillRect(0, y - (barStart ? 1 : 0.5), W, barStart ? 2 : 1);
   }
 
-  // The gold bar: once, halfway. Jerk the phone as it reaches the line.
-  if (e.goldAt != null && e.goldState !== 1) {
-    const y = hitY - (e.goldAt - now) * pxPerMs;
-    if (y > -60 && y < H + 60) {
-      const fadeOut = e.goldState === 2 ? Math.max(0, 1 - (now - e.goldAt - e.goldWithin) / 300) : 1, pulse = 0.75 + 0.25 * Math.sin(clock * 0.012);
-      g.globalAlpha = fadeOut; g.shadowColor = '#ffd23c'; g.shadowBlur = 24 * pulse;
-      const bar = g.createLinearGradient(0, 0, W, 0), sh = (clock * 0.0012) % 1;
-      bar.addColorStop(0, '#b8860b'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#e6b422'); bar.addColorStop(sh, '#fff3b0'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#e6b422'); bar.addColorStop(1, '#b8860b');
-      g.fillStyle = bar; g.fillRect(0, y - 11, W, 22); g.shadowBlur = 0;
-      g.fillStyle = '#3a2a00'; g.font = '800 14px -apple-system,Roboto,sans-serif'; g.textAlign = 'center'; g.fillText('JERK YOUR PHONE', W / 2, y + 5);
-      g.globalAlpha = 1;
-    }
-  }
-
   // Tiles.
   for (let i = e.first; i < e.tiles.length; i++) {
     const tile = e.tiles[i];
@@ -1648,11 +1639,39 @@ function draw(p, now) {
     g.beginPath(); g.moveTo(W / 2 - 9, ty + 1); g.lineTo(W / 2, ty - 10); g.lineTo(W / 2 + 9, ty + 1); g.fill();
     g.fillStyle = '#ffd84a'; g.fillText(p.hint, W / 2, ty + 22, W - 40);
   }
+  // The gold bar: once, near the middle of the song, on the first beat of a bar. It runs over the tiles, as thick as a
+  // Perfect line set to 12, with gold glitter trailing behind it. Jerk the phone as it reaches the line.
+  if (e.goldAt != null && e.goldState !== 1) {
+    const y = hitY - (e.goldAt - now) * pxPerMs, THICK = 12, TRAIL = Math.min(170, H * 0.24);
+    if (y > -20 && y < H + TRAIL + 20) {
+      const fadeOut = e.goldState === 2 ? Math.max(0, 1 - (now - e.goldAt - e.goldWithin) / 300) : 1, pulse = 0.75 + 0.25 * Math.sin(clock * 0.012);
+      // The trail: a soft gold haze above the bar, and glitter that twinkles and thins out the further behind it is.
+      const haze = g.createLinearGradient(0, y - TRAIL, 0, y); haze.addColorStop(0, 'rgba(255,210,60,0)'); haze.addColorStop(1, 'rgba(255,210,60,.3)');
+      g.globalAlpha = fadeOut; g.fillStyle = haze; g.fillRect(0, y - TRAIL, W, TRAIL);
+      for (let k = 0; k < 110; k++) {
+        const life = ((clock * (0.00045 + (k % 7) * 0.00009) + k * 0.137) % 1), back = life * life * TRAIL;      // 0 at the bar, TRAIL far behind
+        const gx = ((k * 53.7 + 11) % W + Math.sin(clock * 0.004 + k) * 6 + W) % W, tw = 0.45 + 0.55 * Math.sin(clock * 0.02 + k * 2.1), size = (1 - life * 0.7) * (1.6 + (k % 4) * 1.1);
+        g.globalAlpha = fadeOut * Math.min(1, (1 - life) * 1.5) * Math.max(0, tw); g.fillStyle = k % 3 ? '#ffe27a' : '#fff8d6';
+        if (k % 5 === 0) { g.fillRect(gx - size * 1.6, y - back - 0.6, size * 3.2, 1.2); g.fillRect(gx - 0.6, y - back - size * 1.6, 1.2, size * 3.2); }      // a four-point glint
+        else { g.beginPath(); g.arc(gx, y - back, size, 0, 6.3); g.fill(); }
+      }
+      g.globalAlpha = fadeOut; g.shadowColor = '#ffd23c'; g.shadowBlur = 22 * pulse;
+      const bar = g.createLinearGradient(0, 0, W, 0), sh = (clock * 0.0012) % 1;
+      bar.addColorStop(0, '#b8860b'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#e6b422'); bar.addColorStop(sh, '#fff3b0'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#e6b422'); bar.addColorStop(1, '#b8860b');
+      g.fillStyle = bar; g.fillRect(0, y - THICK / 2, W, THICK); g.shadowBlur = 0;
+      g.fillStyle = '#ffe27a'; g.font = '800 13px -apple-system,Roboto,sans-serif'; g.textAlign = 'center'; g.shadowColor = '#000'; g.shadowBlur = 6; g.fillText('JERK YOUR PHONE', W / 2, y - THICK / 2 - 8); g.shadowBlur = 0;
+      g.globalAlpha = 1;
+    }
+  }
   const y0 = safeTop;
   g.fillStyle = 'rgba(10,15,12,.85)'; g.fillRect(0, 0, W, y0 + 84);
   for (let k = 0; k < 6; k++) { g.fillStyle = `rgba(10,15,12,${0.85 * (5 - k) / 6})`; g.fillRect(0, y0 + 84 + k * 4, W, 4); }
   g.fillStyle = '#1c2a22'; g.fillRect(0, y0, W, 3);
   g.fillStyle = key; g.fillRect(0, y0, W * Math.max(0, Math.min(1, now / p.totalMs)), 3);
+  if (e.goldAt != null) {      // a gold mark on the song's progress line, where the gold bar comes
+    const gx = W * Math.max(0, Math.min(1, e.goldAt / p.totalMs)); g.fillStyle = e.goldState === 2 ? 'rgba(245,213,71,.35)' : '#f5d547';
+    g.shadowColor = '#f5d547'; g.shadowBlur = e.goldState === 0 ? 6 : 0; g.fillRect(gx - 1.5, y0 - 1, 3, 9); g.shadowBlur = 0;
+  }
   g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '800 34px -apple-system,Roboto,sans-serif';
   g.fillText(String(e.score), W / 2, y0 + 46);
   if (e.combo >= 3) { g.font = '700 16px -apple-system,Roboto,sans-serif'; g.fillStyle = GOLD(); g.fillText(e.combo + ' in a row', W / 2, y0 + 68); }
