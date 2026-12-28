@@ -459,7 +459,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 99;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 100;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2076,7 +2076,7 @@ function showSheet(s) {
     const b = document.createElement('button'); b.className = 'diff'; const best = (s.best || {})[d + (prefs.fast ? '@1.5' : '')];
     const lead = (leaders[s.id] || {})[d + (prefs.fast ? '@1.5' : '')];
     b.innerHTML = `<span>${LABEL[d]}</span><span class="lead">${lead ? crowned(lead, 26) + '<em>' + lead.score + '</em>' : ''}</span>` +
-      `<small>${lead && lead.who === me() ? ('2nd Best<b>' + (lead.second ? `<img class="mini" src="${faceOf(lead.second.who)}" title="${esc(lead.second.name)}" alt="">` + lead.second.score : 'none yet') + '</b>')
+      `<small>${lead && lead.who === me() ? (lead.second ? '2nd Best<b>' + `<img class="mini" src="${faceOf(lead.second.who)}" title="${esc(lead.second.name)}" alt="">` + lead.second.score + '</b>' : '')
         : best ? 'Your Best<b>' + best.score + '</b>' : ''}</small><small class="tiles"><b>${notes.length}</b>tiles</small>`;
     b.onclick = () => startPlay(s, d);
     $('diffs').appendChild(b);
