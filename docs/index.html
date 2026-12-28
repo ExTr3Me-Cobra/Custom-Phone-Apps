@@ -38,7 +38,8 @@
   .row .grow { flex: 1; min-width: 0; }
   .row b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row { position: relative; }
-  .heart { position: absolute; left: 3px; top: 1px; z-index: 2; font-size: 19px; line-height: 1; color: #ff3b5c; -webkit-text-stroke: 1.5px #0a0f0c; paint-order: stroke fill; text-shadow: 0 1px 3px rgba(0,0,0,.7); pointer-events: none; }
+  .heart { position: absolute; left: 2px; top: 1px; z-index: 2; width: 22px; height: 21px; line-height: 0; pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
+  .heart svg { width: 100%; height: 100%; display: block; }
   .heart.in { animation: heartIn .45s cubic-bezier(.3,1.7,.5,1); }
   .heart.out { animation: heartOut .3s ease-in forwards; }
   @keyframes heartIn { 0% { transform: scale(0) rotate(-25deg); } 60% { transform: scale(1.6) rotate(8deg); } 100% { transform: scale(1); } }
@@ -387,7 +388,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 77;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 78;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1735,6 +1736,8 @@ async function homeAgain() { if ($('home').classList.contains('on') && !play) aw
 let hearing = null;       // the sample being listened to on a song's page
 const hush = () => { if (hearing) { try { hearing.pause(); URL.revokeObjectURL(hearing.src); } catch (e) {} hearing = null; } };
 async function showHome() { hush(); show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); }
+// The favorite mark: a full, rounded heart with a dark edge so it reads on any cover.
+const HEART = '<svg viewBox="0 0 24 23" aria-hidden="true"><path d="M12 21.2C5.4 16.3 1.5 12.6 1.5 7.9 1.5 4.5 4.1 2 7.3 2c1.9 0 3.6.9 4.7 2.4C13.1 2.9 14.8 2 16.7 2c3.2 0 5.8 2.5 5.8 5.9 0 4.7-3.9 8.4-10.5 13.3z" fill="#ff3b5c" stroke="#0a0f0c" stroke-width="1.6" stroke-linejoin="round"/><path d="M6.2 6.9c.3-1.3 1.2-2 2.3-2.1" fill="none" stroke="#ffc2cd" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
 async function listSongs() {
   $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());
@@ -1763,7 +1766,7 @@ async function listSongs() {
     const row = document.createElement('div'); row.className = s.fresh ? 'row fresh' : 'row';
     const th = s.levels.theme || [141, 150];
     row.dataset.song = s.id;
-    row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">♥</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}</div><div class="grow"><b>${esc(s.title)}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
+    row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}</div><div class="grow"><b>${esc(s.title)}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
     row.onclick = () => showSheet(s);
     $('songs').appendChild(row);
   }
@@ -2170,7 +2173,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
         // The heart pops in, or pops out. (In Favorites the song then leaves the list.)
         const old = row.querySelector('.heart');
         if (was) { if (old) { old.className = 'heart out'; setTimeout(() => { old.remove(); if (localStorage.genre === 'Favorites') listSongs(); }, 300); } }
-        else if (!old) { const h = document.createElement('span'); h.className = 'heart in'; h.textContent = '♥'; row.prepend(h); }
+        else if (!old) { const h = document.createElement('span'); h.className = 'heart in'; h.innerHTML = HEART; row.prepend(h); }
         else old.className = 'heart in';
       }, HOLD_MS);
       return;
