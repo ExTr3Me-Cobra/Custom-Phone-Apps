@@ -330,7 +330,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 60;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 61;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -946,7 +946,7 @@ class Engine {
     this.perfectWithin = Math.floor(70 * stretch * keySize); this.greatWithin = Math.floor(140 * stretch * keySize);
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
     this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
-    this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = Math.floor(10000 * stretch); this.cleanHits = 0; this.clock = -1e9;
+    this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = Math.floor(10000 * stretch); this.cleanHits = 0; this.mult = 1; this.clock = -1e9;
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
     this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false];
   }
@@ -954,10 +954,19 @@ class Engine {
   get accuracy() { return this.tiles.length ? Math.floor((this.perfect + this.great * 0.75 + this.good * 0.5) / this.tiles.length * 100) : 0; }
   get stars() { const a = this.accuracy; return a >= 95 ? 5 : a >= 88 ? 4 : a >= 78 ? 3 : a >= 65 ? 2 : a >= 50 ? 1 : 0; }
   boosted(now) { return now < this.boostUntil; }
-  add(points) { this.score += this.clock < this.boostUntil ? points * 2 : points; }
+  /** How much points are worth now: 1, 2 or 4. */
+  times(now) { return now < this.boostUntil ? this.mult : 1; }
+  add(points) { this.score += points * this.times(this.clock); }
+  /**
+   * Counts a perfect hit. 25 of them start x2 for ten seconds. 25 more while x2 is still running raise it to x4 with
+   * the ten seconds starting over, and every 25 after that start x4's ten seconds over again. A bonus that runs out
+   * takes its count with it; a mistake ends everything (see miss).
+   */
   clean(now, perfect) {
-    if (now < this.boostUntil || !perfect) return;
-    if (++this.cleanHits >= 25) { this.cleanHits = 0; this.boostFrom = now; this.boostUntil = now + this.boostMs; }
+    const on = now < this.boostUntil;
+    if (!on && this.mult > 1) { this.mult = 1; this.cleanHits = 0; }
+    if (!perfect) return;
+    if (++this.cleanHits >= 25) { const was = on ? this.mult : 1; this.cleanHits = 0; this.mult = on ? 4 : 2; if (this.mult !== was) this.boostFrom = now; this.boostUntil = now + this.boostMs; }
   }
   streakPoints(base) { return Math.floor(base * (100 + Math.min(this.combo, 100)) / 100); }
   update(now) {
@@ -1071,6 +1080,7 @@ class Engine {
   miss(lane, now, cost) {
     this.misses++; this.score = Math.max(0, this.score - cost); this.combo = 0; this.cleanHits = 0;
     if (now < this.boostUntil) this.boostUntil = now;
+    this.mult = 1;
     this.lastJudge = 4; this.lastJudgeAt = now; this.flashAt[lane] = now; this.flashBad[lane] = true;
   }
 }
@@ -1300,6 +1310,12 @@ function draw(p, now) {
 
   const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, hsv(bgHue, 0.6, 0.2)); bg.addColorStop(1, hsv(bgHue, 0.65, 0.05));
   g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  if (boost && e.mult >= 4) {       // x4: the background becomes a rainbow that keeps rolling down the screen
+    const rb = g.createLinearGradient(0, 0, 0, H), roll = clock * 0.09;
+    for (let k = 0; k <= 6; k++) rb.addColorStop(k / 6, hsv(((roll - k * 60) % 360 + 360) % 360, 0.85, 0.42));
+    const fade = Math.min(1, (now - e.boostFrom) / 400);
+    g.globalAlpha = 0.85 * (fade < 0 ? 1 : fade); g.fillStyle = rb; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+  }
   g.fillStyle = 'rgba(0,0,0,.14)'; for (let l = 1; l < LANES; l += 2) g.fillRect(l * laneW, 0, laneW, H);
   for (let l = 0; l < LANES; l++) {
     const age = now - e.flashAt[l];
@@ -1403,10 +1419,10 @@ function draw(p, now) {
   if (e.combo >= 3) { g.font = '700 16px -apple-system,Roboto,sans-serif'; g.fillStyle = GOLD(); g.fillText(e.combo + ' in a row', W / 2, y0 + 68); }
   if (boost) {
     const left = Math.max(0, Math.min(1, (e.boostUntil - now) / e.boostMs)), shadeC = boostColor(clock, 0, false);
-    g.fillStyle = shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x2', W / 2 + 96, y0 + 46);
+    g.fillStyle = shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x' + e.mult, W / 2 + 96, y0 + 46);
     g.fillRect(W / 2 - 60 * left, y0 + 76, 120 * left, 4);
     const age = now - e.boostFrom;
-    if (age >= 0 && age <= 900) { g.globalAlpha = (1 - age / 900) * 0.9; g.font = `800 ${70 + 60 * age / 900}px -apple-system,Roboto,sans-serif`; g.fillText('x2', W / 2, H * 0.34); g.globalAlpha = 1; }
+    if (age >= 0 && age <= 900) { g.globalAlpha = (1 - age / 900) * 0.9; g.font = `800 ${70 + 60 * age / 900}px -apple-system,Roboto,sans-serif`; g.fillText('x' + e.mult, W / 2, H * 0.34); g.globalAlpha = 1; }
   }
   g.fillStyle = WHITE(0.8); g.fillRect(W - 34, y0 + 26, 5, 20); g.fillRect(W - 24, y0 + 26, 5, 20);
 
