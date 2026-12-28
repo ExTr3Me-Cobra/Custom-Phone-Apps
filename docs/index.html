@@ -115,10 +115,11 @@
 </div>
 
 <div id="tap" class="screen">
-  <div class="top"><button class="plain" id="tapBack">Back</button></div>
+  <div class="top"><button class="plain" id="tapBack">Back</button><b id="tapCount" style="font-size:18px;color:#9fb5a8"></b></div>
   <h1>Tap test</h1>
   <div class="dim" id="tapNote"></div>
   <button id="tapPad" style="flex:1;margin:16px 0;font-size:22px">Start</button>
+  <button class="line" id="tapAgain" hidden>Do the test again</button>
 </div>
 
 <div id="game" class="screen">
@@ -1077,14 +1078,16 @@ $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.tar
 const CLICK_MS = 600, CLICKS = 20;
 let test = null;
 function tapIntro() {
-  test = null; show('tap'); $('tapPad').textContent = 'Start';
+  test = null; show('tap'); $('tapPad').textContent = 'Start'; $('tapPad').disabled = false; $('tapAgain').hidden = true;
+  $('tapCount').textContent = '0/' + CLICKS; $('tapCount').style.color = '#9fb5a8';
   $('tapNote').textContent = 'You will hear ' + CLICKS + ' clicks. Tap the big button exactly on each click, as if you were playing. Use the earbuds or speaker you play with.';
 }
-$('tapTest').onclick = tapIntro;
+$('tapTest').onclick = tapIntro; $('tapAgain').onclick = tapIntro;
 $('tapBack').onclick = () => { if (test) test.nodes.forEach(o => { try { o.stop(); } catch (e) {} }); test = null; $('openSettings').onclick(); };
 $('tapPad').onpointerdown = ev => {
   ev.preventDefault();
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if ($('tapPad').disabled) return;
   if (!test) {
     ctx.resume();
     const first = ctx.currentTime + 1; test = { first, taps: [], nodes: [] };
@@ -1100,20 +1103,23 @@ $('tapPad').onpointerdown = ev => {
   if (test.done) return;
   const lag = Math.max(0, Math.min(100, performance.now() - ev.timeStamp));
   test.taps.push((ctx.currentTime - test.first) * 1000 - lag);
+  $('tapCount').textContent = Math.min(CLICKS, test.taps.length) + '/' + CLICKS;
+  if (test.taps.length >= CLICKS) $('tapCount').style.color = '#2ee66b';
 };
 function tapResult() {
   const late = [];
   for (const t of test.taps) { const k = Math.round(t / CLICK_MS); if (k >= 4 && k < CLICKS) late.push(t - k * CLICK_MS); }
-  test.done = true;
-  if (late.length < 8) { $('tapNote').textContent = 'Not enough taps to measure (' + late.length + '). Tap on every click.'; $('tapPad').textContent = 'Try again'; test = null; return; }
+  test.done = true; $('tapPad').disabled = true; $('tapPad').textContent = 'Finished'; $('tapAgain').hidden = false;      // greyed, so another test cannot start by accident
+  if (late.length < 8) { $('tapNote').textContent = 'Not enough taps to measure (' + late.length + '). Tap on every click.'; $('tapCount').style.color = '#ff6b6b'; test = null; return; }
   late.sort((a, b) => a - b);
   const heard = late[late.length >> 1], spread = late[Math.floor(late.length * 0.8)] - late[Math.floor(late.length * 0.2)];
   const known = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
   const o = Math.max(-300, Math.min(400, Math.round((heard - known) / 5) * 5));
   prefs.offset = o;
-  $('tapNote').textContent = 'Your taps came ' + Math.round(heard) + ' ms after the clicks' + (spread > 90 ? ', but they were uneven, so try again for a better reading' : '') +
-    '. Sound timing is now set to ' + (o === 0 ? 'no change' : o > 0 ? 'tiles ' + o + ' ms later' : 'tiles ' + -o + ' ms earlier') + '.';
-  $('tapPad').textContent = 'Try again'; test = null;
+  $('tapNote').textContent = 'Your taps came ' + Math.round(heard) + ' ms after the clicks' + (spread > 90 ? ', but they were uneven, so do it again for a better reading' : '') + '. ' +
+    (known >= 3 ? 'This phone already allows for ' + Math.round(known) + ' ms of that by itself, so the rest is what gets set. ' : '') +
+    'Sound timing is now ' + (o === 0 ? 'no change' : o > 0 ? 'tiles ' + o + ' ms later' : 'tiles ' + -o + ' ms earlier') + '.';
+  $('tapCount').style.color = '#2ee66b'; test = null;
 }
 
 // Moving the perfect line: the real play screen with a line to drag.
