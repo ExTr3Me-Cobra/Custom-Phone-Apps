@@ -92,20 +92,34 @@ def write_file(path: Path, data: bytes):
 
 
 CONFIG_LOCK = threading.RLock()
+_CONFIG_LAST = {}
 
 
 def config() -> dict:
     with CONFIG_LOCK:
         path = home() / 'config.json'
-        try:
-            doc = json.loads(path.read_text('utf-8'))
-        except (OSError, ValueError):
-            doc = {}
+        doc = None
+        for attempt in range(6):                # another program (a virus scanner, a second copy starting) may hold the file a moment
+            try:
+                doc = json.loads(path.read_text('utf-8'))
+                break
+            except FileNotFoundError:
+                doc = {}
+                break
+            except ValueError:
+                doc = {}
+                break
+            except OSError:
+                time.sleep(0.2)
+        if doc is None:                         # it is there but cannot be read just now: never written over (it holds the token)
+            return dict(_CONFIG_LAST) if _CONFIG_LAST else {'code': f'{secrets.randbelow(1_000_000):06d}'}
         if not isinstance(doc, dict):
             doc = {}
         if not re.fullmatch(r'\d{6}', str(doc.get('code', ''))):
             doc['code'] = f'{secrets.randbelow(1_000_000):06d}'
             path.write_text(json.dumps(doc), 'utf-8')
+        _CONFIG_LAST.clear()
+        _CONFIG_LAST.update(doc)
         return doc
 
 
@@ -178,6 +192,7 @@ def ydl_options() -> dict:
 
 
 MAX_SECONDS = 600      # no song longer than ten minutes
+MAX_DOWNLOAD = 300_000_000     # and no download bigger than this: ten minutes of sound is a small fraction of it
 
 
 def youtube_id(url: str):
@@ -210,7 +225,8 @@ def look(video: str) -> dict:
     title = info.get('track') or info.get('title') or 'YouTube song'
     channel = info.get('artist') or info.get('channel') or info.get('uploader') or ''
     return {'id': video, 'title': str(title)[:200], 'channel': re.sub(r' - Topic$', '', str(channel))[:200],
-            'duration': info.get('duration'), 'url': url}
+            'duration': info.get('duration'), 'url': url,
+            'live': bool(info.get('is_live')) or info.get('live_status') in ('is_live', 'is_upcoming')}
 
 
 def search(title: str, artist: str, seconds: float, say) -> dict:
@@ -277,7 +293,7 @@ def download(url: str, folder: Path, say, m4a: bool = False) -> Path:
 
     wanted = 'bestaudio[ext=m4a][acodec^=mp4a]/bestaudio[ext=m4a]/bestaudio/best' if m4a else \
         'bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio/best'
-    opts = {**ydl_options(), 'format': wanted,
+    opts = {**ydl_options(), 'format': wanted, 'max_filesize': MAX_DOWNLOAD,
             'outtmpl': str(folder / 'song.%(ext)s'), 'progress_hooks': [hook], 'overwrites': True}
     with yt_dlp.YoutubeDL(opts) as ydl:
         ydl.extract_info(url, download=True)
@@ -534,8 +550,11 @@ def link_video(text: str):
 
 def run_ffmpeg(args: list):
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    r = subprocess.run([tool('ffmpeg'), '-v', 'error', '-nostdin', '-y', *args],
-                       stdin=subprocess.DEVNULL, capture_output=True, creationflags=flags)
+    try:
+        r = subprocess.run([tool('ffmpeg'), '-v', 'error', '-nostdin', '-y', *args],
+                           stdin=subprocess.DEVNULL, capture_output=True, creationflags=flags, timeout=900)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError('ffmpeg took far too long with this file.')
     if r.returncode != 0:
         raise RuntimeError('ffmpeg: ' + r.stderr.decode('utf-8', 'replace')[-300:])
 
@@ -544,7 +563,7 @@ def load_audio(src: Path, tmp: Path):
     """The whole song as float32 stereo at 44.1 kHz (ffmpeg does the decoding)."""
     import numpy as np
     raw = tmp / 'mix.f32'
-    run_ffmpeg(['-i', str(src), '-vn', '-map', '0:a:0', '-f', 'f32le', '-ac', '2', '-ar', str(RATE), str(raw)])
+    run_ffmpeg(['-i', str(src), '-t', str(MAX_SECONDS + 60), '-vn', '-map', '0:a:0', '-f', 'f32le', '-ac', '2', '-ar', str(RATE), str(raw)])
     data = np.fromfile(raw, dtype='<f4')
     raw.unlink(missing_ok=True)
     if data.size < RATE // 2:
@@ -661,7 +680,7 @@ def to_m4a(song: Path, folder: Path, say) -> Path:
         return song
     say('Converting the song so iPhones can play it', None)
     out = folder / 'song.m4a'
-    run_ffmpeg(['-i', str(song), '-vn', '-map', '0:a:0', '-c:a', 'aac', '-b:a', '160k', '-ac', '2',
+    run_ffmpeg(['-i', str(song), '-t', str(MAX_SECONDS + 60), '-vn', '-map', '0:a:0', '-c:a', 'aac', '-b:a', '160k', '-ac', '2',
                 '-movflags', '+faststart', str(out)])
     song.unlink(missing_ok=True)
     return out
@@ -753,6 +772,8 @@ def run(job: Job):
         elif job.video:
             job.say('Looking at the YouTube link')
             found = look(job.video)
+            if found.get('live'):
+                raise RuntimeError('That is a live stream, not a song.')
             if (found.get('duration') or 0) > MAX_SECONDS:
                 raise RuntimeError('That video is longer than 10 minutes.')
             job.title, job.artist = found['title'], found['channel']
@@ -806,18 +827,32 @@ def tidy():
     if songs.is_dir():
         for folder in songs.iterdir():
             marker = folder / 'done.json'
-            busy = any(j.folder == folder and j.state in ('waiting', 'working') for j in JOBS.values())
+            busy = any(j.folder == folder and j.state in ('waiting', 'working') for j in list(JOBS.values()))
             if not busy and (not marker.exists() or marker.stat().st_mtime < limit):
                 shutil.rmtree(folder, ignore_errors=True)
-    for jid in [j for j, job in JOBS.items() if job.state in ('done', 'error') and time.time() - job.started > 6 * 3600]:
-        JOBS.pop(jid, None)
+    with JOBS_LOCK:
+        for jid in [j for j, job in JOBS.items() if job.state in ('done', 'error') and time.time() - job.started > 6 * 3600]:
+            JOBS.pop(jid, None)
+        waiting = {str(j.upload) for j in JOBS.values() if j.upload and j.state in ('waiting', 'working')}
+    incoming = home() / 'incoming'            # uploads nobody is working on any more
+    if incoming.is_dir():
+        for f in incoming.iterdir():
+            try:
+                if str(f) not in waiting and time.time() - f.stat().st_mtime > 3600:
+                    f.unlink()
+            except OSError:
+                pass
+
+
+JOBS_LOCK = threading.Lock()
 
 
 def add_job(job: Job) -> Job:
-    for other in JOBS.values():           # the same song asked for twice: one job
-        if other.key == job.key and other.state in ('waiting', 'working'):
-            return other
-    JOBS[job.id] = job
+    with JOBS_LOCK:
+        for other in JOBS.values():           # the same song asked for twice: one job
+            if other.key == job.key and other.state in ('waiting', 'working'):
+                return other
+        JOBS[job.id] = job
     WAITING.put(job)
     return job
 
@@ -1325,7 +1360,7 @@ def check_mailbox(threads: bool = True) -> float:
             if _BOX['for'] != (repo, token):    # a new token or repository: forget what was known
                 _BOX.update(etag=None, repo_ok=None, tries={}, given_up=set(), trouble=None)
                 _BOX['for'] = (repo, token)
-                _PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={})
+                _PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={})
         # One question answers "has anything in the library changed since last time?". While nothing
         # has, GitHub answers "no" for free (it does not count against the hourly allowance).
         status, headers, top = gh('GET', gh_path('') + '?ref=' + BRANCH, etag=_BOX['etag'])
@@ -1365,9 +1400,11 @@ def check_mailbox(threads: bool = True) -> float:
                 raise
             except Exception as e:  # noqa: BLE001 - notifications must never stop the mailbox
                 log('notifications check failed:', type(e).__name__, str(e)[:120])
+                _BOX['etag'] = None             # looked at again on the next round
         if time.time() - _BOX['cleaned'] > 3600:
             _BOX['cleaned'] = time.time()
             clean_old_status()
+            tidy()
         LIBRARY.update(ok=True, message='Connected.', at=time.time())
         return POLL_SECONDS
     except GitHubError as e:
@@ -1394,6 +1431,9 @@ PUSH_SITE = 'https://extr3me-cobra.github.io'     # who is sending, as the phone
 DUEL_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24})')
 PLAYER = re.compile(r'[a-z0-9-]{1,24}')
 LEVEL_NAMES = {'EASY': 'Easy', 'NORMAL': 'Normal', 'HARD': 'Hard', 'EXPERT': 'Expert'}
+_PUSH_KEYS = {}
+PHONES_MOST = 5                      # phones told per player
+INVITES_A_MINUTE = 6                # invite notifications one player gets in a minute, whoever sends them
 READY_AGAIN = 30                    # seconds before the same player's ready-up is announced again
 _PUSH = {'state': None, 'subs': {}, 'sub_docs': {}, 'subs_tree': None, 'duels_tree': None, 'key_ok': False, 'said': {}}
 
@@ -1408,14 +1448,21 @@ def push_keys():
     except Exception:  # noqa: BLE001 - an older install without it: everything else still works
         return None
     path = home() / 'push-key.pem'
+    if _PUSH_KEYS.get('path') == str(path) and path.exists():
+        return _PUSH_KEYS['path'], _PUSH_KEYS['public']
+    v = None
     if path.exists():
-        v = Vapid01.from_file(str(path))
-    else:
+        try:
+            v = Vapid01.from_file(str(path))
+        except Exception as e:  # noqa: BLE001 - a damaged key file: a new pair is made, and the phones sign up again by themselves
+            log('the notification key could not be read, making a new one:', type(e).__name__)
+    if v is None:
         v = Vapid01()
         v.generate_keys()
         v.save_key(str(path))
     raw = v.public_key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
-    return str(path), base64.urlsafe_b64encode(raw).rstrip(b'=').decode('ascii')
+    _PUSH_KEYS.update(path=str(path), public=base64.urlsafe_b64encode(raw).rstrip(b'=').decode('ascii'))
+    return _PUSH_KEYS['path'], _PUSH_KEYS['public']
 
 
 def gh_dir(folder: str):
@@ -1428,15 +1475,38 @@ def gh_dir(folder: str):
             {str(e.get('name')): str(e.get('sha')) for e in rows if e.get('type') == 'dir'})
 
 
+PUSH_HOSTS = ('fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com')
+PUSH_ENDINGS = ('.push.apple.com', '.notify.windows.com', '.push.services.mozilla.com')
+
+
+def push_address_ok(endpoint) -> bool:
+    """A phone's address for notifications is only ever one of the phone makers' own services. Anything else
+    in the library (it could be made to point at this PC or the home network) is never sent to."""
+    try:
+        u = urllib.parse.urlsplit(str(endpoint))
+        host = (u.hostname or '').lower()
+        return (u.scheme == 'https' and u.port in (None, 443) and not u.username and not u.password
+                and (host in PUSH_HOSTS or host.endswith(PUSH_ENDINGS)))
+    except ValueError:
+        return False
+
+
 def deliver(sub: dict, payload: dict, key_file: str) -> int:
     """Hands one notification to the phone maker's service for one phone. Returns its answer (201 is "taken")."""
+    import requests
     from pywebpush import WebPushException, webpush
+    session = requests.Session()
+    session.max_redirects = 0                   # the service answers itself: it is never followed anywhere else
     try:
         r = webpush(sub, json.dumps(payload), vapid_private_key=key_file, vapid_claims={'sub': PUSH_SITE},
-                    ttl=120, headers={'Urgency': 'high'}, timeout=15)
+                    ttl=120, headers={'Urgency': 'high'}, timeout=15, requests_session=session)
         return int(getattr(r, 'status_code', 201) or 201)
     except WebPushException as e:
         return int(getattr(getattr(e, 'response', None), 'status_code', 0) or 0)
+    except requests.RequestException:
+        return 0
+    finally:
+        session.close()
 
 
 def push_to(who: str, title: str, body: str, tag: str) -> int:
@@ -1484,7 +1554,9 @@ def check_push(top: list):
                 continue
             for name, sha in gh_dir('push/subs/' + who)[0].items():
                 doc = _PUSH['sub_docs'].get(sha) or gh_read(f'push/subs/{who}/{name}')[0]
-                if isinstance(doc, dict) and str(doc.get('endpoint', '')).startswith('https://') and isinstance(doc.get('keys'), dict):
+                if len(subs.get(who, {})) >= PHONES_MOST:
+                    break
+                if isinstance(doc, dict) and push_address_ok(doc.get('endpoint')) and isinstance(doc.get('keys'), dict):
                     docs[sha] = doc
                     subs.setdefault(who, {})[name] = {'endpoint': doc['endpoint'], 'keys': {'p256dh': str(doc['keys'].get('p256dh', '')), 'auth': str(doc['keys'].get('auth', ''))}}
         _PUSH.update(subs=subs, sub_docs=docs, subs_tree=folders['push'])
@@ -1493,46 +1565,74 @@ def check_push(top: list):
     if not first and folders.get('duels') == _PUSH['duels_tree']:
         return
     old, new = _PUSH['state'] or {}, {}
+    clean = True
     for name, tree in (gh_dir('duels')[1] if 'duels' in folders else {}).items():
         m = DUEL_NAME.fullmatch(name)
         if not m:
             continue
-        frm, to = m.group(1), m.group(2)
         was = old.get(name)
         if was and was['tree'] == tree:
             new[name] = was
             continue
-        files = gh_dir('duels/' + name)[0]
-        if 'invite.json' not in files:
+        try:
+            now = push_duel(name, m.group(1), m.group(2), tree, was, first)
+        except GitHubError:
+            clean = False                       # GitHub got in the way: this 1v1 is looked at again next round
+            if was:
+                new[name] = was
             continue
-        now = {'tree': tree, 'files': files, 'invite': (was or {}).get('invite'), 'ready': dict((was or {}).get('ready', {}))}
-        if not isinstance(now['invite'], dict):
-            now['invite'] = gh_read(f'duels/{name}/invite.json')[0] or {}
-        inv = now['invite']
-        song = str(inv.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(str(inv.get('key', '')).split('@')[0], '')
-        names = {frm: str(inv.get('fromName') or frm)[:24], to: str(inv.get('toName') or to)[:24]}
-        became = []
-        for who in (frm, to):
-            sha = files.get(who + '.json')
-            if sha == (was or {}).get('files', {}).get(who + '.json'):
-                continue
-            doc = gh_read(f'duels/{name}/{who}.json')[0] if sha else None
-            ready = bool(isinstance(doc, dict) and doc.get('ready'))
-            if ready and not now['ready'].get(who):
-                became.append(who)
-            now['ready'][who] = ready
-        new[name] = now
-        if first:
+        except Exception as e:  # noqa: BLE001 - one odd 1v1 in the library never stops the others
+            log('a 1v1 could not be read:', type(e).__name__)
+            now = {'tree': tree, 'files': {}, 'invite': {}, 'ready': {}}
+        if now:
+            new[name] = now
+    cut = time.time() - 600
+    for key in [k for k, at in _PUSH['said'].items() if at < cut]:
+        del _PUSH['said'][key]
+    _PUSH['invited'] = {who: [t for t in times if t > time.time() - 60] for who, times in _PUSH.get('invited', {}).items()}
+    _PUSH.update(state=new, duels_tree=folders.get('duels') if clean else None)
+    if not clean:
+        _BOX['etag'] = None                     # looked at again on the next round, changed or not
+
+
+def push_duel(name: str, frm: str, to: str, tree: str, was, first: bool):
+    """Looks at one 1v1 that changed and tells the phones. Returns what is now known of it (None: not a 1v1 yet)."""
+    files = gh_dir('duels/' + name)[0]
+    if 'invite.json' not in files:
+        return None
+    now = {'tree': tree, 'files': files, 'invite': (was or {}).get('invite'), 'ready': dict((was or {}).get('ready', {}))}
+    if not isinstance(now['invite'], dict):
+        doc = gh_read(f'duels/{name}/invite.json')[0]
+        now['invite'] = doc if isinstance(doc, dict) else {}
+    inv = now['invite']
+    song = str(inv.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(str(inv.get('key', '')).split('@')[0], '')
+    names = {frm: str(inv.get('fromName') or frm)[:24], to: str(inv.get('toName') or to)[:24]}
+    became = []
+    for who in (frm, to):
+        sha = files.get(who + '.json')
+        if sha == (was or {}).get('files', {}).get(who + '.json'):
             continue
-        if not was:
+        doc = gh_read(f'duels/{name}/{who}.json')[0] if sha else None
+        ready = bool(isinstance(doc, dict) and doc.get('ready'))
+        if ready and not now['ready'].get(who):
+            became.append(who)
+        now['ready'][who] = ready
+    if first:
+        return now
+    if _PUSH['state'] is not None:
+        _PUSH['state'][name] = now              # remembered before anything is sent, so nothing is ever sent twice
+    if not was:
+        times = _PUSH.setdefault('invited', {}).setdefault(to, [])
+        if len([t for t in times if t > time.time() - 60]) < INVITES_A_MINUTE:
+            times.append(time.time())
             push_to(to, f'{names[frm]} invited you to a 1v1', song, 'duel-' + name)
-        for who in became:
-            other = to if who == frm else frm
-            if now['ready'].get(other) or time.time() - _PUSH['said'].get((name, who), 0) < READY_AGAIN:
-                continue                        # they are both there already, or it was said a moment ago
-            _PUSH['said'][(name, who)] = time.time()
-            push_to(other, f'{names[who]} is ready for your 1v1', song + '. Open Cobra Keys and ready up.', 'duel-' + name)
-    _PUSH.update(state=new, duels_tree=folders.get('duels'))
+    for who in became:
+        other = to if who == frm else frm
+        if now['ready'].get(other) or time.time() - _PUSH['said'].get((name, who), 0) < READY_AGAIN:
+            continue                            # they are both there already, or it was said a moment ago
+        _PUSH['said'][(name, who)] = time.time()
+        push_to(other, f'{names[who]} is ready for your 1v1', song + '. Open Cobra Keys and ready up.', 'duel-' + name)
+    return now
 
 
 def mailbox():
@@ -1593,9 +1693,13 @@ def lan_address() -> str:
         return '127.0.0.1'
 
 
+WRONG, WRONG_LOCK = {}, threading.Lock()      # wrong codes given, by address: (how many, locked until)
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     server_version = 'CobraKeysForge/' + str(VERSION)
+    timeout = 60                    # a connection that says nothing does not hold a thread for ever
 
     def log_message(self, *args):
         pass
@@ -1608,8 +1712,26 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def code_ok(self) -> bool:
+        """Whether the phone gave the right code. Ten wrong codes from one address and it waits five minutes,
+        so the code cannot be found by trying them all."""
+        who, given = self.client_address[0], self.headers.get('X-Cobra-Code', '')
+        with WRONG_LOCK:
+            count, until = WRONG.get(who, (0, 0.0))
+            if until > time.time():
+                return False
+            if secrets.compare_digest(given, config()['code']):
+                WRONG.pop(who, None)
+                return True
+            if given:
+                count += 1
+                WRONG[who] = (0, time.time() + 300) if count >= 10 else (count, 0.0)
+                if len(WRONG) > 500:
+                    WRONG.clear()
+            return False
+
     def allowed(self) -> bool:
-        if secrets.compare_digest(self.headers.get('X-Cobra-Code', ''), config()['code']):
+        if self.code_ok():
             return True
         self.send_json({'error': 'wrong code'}, 401)
         return False
@@ -1617,8 +1739,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path == '/':
-            if self.client_address[0] not in ('127.0.0.1', '::1'):
-                return self.send_json({'error': 'open this page on the PC itself'}, 403)
+            host = (self.headers.get('Host') or '').lower()
+            host = host[1:host.index(']')] if host.startswith('[') and ']' in host else host.rsplit(':', 1)[0]
+            if self.client_address[0] not in ('127.0.0.1', '::1') or host not in LOOPBACK or self.headers.get('X-Forwarded-For'):
+                return self.send_json({'error': 'open this page on the PC itself'}, 403)      # the page shows the code
             rows = ''.join(
                 f'<div class=card><b>{esc(j.title)}</b> <small>{esc(j.artist)}</small><br>{esc(j.message)}'
                 f'{"" if j.progress is None else f" ({int(j.progress * 100)}%)"}</div>'
@@ -1639,7 +1763,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == '/hello':
             # Answers without the code, so the phone can tell "found the PC, wrong code" from "no PC".
-            ok = secrets.compare_digest(self.headers.get('X-Cobra-Code', ''), config()['code'])
+            ok = self.code_ok()
             return self.send_json({'app': 'cobra-keys-forge', 'version': VERSION, 'name': socket.gethostname(),
                                    'paired': ok, 'device': device_guess() if ok else None})
         if not self.allowed():
@@ -1717,7 +1841,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'ok': True})
         if not self.allowed():
             return
-        length = int(self.headers.get('Content-Length') or 0)
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            self.close_connection = True
+            return self.send_json({'error': 'bad size'}, 400)
         if url.path == '/jobs':
             if length > MAX_JSON:
                 self.close_connection = True
@@ -1761,19 +1891,26 @@ class Handler(BaseHTTPRequestHandler):
             path = tmp / (secrets.token_hex(8) + '.' + ext)
             digest = hashlib.sha1()
             left = length
-            with open(path, 'wb') as f:
-                while left > 0:
-                    chunk = self.rfile.read(min(left, 256 * 1024))
-                    if not chunk:
-                        break
-                    f.write(chunk)
-                    digest.update(chunk)
-                    left -= len(chunk)
+            try:
+                with open(path, 'wb') as f:
+                    while left > 0:
+                        chunk = self.rfile.read(min(left, 256 * 1024))
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        digest.update(chunk)
+                        left -= len(chunk)
+            except OSError:                     # the phone went away half way, or the disk is full
+                left = left or 1
             if left:
                 path.unlink(missing_ok=True)
+                self.close_connection = True
                 return self.send_json({'error': 'upload cut short'}, 400)
             job = Job('up-' + digest.hexdigest()[:20], title, '', 0, upload=path)
-            return self.send_json(add_job(job).public())
+            got = add_job(job)
+            if got is not job:                  # the same file is already being worked on: this copy is not needed
+                path.unlink(missing_ok=True)
+            return self.send_json(got.public())
         self.send_json({'error': 'not found'}, 404)
 
 
@@ -2178,7 +2315,8 @@ def keep_ytdlp_fresh():
         r = subprocess.run([uv, 'pip', 'install', '--python', sys.executable, '-U', 'yt-dlp[default]'],
                            capture_output=True, stdin=subprocess.DEVNULL, creationflags=flags, timeout=600)
         log('yt-dlp update:', 'ok' if r.returncode == 0 else r.stderr.decode('utf-8', 'replace')[-200:])
-        stamp.write_text(str(time.time()))
+        if r.returncode == 0:                   # a failed update is tried again the next time the helper starts
+            stamp.write_text(str(time.time()))
     except Exception as e:  # noqa: BLE001
         log('yt-dlp update failed:', e)
 
@@ -2211,8 +2349,7 @@ def selftest() -> int:
         import pywebpush  # noqa: F401
         log('selftest notifications: ready')
     except Exception as e:  # noqa: BLE001
-        log('selftest notifications: NOT ready -', type(e).__name__, str(e)[:120])
-        ok = False
+        log('selftest notifications: NOT ready (everything else works) -', type(e).__name__, str(e)[:120])
     return 0 if ok else 1
 
 
@@ -2261,7 +2398,7 @@ def main():
     threading.Thread(target=keep_ytdlp_fresh, daemon=True).start()
     threading.Thread(target=mailbox, daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    log(f'Cobra Keys Forge is running. Code for the phone: {code}. Status page: http://localhost:{PORT}')
+    log(f'Cobra Keys Forge is running. Status page (it shows the code for the phone): http://localhost:{PORT}')
     if show:
         SHOW.set()
     try:

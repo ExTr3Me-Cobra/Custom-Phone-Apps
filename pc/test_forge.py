@@ -1318,14 +1318,14 @@ def test_a_single_song_gets_samples_of_its_other_sources(pc, fakes, hub, monkeyp
 # ------------------------------------------------------------------ notifications
 
 REAL_DELIVER = forge.deliver
-SUB = {'endpoint': 'https://push.example/abc', 'keys': {'p256dh': 'BKey', 'auth': 'secret'}}
+SUB = {'endpoint': 'https://fcm.googleapis.com/fcm/send/abc', 'keys': {'p256dh': 'BKey', 'auth': 'secret'}}
 
 
 @pytest.fixture
 def pushes(hub, monkeypatch):
     sent = []
     monkeypatch.setattr(forge, 'push_keys', hub.real_push_keys)
-    forge._PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={})
+    forge._PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={})
     monkeypatch.setattr(forge, 'deliver', lambda sub, payload, key: (sent.append((sub['endpoint'], payload['title'], payload['body'])), 201)[1])
     return sent
 
@@ -1333,7 +1333,7 @@ def pushes(hub, monkeypatch):
 def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, monkeypatch):
     pytest.importorskip('py_vapid')
     hub.put('push/subs/puffy/phone1.json', SUB)
-    hub.put('push/subs/cobra/phone9.json', {**SUB, 'endpoint': 'https://push.example/cobra'})
+    hub.put('push/subs/cobra/phone9.json', {**SUB, 'endpoint': 'https://fcm.googleapis.com/fcm/send/cobra'})
     # A 1v1 from before the helper started is not announced.
     hub.put('duels/cobra.puffy.oldone1/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Old', 'key': 'HARD'})
     forge.check_mailbox(threads=False)
@@ -1343,13 +1343,13 @@ def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, mon
     # A new invite: the invited player's phone is told, and nobody else's.
     hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
     forge.check_mailbox(threads=False)
-    assert pushes == [('https://push.example/abc', 'Cobra invited you to a 1v1', 'Fuel · Hard')]
+    assert pushes == [('https://fcm.googleapis.com/fcm/send/abc', 'Cobra invited you to a 1v1', 'Fuel · Hard')]
     forge.check_mailbox(threads=False)
     assert len(pushes) == 1                                                  # said once
     # The invited player readies up first: the one who sent the invite is told.
     hub.put('duels/cobra.puffy.abc1234/puffy.json', {'ready': 123})
     forge.check_mailbox(threads=False)
-    assert pushes[-1] == ('https://push.example/cobra', 'Puffy is ready for your 1v1', 'Fuel · Hard. Open Cobra Keys and ready up.') and len(pushes) == 2
+    assert pushes[-1] == ('https://fcm.googleapis.com/fcm/send/cobra', 'Puffy is ready for your 1v1', 'Fuel · Hard. Open Cobra Keys and ready up.') and len(pushes) == 2
     # The other one readies up too: both are there, so nothing more is said. Nor when their files change while they connect.
     hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 124})
     forge.check_mailbox(threads=False)
@@ -1368,7 +1368,7 @@ def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, mon
     forge.check_mailbox(threads=False)
     hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 300})
     forge.check_mailbox(threads=False)
-    assert pushes[-1][:2] == ('https://push.example/abc', 'Cobra is ready for your 1v1') and len(pushes) == 3
+    assert pushes[-1][:2] == ('https://fcm.googleapis.com/fcm/send/abc', 'Cobra is ready for your 1v1') and len(pushes) == 3
     assert hub.get('push/key.json')['key'] == key                           # the key is made once
 
 
@@ -1422,3 +1422,78 @@ def test_a_real_notification_is_signed_and_can_be_opened_by_the_phone(pc, hub, p
     assert got['headers']['content-encoding'] == 'aes128gcm' and got['headers']['ttl'] == '120'
     assert got['headers']['authorization'].startswith('vapid t=') and 'k=' + keys[1] in got['headers']['authorization']
     assert json.loads(http_ece.decrypt(got['body'], private_key=phone, auth_secret=auth)) == {'title': 'Cobra invited you to a 1v1', 'body': 'Fuel'}
+
+
+def test_only_the_phone_makers_services_are_ever_sent_to(pc, fakes, hub, pushes):
+    pytest.importorskip('py_vapid')
+    ok = forge.push_address_ok
+    assert ok('https://fcm.googleapis.com/fcm/send/x') and ok('https://web.push.apple.com/abc') and ok('https://updates.push.services.mozilla.com/wpush/v2/x')
+    assert ok('https://db5p.notify.windows.com/w/?token=x')
+    for bad in ('http://fcm.googleapis.com/x', 'https://127.0.0.1:47707/jobs', 'https://192.168.1.1/', 'https://evil.example/x', 'https://fcm.googleapis.com.evil.example/x',
+                'https://fcm.googleapis.com:8443/x', 'https://user@fcm.googleapis.com/x', 'https://[::1]/x', 'file:///c:/x', '', None, 5, 'https://exampleapple.com/'):
+        assert not ok(bad), bad
+    # An address in the library that points elsewhere is simply not used, and a player has at most five phones.
+    hub.put('push/subs/puffy/bad.json', {**SUB, 'endpoint': 'https://192.168.1.1/router'})
+    for i in range(8):
+        hub.put(f'push/subs/cobra/p{i}.json', {**SUB, 'endpoint': f'https://fcm.googleapis.com/fcm/send/c{i}'})
+    forge.check_mailbox(threads=False)
+    assert 'puffy' not in forge._PUSH['subs'] and len(forge._PUSH['subs']['cobra']) == forge.PHONES_MOST
+
+
+def test_an_odd_1v1_in_the_library_does_not_stop_the_others(pc, fakes, hub, pushes):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    forge.check_mailbox(threads=False)
+    hub.put('duels/aaa.puffy.broken1/invite.json', [1, 2])                  # not what an invite looks like
+    hub.put('duels/bbb.puffy.broken2/invite.json', {'fromName': 5, 'title': ['x'], 'key': None})
+    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
+    assert forge.check_mailbox(threads=False) == forge.POLL_SECONDS and forge.LIBRARY['ok'] is True
+    assert ('https://fcm.googleapis.com/fcm/send/abc', 'Cobra invited you to a 1v1', 'Fuel · Hard') in pushes
+    n = len(pushes)
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == n                                                  # and nothing is said twice
+    # Someone making invite after invite: the phone hears of a few, not of all.
+    for i in range(20):
+        hub.put(f'duels/zed.puffy.flood{i:03d}/invite.json', {'fromName': 'Zed', 'toName': 'Puffy', 'title': 'S', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert len(pushes) <= n + forge.INVITES_A_MINUTE
+
+
+def test_an_invite_is_not_sent_twice_when_github_stumbles_half_way(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    forge.check_mailbox(threads=False)
+    hub.put('duels/cobra.puffy.aaa1111/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'One', 'key': 'HARD'})
+    hub.put('duels/cobra.puffy.bbb2222/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Two', 'key': 'HARD'})
+    real = forge.gh_dir
+
+    def stumble(folder):
+        if folder == 'duels/cobra.puffy.bbb2222':
+            raise forge.GitHubError('GitHub is having trouble (error 502). It will try again.')
+        return real(folder)
+    monkeypatch.setattr(forge, 'gh_dir', stumble)
+    forge.check_mailbox(threads=False)
+    assert [p[2] for p in pushes] == ['One · Hard']
+    monkeypatch.setattr(forge, 'gh_dir', real)
+    forge.check_mailbox(threads=False)
+    assert sorted(p[2] for p in pushes) == ['One · Hard', 'Two · Hard']        # the second one arrives, the first is not repeated
+
+
+def test_the_code_cannot_be_found_by_trying_them_all(pc):
+    forge.WRONG.clear()
+    paired = lambda code: json.loads(pc.ask('GET', '/hello', code=code)[2])['paired']      # noqa: E731
+    wrong = '000000' if pc.code != '000000' else '111111'
+    for i in range(10):
+        assert pc.ask('GET', '/jobs/x', code=wrong)[0] == 401
+    assert paired(pc.code) is False                 # even the right code now has to wait
+    forge.WRONG.clear()
+    assert paired(pc.code) is True
+    for i in range(30):                             # looking for the PC without a code is never counted
+        pc.ask('GET', '/hello')
+    assert paired(pc.code) is True
+    # The status page shows the code: only for this PC itself, not for a web site that points its name here.
+    assert pc.ask('GET', '/', headers={'Host': 'evil.example:47707'})[0] == 403
+    assert pc.ask('GET', '/', headers={'Host': f'localhost:{pc.port}'})[0] == 200
+    # A size that is not a number is refused, not crashed on.
+    assert pc.ask('POST', '/jobs', code=pc.code, headers={'Content-Length': 'abc'})[0] == 400
+    forge.WRONG.clear()

@@ -88,7 +88,13 @@ if (-not $tray) { Write-Host '   That did not work. The helper will still run; i
 
 Say 'Getting the helper program'
 if ($env:COBRA_FORGE_SOURCE) { Copy-Item (Join-Path $env:COBRA_FORGE_SOURCE 'forge.py') (Join-Path $root 'forge.py') -Force }
-else { Invoke-WebRequest "$source/forge.py" -OutFile (Join-Path $root 'forge.py') }
+else {
+    # Fetched to one side first, so a download cut short never leaves half a helper behind.
+    $fresh = Join-Path $root 'forge.py.new'
+    Invoke-WebRequest "$source/forge.py" -OutFile $fresh
+    if ((Get-Item $fresh).Length -lt 50000 -or -not (Select-String -Path $fresh -Pattern '^def main\(' -Quiet)) { throw 'The download of the helper was cut short. Run this again.' }
+    Move-Item $fresh (Join-Path $root 'forge.py') -Force
+}
 
 Say 'Trying it out (the first time this downloads the splitting model, about 55 MB)'
 & $py (Join-Path $root 'forge.py') --selftest
