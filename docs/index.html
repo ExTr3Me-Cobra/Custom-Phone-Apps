@@ -446,7 +446,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 90;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 91;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1105,7 +1105,7 @@ class Engine {
     this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
     this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = Math.floor(10000 * stretch); this.cleanHits = 0; this.mult = 1; this.clock = -1e9;
     // Gold: a bar that passes once, halfway. A jerk of the phone as it crosses the line doubles all points for ten seconds.
-    this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(400 * stretch);
+    this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(650 * stretch);      // a wide, forgiving window either side of the bar
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
     this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false];
   }
@@ -1681,7 +1681,9 @@ function draw(p, now) {
       const bar = g.createLinearGradient(0, 0, W, 0), sh = (clock * 0.0012) % 1;
       bar.addColorStop(0, '#b8860b'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#e6b422'); bar.addColorStop(sh, '#fff3b0'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#e6b422'); bar.addColorStop(1, '#b8860b');
       g.fillStyle = bar; g.fillRect(0, y - THICK / 2, W, THICK); g.shadowBlur = 0;
-      g.fillStyle = '#ffe27a'; g.font = '800 13px -apple-system,Roboto,sans-serif'; g.textAlign = 'center'; g.shadowColor = '#000'; g.shadowBlur = 6; g.fillText('JERK YOUR PHONE', W / 2, y - THICK / 2 - 8); g.shadowBlur = 0;
+      g.fillStyle = '#ffe27a'; g.font = '800 13px -apple-system,Roboto,sans-serif'; g.textAlign = 'center'; g.shadowColor = '#000'; g.shadowBlur = 6; const open = e.goldState === 0 && Math.abs(now - e.goldAt) <= e.goldWithin;      // the window is open: say so, larger
+      if (open) g.font = '900 17px -apple-system,Roboto,sans-serif';
+      g.fillText(open ? 'JERK NOW!' : 'JERK YOUR PHONE', W / 2, y - THICK / 2 - 8); g.shadowBlur = 0;
       g.globalAlpha = 1;
     }
   }
