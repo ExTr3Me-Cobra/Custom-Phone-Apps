@@ -647,7 +647,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 133;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 134;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1545,6 +1545,7 @@ class Engine {
     this.early = Math.floor(early * stretch); this.late = Math.floor(late * stretch);
     this.perfectWithin = Math.floor(70 * stretch * keySize); this.greatWithin = Math.floor(140 * stretch * keySize);
     this.ease = keySize <= 0.5 ? Math.floor(10 * stretch) : 0;      // Expert: a tap that is early gets this much more room for a Perfect and a Great
+    this.stretch = stretch; this.grace = 0; this.drawn = null;
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
     this.life = 100;      // runs out on mistakes, comes back on hits; at nothing the run has failed (see frame)
     this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
@@ -1595,13 +1596,15 @@ class Engine {
   }
   streakPoints(base) { return Math.floor(base * (100 + Math.min(this.combo, 100)) / 100); }
   update(now) {
+    // A tap reaches the game a little after the finger landed, and later still after a stutter: a tile is only given up once that has had time.
+    this.grace = Math.min(150 * this.stretch, Math.max(30 * this.stretch, now - (this.drawn == null ? now : this.drawn))); this.drawn = now;
     this.clock = now;
     if (this.goldAt != null && this.goldState === 0 && now > this.goldAt + this.goldWithin) this.goldState = 2;      // it went by
     for (const s of this.strikes) if (s.state === 0 && now > s.t + this.strikeWithin) s.state = 2;
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
-      if (tile.state === PENDING && now > tile.t + this.late * (this.tiny(tile) ? 0.5 : 1)) {
+      if (tile.state === PENDING && now > tile.t + this.late * (this.tiny(tile) ? 0.5 : 1) + this.grace) {
         tile.state = MISSED; tile.at = now; this.resolved++; this.missedTiles++; this.miss(tile.lane, now, 60);
       } else if (tile.state === HOLDING && tile.slide) this.follow(tile, now);
       else if (tile.state === HOLDING && now >= tile.t + tile.hold) this.finishHold(tile, tile.hold);
@@ -1618,6 +1621,7 @@ class Engine {
       if (tile.t - this.early > now) break;
       if (tile.lane === lane && tile.state === PENDING) {
         const half = this.tiny(tile) ? 0.5 : 1; if (tile.t - this.early * half > now) break;
+        if (now > tile.t + this.late * half) continue;      // too late for this one
         const off = Math.abs(now - tile.t), ease = now < tile.t ? this.ease : 0; (this.offs || (this.offs = [])).push(now - tile.t);
         const judge = off <= (this.perfectWithin + ease) * half ? 1 : off <= (this.greatWithin + ease) * half ? 2 : 3;
         this.sparks.push([lane, judge]);
@@ -1650,7 +1654,8 @@ class Engine {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
       if (tile.state === HOLDING && tile.pointer === pointer) {
-        if (tile.slide) { this.follow(tile, now); if (tile.state === HOLDING) this.dropSlide(tile, now); }
+        if (tile.slide) { this.follow(tile, now); if (tile.state !== HOLDING) continue;
+          if (tile.crossed >= Math.abs(tile.to - tile.lane)) { tile.reached = true; this.finishHold(tile, tile.hold); } else this.dropSlide(tile, now); }      // every lane was reached: the rest is given
         else this.finishHold(tile, Math.max(0, Math.min(tile.hold, now - tile.t)));
       }
     }
@@ -1689,19 +1694,20 @@ class Engine {
   follow(tile, now) {
     const steps = Math.abs(tile.to - tile.lane), way = tile.to > tile.lane ? 1 : -1;
     while (tile.state === HOLDING && tile.crossed < steps) {
-      const due = tile.t + Math.floor(tile.hold * (tile.crossed + 1) / steps);
+      // The band's middle passes into the next lane halfway through a step: from there to the step's end is the right time.
+      const due = tile.t + Math.floor(tile.hold * (tile.crossed + 0.5) / steps), end = tile.t + Math.floor(tile.hold * (tile.crossed + 1) / steps);
       const lane = tile.lane + way * (tile.crossed + 1);
-      if (now > due + this.greatWithin) { this.dropSlide(tile, now); return; }
+      if (now > end + this.greatWithin) { if (now > end + this.greatWithin + this.grace) this.dropSlide(tile, now); return; }
       if (tile.fingerLane !== lane || now < due - this.greatWithin) return;
       tile.crossed++;
-      const perfect = Math.abs(now - due) <= this.perfectWithin;
+      const perfect = now >= due - this.perfectWithin && now <= end + this.perfectWithin;
       this.sparks.push([lane, perfect ? 1 : 2]); this.life = Math.min(100, this.life + 2);
       this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
       this.add(this.streakPoints(60));
       this.clean(now, perfect);
       this.flashAt[lane] = now; this.flashBad[lane] = false;
     }
-    if (tile.state === HOLDING && tile.crossed >= steps) { tile.reached = true; this.finishHold(tile, tile.hold); }
+    if (tile.state === HOLDING && tile.crossed >= steps && now >= tile.t + tile.hold) { tile.reached = true; this.finishHold(tile, tile.hold); }
   }
   dropSlide(tile, now) {
     tile.state = HELD; tile.held = Math.max(0, Math.min(tile.hold, now - tile.t)); tile.pointer = -1;
@@ -1892,10 +1898,10 @@ function quicker(buffer, rate) {
   const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(6.2832 * i / N);
   const a = src[0]; let prev = 0;
   for (let k = 0; k < frames; k++) {
-    const want = Math.round(k * Ha); let at = want;
+    const want = Math.round(k * Ha + (rate - 1) * Hs); let at = want;      // piece by piece by their middles, so nothing is heard late
     if (k > 0) {
       // What would have followed the last piece naturally; pick the nearby start that looks most like it.
-      const natural = prev + Hs; let best = -Infinity;
+      const natural = prev + Hs; let best = 1e-9;
       for (let d = -reach; d <= reach; d += 2) {
         const cand = want + d; if (cand < 0 || cand + N >= n || natural + Hs >= n) continue;
         let sum = 0; for (let i = 0; i < Hs; i += 8) sum += a[cand + i] * a[natural + i];
@@ -1954,17 +1960,62 @@ function begin(fromMs) {
   p.counting = fromMs <= 0;            // a fresh start gets the count; carrying on after a pause only a short run-up
   const at = ctx.currentTime + (p.counting ? COUNT_MS : LEAD_MS) / 1000, from = Math.max(0, fromMs) / 1000 / p.rate;
   src.start(at, from);
-  p.source = src; p.startAt = at - from; p.delay = null; p.delaySet = false;
+  p.source = src; p.startAt = at - from; p.soundAt = at; p.readFrom = performance.now() + 500; p.movedAt = 0;
+  // A hum too quiet to hear keeps the sound output awake through the count and the song, so what it says of its delay is current.
+  const hum = ctx.createOscillator(), low = ctx.createGain(); hum.frequency.value = 80; low.gain.value = 0.002; hum.connect(low); low.connect(ctx.destination); hum.start(); p.hum = hum;
+  // A call or another app can take the sound away while the game is in view.
+  ctx.onstatechange = () => { if (play !== p || p.paused || p.over || document.hidden || ctx.state === 'running') return; if (p.duel) Promise.resolve(ctx.resume()).catch(() => {}); else pause(); };
 }
 /** Where the song is now, in ms, as the ear hears it: the sound clock, less the delay of the output and the player's own setting. */
 function songNow() {
-  const p = play;
-  // The delay the browser reports for its sound output wanders while a song plays on some phones, which would make
-  // the tiles creep against the music. So it is read once the sound has settled and then held for the whole song.
-  const told = (ctx.outputLatency || ctx.baseLatency || 0) * 1000, since = ctx.currentTime - p.startAt;
-  if (p.delay == null || (!p.delaySet && since > -0.4)) { p.delay = told; p.delaySet = since > -0.4; }
-  p.delayLow = Math.min(p.delayLow == null ? told : p.delayLow, told); p.delayHigh = Math.max(p.delayHigh || 0, told);
-  return ((soundClock() - p.startAt) * 1000 - p.delay - p.offset) * p.rate;
+  const p = play; lagStep(p);
+  return ((soundClock() - p.startAt) * 1000 - p.delay - p.offset) * p.rate + (p.song.lesson == null ? TILES_LATE : 0);
+}
+// The level maker puts tiles and beats this much after the sounds they belong to (measured on the whole library, in ms of the song).
+const TILES_LATE = 9;
+// How late the phone says its sound comes out. A single reading jumps about, and at times reads 0, so many are kept and
+// the middle one is used: here and in the tap test alike, so that both mean the same thing.
+const lagSeen = { at: 0, list: [] };
+function lagRead() {
+  const t = performance.now(); if (t - lagSeen.at < 40) return false;
+  lagSeen.at = t; const v = told(); if (v != null) lagSeen.list.push([t, v]);
+  while (lagSeen.list.length && lagSeen.list[0][0] < t - 4000) lagSeen.list.shift();
+  return true;
+}
+const lagMiddle = from => { const v = lagSeen.list.filter(x => x[0] >= from).map(x => x[1]).sort((a, b) => a - b); return v.length >= 5 ? v[v.length >> 1] : null; };
+const lagBase = () => (ctx && ctx.baseLatency || 0) * 1000;      // for phones that say nothing
+// The sound timing of each output this phone has been set for (its speaker, earbuds), known by how late it says it is: { d, o }.
+const DEVICE_MS = 40, sameOut = (a, b) => Math.abs(a - b) < Math.max(DEVICE_MS, Math.min(a, b) * 0.3);
+const outs = () => stored('outs', null) || (localStorage.testedLag ? [{ d: +localStorage.testedLag, o: prefs.offset }] : []);
+const outFind = d => outs().filter(x => sameOut(x.d, d)).sort((a, b) => Math.abs(a.d - d) - Math.abs(b.d - d))[0] || null;
+/** Keeps [o] as the sound timing in use, and for the output that is [d] ms late, where the phone says so. */
+function outKeep(d, o) {
+  const was = d == null ? null : outFind(d), list = outs().filter(x => !was || x.d !== was.d); prefs.offset = o;
+  if (d == null) { keep('outs', list); localStorage.removeItem('testedLag'); return; }
+  list.push({ d: Math.round(d), o }); keep('outs', list.slice(-5)); localStorage.testedLag = Math.round(d);
+}
+/** The output that is [d] ms late is in use now: takes up its own sound timing. Says whether it is a known one. */
+function outUse(d) { const x = outFind(d); if (!x) return false; if (prefs.offset !== x.o) prefs.offset = x.o; localStorage.testedLag = x.d; return true; }
+/** Settles the delay of this song during its first moments and then holds it, so tiles never creep against the music.
+ *  Only a big change that lasts (earbuds connected or gone) is followed. */
+function lagStep(p) {
+  const t = performance.now(), first = p.delay == null;
+  if (first) { const m = lagMiddle(t - 1000), v = m != null ? m : told(); p.delay = p.delayTo = v != null ? v : lagBase(); p.offsetTo = p.offset; p.lagAt = t; }
+  if (lagRead()) {
+    const v = told(); if (v != null) { p.delayLow = Math.min(p.delayLow == null ? v : p.delayLow, v); p.delayHigh = Math.max(p.delayHigh || 0, v); }
+    const take = m => { p.delayTo = m; if (outUse(m)) p.offsetTo = prefs.offset; else if (localStorage.testedAt && !sessionStorage.askedOut) retest = true; };
+    if (!p.delaySet) {
+      const m = lagMiddle(p.readFrom); if (m != null) p.delayTo = m;
+      if (ctx.currentTime > p.soundAt + 1) { p.delaySet = true; if (m != null) take(m); }
+      else if (m != null) { const x = outFind(m); if (x) p.offsetTo = x.o; }
+    } else {
+      const m = lagMiddle(t - 2000);
+      if (m == null || Math.abs(m - p.delayTo) < 60 || sameOut(m, p.delayTo)) p.movedAt = 0;
+      else if (!p.movedAt) p.movedAt = t; else if (t - p.movedAt > 1500) { p.movedAt = 0; take(m); }
+    }
+  }
+  const k = 1 - Math.exp(-(t - p.lagAt) / 150); p.lagAt = t;      // moves over smoothly, never with a jump
+  p.delay += (p.delayTo - p.delay) * k; p.offset += (p.offsetTo - p.offset) * k;
 }
 /** The sound clock, in seconds, made smooth. Many phones only move it on in steps of several thousandths of a
  *  second, which at 120 pictures a second would show the same moment twice and then jump. So the phone's own
@@ -1978,14 +2029,16 @@ function soundClock() {
   tick.at = fine;
   return (fine + tick.gap) / 1000;
 }
-function stopSound() { try { play.source.onended = null; play.source.stop(); } catch (e) {} }
+function stopSound() { try { play.hum.stop(); } catch (e) {} try { play.source.onended = null; play.source.stop(); } catch (e) {} }
 function pause() {
   const p = play; if (!p || p.paused || p.over) return;
   if (p.duel) { duelAsk(); return; }      // a 1v1 cannot be paused, only left
   p.paused = true; p.pausedAt = songNow(); stopSound();
   p.engine.letGo(p.pausedAt);      // a tile being held ends here: it is not finished for you while the game is paused
   shade('<h2>Paused</h2><button id="go">Carry on</button><button class="line" id="again">Start again</button><button class="line" id="quit">Back to songs</button>');
-  $('go').onclick = () => { shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); requestAnimationFrame(frame); };
+  $('go').onclick = async () => {      // the sound may have been taken away by a call: it is woken first
+    $('go').disabled = true; await Promise.race([Promise.resolve(ctx.resume()).catch(() => {}), new Promise(ok => setTimeout(ok, 1500))]);
+    if (play !== p || !p.paused) return; shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); requestAnimationFrame(frame); };
   $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
   if (p.song.lesson != null && !localStorage.tutorialDone) $('quit').remove();   // the first tutorial has to be finished
@@ -2024,7 +2077,8 @@ async function finish() {
   const old = (p.song.best || {})[p.scoreKey];
   const isBest = !old || e.score > old.score;
   // The log of every game. A best from before this log existed is written into it at the moment it is beaten.
-  const about = { song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '', ms: p.totalMs };      // ms: how long the song is
+  const taps = (e.offs || []).slice().sort((a, b) => a - b);
+  const about = { sync: [Math.round(p.delay), Math.round(p.offset), taps.length ? Math.round(taps[taps.length >> 1] / p.rate) : 0], song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '', ms: p.totalMs };      // ms: how long the song is; sync: the delay and setting used, and how late the taps typically were
   if (isBest && old && !old.logged) logPlay({ ...about, score: old.score, accuracy: old.accuracy || 0, stars: old.stars || 0, earlier: true, at: Date.now() - 1 });
   logPlay({ ...about, score: e.score, accuracy: e.accuracy, stars: e.stars, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps,
     tiles: (((p.song.levels || {}).levels || {})[p.diff] || []).length, best: isBest, by: localStorage.who || '', at: Date.now() });
@@ -2048,7 +2102,7 @@ async function finish() {
   $('quit').onclick = quit;
   // How the taps sat against the music over the whole song: if they lean one way, the sound timing is off by that much.
   // Only Cobra sees this readout and the button that changes the timing.
-  if (boss() && p.delayHigh - p.delayLow >= 15) $('lean').textContent = 'This phone reported its sound delay moving between ' + Math.round(p.delayLow) + ' and ' + Math.round(p.delayHigh) + ' ms during the song. ';
+  if (boss()) $('lean').textContent = 'Sound delay used: ' + Math.round(p.delay) + ' ms' + (p.delayHigh - p.delayLow >= 15 ? ' (the phone said ' + p.delayLow + ' to ' + p.delayHigh + ')' : '') + ', your setting: ' + Math.round(p.offset) + ' ms. ';
   const offs = (e.offs || []).slice().sort((a, b) => a - b);
   if (boss() && offs.length >= 20) {
     const lean = Math.round(offs[offs.length >> 1] / p.rate);
@@ -2450,14 +2504,15 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
 // ---------------------------------------------------------------- touch
 let safeTop = 0, safeBot = 0;
 function laneOf(x) { return Math.max(0, Math.min(LANES - 1, Math.floor(x / W * LANES))); }
+/** How long ago, in ms, a touch really happened: it reaches the page a few ms after the finger moved. */
+const lagOf = ev => { const v = performance.now() - ev.timeStamp; return v > 0 && v < 1000 ? Math.min(300, v) : 0; };
+const touchTime = ev => songNow() - lagOf(ev) * play.rate;
 canvas.addEventListener('pointerdown', ev => {
   ev.preventDefault();
   const p = play; if (!p || p.paused || p.over) return;
   try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
   if (ev.clientY < safeTop + 70 && ev.clientX > W - 70) { pause(); return; }
-  // A touch reaches the page a few ms after the finger landed; judge it by when it landed.
-  const lag = Math.max(0, Math.min(100, performance.now() - ev.timeStamp));
-  const now = songNow() - lag * p.rate, e = p.engine;
+  const now = touchTime(ev), e = p.engine;      // judged by when the finger landed
   const laneF = Math.max(0, Math.min(LANES - 0.001, ev.clientX / W * LANES)), lane = Math.floor(laneF), frac = laneF - lane;
   const hit = e.tap(ev.pointerId, lane, now) || (frac < 0.24 && lane > 0 && e.tap(ev.pointerId, lane - 1, now)) || (frac > 0.76 && lane < LANES - 1 && e.tap(ev.pointerId, lane + 1, now));
   if (!hit && now > -600) e.wrongTap(lane, now);
@@ -2467,10 +2522,11 @@ canvas.addEventListener('pointermove', ev => {
   // A slide only follows a finger that stays on the perfect line: within about a key's height of it.
   const reach = Math.max(Math.min(H * 0.12, W / LANES * 1.2) * 0.9, 56);
   const onLine = Math.abs(ev.clientY - H * p.line - slopeOf(p, songNow()) * (ev.clientX - W / 2)) <= reach;
-  p.engine.drag(ev.pointerId, onLine ? laneOf(ev.clientX) : -1, songNow());
-  p.engine.wiggle(ev.pointerId, ev.clientX, songNow());
+  const now = touchTime(ev);
+  p.engine.drag(ev.pointerId, onLine ? laneOf(ev.clientX) : -1, now);
+  p.engine.wiggle(ev.pointerId, ev.clientX, now);
 });
-for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, songNow()); });
+for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, touchTime(ev)); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) return duelWatch(true); if (play && play.duel) duelMine('left'); else pause(); allUnready(); });
 addEventListener('pagehide', () => { if (play && play.duel) duelMine('left'); allUnready(); });
@@ -3689,7 +3745,7 @@ $('openSettings').onclick = () => {
     $('lineV').textContent = prefs.line; $('thickV').textContent = prefs.thick; $('thickShow').style.height = prefs.thick + 'px';
     const o = prefs.offset; $('offsetV').textContent = o === 0 ? 'no change' : o > 0 ? `tiles ${o} ms later` : `tiles ${-o} ms earlier`;
   };
-  for (const k of ['line', 'thick', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { prefs[k] = +ev.target.value; sync(); }; }
+  for (const k of ['line', 'thick', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { const v = +ev.target.value; if (k === 'offset') outKeep(localStorage.testedLag ? +localStorage.testedLag : null, v); else prefs[k] = v; sync(); }; }
   sync();
 };
 $('settingsBack').onclick = showHome;
@@ -3701,7 +3757,7 @@ $('duck').checked = prefs.duck; $('duck').onchange = ev => { prefs.duck = ev.tar
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
 // first tap; how late the taps come after the clicks is how late the sound is heard.
-const CLICK_MS = 600, TEST_TAPS = 16;
+const CLICK_MS = 600, TEST_TAPS = 20, WARM_TAPS = 4;      // the first few only find the beat and are not counted
 let test = null;
 function tapStop() { if (!test) return; clearInterval(test.timer); test.nodes.forEach(o => { try { o.stop(); } catch (e) {} }); }
 /** Starts the clicks. They loop for as long as the test is open; counting starts with the first tap. */
@@ -3710,7 +3766,7 @@ function tapClicks() {
   // A hum too quiet to hear keeps Bluetooth earbuds awake, so they do not swallow the short clicks.
   const hum = ctx.createOscillator(), low = ctx.createGain(); hum.frequency.value = 80; low.gain.value = 0.002;
   hum.connect(low); low.connect(ctx.destination); hum.start(); mine.nodes.push(hum);
-  const more = () => {                       // keeps the next second of clicks lined up, for as long as the test runs
+  const more = () => { lagRead();            // keeps the next second of clicks lined up, for as long as the test runs
     while (mine.first + mine.next * CLICK_MS / 1000 < ctx.currentTime + 1.2) {
       const o = ctx.createOscillator(), v = ctx.createGain(), at = mine.first + mine.next * CLICK_MS / 1000;
       o.frequency.value = mine.next % 4 === 0 ? 1500 : 1000; v.gain.setValueAtTime(0, 0); v.gain.setValueAtTime(0.6, at); v.gain.exponentialRampToValueAtTime(0.001, at + 0.09);
@@ -3745,28 +3801,29 @@ function tapWake() {
 for (const k of ['pointerup', 'touchend', 'click']) addEventListener(k, () => { if (ctx && ctx.state !== 'running' && !play) Promise.resolve(ctx.resume()).catch(() => {}); tapWake(); }, true);
 /** Opens the tap test once every time the app is opened afresh. Says whether it did. */
 function firstTest() {
-  if (sessionStorage.tested) return false;
+  const old = localStorage.syncV !== '2'; localStorage.syncV = '2';      // set before the delay was read this way: it is set afresh once
+  if (sessionStorage.tested && !old) return false;
   // Reopened within half an hour of last being used, with a test already done: no test, unless the sound device turns out to have changed.
-  if (localStorage.testedAt && Date.now() - lastSeen < REOPEN_MS) { sessionStorage.tested = '1'; watchDevice = true; return false; }
+  if (!old && localStorage.testedAt && Date.now() - lastSeen < REOPEN_MS) { sessionStorage.tested = '1'; watchDevice = true; return false; }
+  if (old && localStorage.testedAt) tapWhy = 'Your sound is now measured more exactly, so this needs doing once more.';
   tapFirst = true; tapIntro(); return true;
 }
-const REOPEN_MS = 30 * 60000, DEVICE_MS = 40;
+const REOPEN_MS = 30 * 60000;
 let watchDevice = false, retest = false, tapWhy = '';
 /** How late this phone says its sound comes out, in ms, or null where the phone does not say. Earbuds and the speaker differ. */
-const told = () => ctx && ctx.state === 'running' && ctx.outputLatency > 0 ? Math.round(ctx.outputLatency * 1000) : null;
+const told = () => { const v = ctx && ctx.state === 'running' ? Math.round(ctx.outputLatency * 1000) : 0; return v > 0 ? v : null; };
 const lastSeen = +localStorage.seen || 0;      // when the app was last in use before this open
 const seen = () => { localStorage.seen = Date.now(); };
 seen(); setInterval(seen, 20000); addEventListener('pagehide', seen); document.addEventListener('visibilitychange', seen);
 /** Opens the tap test when the sound device has changed, as soon as no song is being played. */
 function deviceTest() {
   if (!retest || play || busy || test || !$('home').classList.contains('on')) return;
-  retest = false; tapFirst = true; tapWhy = 'Your sound device looks like it changed.'; tapIntro();
+  retest = false; sessionStorage.askedOut = '1'; tapFirst = true; tapWhy = 'Your sound device looks like it changed.'; tapIntro();
 }
-/** Compares the sound delay the phone reports now with the one at the last tap test. */
+/** Looks which output is in use now: a known one brings its own sound timing, for a new one the tap test opens. */
 function deviceCheck() {
-  const now = told(), then = localStorage.testedLag;
-  if (now == null || then == null || then === '') return;
-  if (Math.abs(now - +then) >= DEVICE_MS) { retest = true; deviceTest(); }
+  const now = told(); if (now == null || play || test || !outs().length) return;
+  if (outUse(now)) retest = false; else if (!sessionStorage.askedOut) { retest = true; deviceTest(); }
 }
 // After a skipped test the first touch wakes the sound, and a moment later the phone can say how late it is.
 addEventListener('pointerup', () => {
@@ -3782,26 +3839,26 @@ $('tapPad').onpointerdown = ev => {
   ev.preventDefault();
   if ($('tapPad').disabled) return;
   if (!test) { tapWake(); return; }      // the clicks start once the phone allows sound; counting starts with the next tap
-  const lag = Math.max(0, Math.min(100, performance.now() - ev.timeStamp));
-  test.taps.push((ctx.currentTime - test.first) * 1000 - lag);
+  lagRead(); test.taps.push((ctx.currentTime - test.first) * 1000 - lagOf(ev));
   $('tapCount').textContent = test.taps.length + '/' + TEST_TAPS;
   if (test.taps.length >= TEST_TAPS) tapResult();
 };
 function tapResult() {
   tapStop();
-  // Each tap against the click nearest to it. Every tap counts.
-  const late = test.taps.map(t => t - Math.round(t / CLICK_MS) * CLICK_MS).sort((a, b) => a - b);
+  // Each tap against its click: from 150 ms ahead of it to 450 after, as sound can be very late but hands are only a little early.
+  const late = test.taps.slice(WARM_TAPS).map(t => t - Math.floor((t + 150) / CLICK_MS) * CLICK_MS).sort((a, b) => a - b);
   $('tapPad').disabled = true; $('tapPad').textContent = 'Finished'; $('tapAgain').hidden = false; $('tapDone').hidden = !tapFirst;
   if (tapFirst) sessionStorage.tested = '1';      // greyed, so another test cannot start by accident
-  localStorage.testedAt = Date.now(); const lagNow = told(); if (lagNow == null) localStorage.removeItem('testedLag'); else localStorage.testedLag = lagNow;     // what a later open is compared with
   const heard = late[late.length >> 1], spread = late[Math.floor(late.length * 0.8)] - late[Math.floor(late.length * 0.2)];
-  const known = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
+  const says = lagMiddle(0), known = says != null ? says : lagBase(), uneven = spread > 90;
   const o = Math.max(-300, Math.min(400, Math.round((heard - known) / 5) * 5));
-  prefs.offset = o;
-  $('tapNote').textContent = 'Your taps came ' + Math.round(heard) + ' ms after the clicks' + (spread > 90 ? ', but they were uneven, so do it again for a better reading' : '') + '. ' +
-    (known >= 3 ? 'This phone already allows for ' + Math.round(known) + ' ms of that by itself, so the rest is what gets set. ' : '') +
-    'Sound timing is now ' + (o === 0 ? 'no change' : o > 0 ? 'tiles ' + o + ' ms later' : 'tiles ' + -o + ' ms earlier') + '.';
   $('tapCount').style.color = '#2ee66b'; test = null;
+  // An uneven test does not replace a good one from before; with none from before it is still better than nothing.
+  if (uneven && (says != null ? outFind(says) : localStorage.testedAt)) { if (says != null) outUse(says); $('tapCount').style.color = '#ffd23c'; $('tapNote').textContent = 'Those taps were too uneven to use, so your sound timing was left as it was. Tap Again for another try.'; return; }
+  localStorage.testedAt = Date.now(); outKeep(says, o);
+  $('tapNote').textContent = 'Your taps came ' + Math.round(heard) + ' ms after the clicks' + (uneven ? ', but they were uneven, so do it again for a better reading' : '') + '. ' +
+    (known >= 3 ? 'This phone already allows for ' + Math.round(known) + ' ms of that by itself, so the rest is what gets set. ' : '') +
+    'Sound timing is now ' + (o === 0 ? 'no change' : o > 0 ? 'tiles ' + o + ' ms later' : 'tiles ' + -o + ' ms earlier') + (says != null ? ', for this earbud or speaker' : '') + '.';
 }
 
 // Moving the perfect line: the real play screen with a line to drag.
