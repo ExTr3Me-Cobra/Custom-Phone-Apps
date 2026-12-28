@@ -49,6 +49,7 @@
   .diff .lead { display: flex; align-items: center; min-width: 0; }
   .diff .tiles { text-align: right; }
   .diff small b { display: block; font-size: 15px; font-weight: 800; }
+  .diff .mini { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; vertical-align: -3px; margin-right: 4px; background: #1c2a22; }
   #game { padding: 0; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
   #shade { position: absolute; inset: 0; background: rgba(10,15,12,.97); display: none; flex-direction: column; align-items: center;
@@ -233,7 +234,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 40;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 41;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1271,7 +1272,7 @@ function showSheet(s) {
     const b = document.createElement('button'); b.className = 'diff'; const best = (s.best || {})[d + (prefs.fast ? '@1.5' : '')];
     const lead = (leaders[s.id] || {})[d + (prefs.fast ? '@1.5' : '')];
     b.innerHTML = `<span>${LABEL[d]}</span><span class="lead">${lead ? crowned(lead, 26) + '<em>' + lead.score + '</em>' : ''}</span>` +
-      `<small>${lead && lead.who === me() ? (lead.second ? '2nd: ' + esc(lead.second.name) + '<b>' + lead.second.score + '</b>' : '2nd place<b>none yet</b>')
+      `<small>${lead && lead.who === me() ? ('2nd Best<b>' + (lead.second ? `<img class="mini" src="${faceOf(lead.second.who)}" title="${esc(lead.second.name)}" alt="">` + lead.second.score : 'none yet') + '</b>')
         : best ? 'Your Best<b>' + best.score + '</b>' : ''}</small><small class="tiles"><b>${notes.length}</b>tiles</small>`;
     b.onclick = () => startPlay(s, d);
     $('diffs').appendChild(b);
