@@ -66,16 +66,55 @@
   label { display: block; margin-top: 16px; font-weight: 600; }
   input[type=range] { width: 100%; accent-color: #2ee66b; }
   .gold { color: #f5d547; font-weight: 700; }
-  /* The celebration after a song: a card that pops in, with confetti falling behind it. */
-  #cheer { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.72); display: none; align-items: center; justify-content: center; padding: 24px; overflow: hidden; }
-  #cheer.on { display: flex; }
-  #cheer .card { position: relative; background: #131c17; border: 2px solid #f5d547; border-radius: 22px; padding: 22px 20px 16px; width: 100%; max-width: 340px; text-align: center; animation: pop .45s cubic-bezier(.2,1.5,.4,1) both; box-shadow: 0 0 40px rgba(245,213,71,.35); }
-  #cheer.mine .card { border-color: #2ee66b; box-shadow: 0 0 40px rgba(46,230,107,.35); }
-  #cheer h2 { margin: 10px 0 4px; font-size: 26px; color: #f5d547; } #cheer.mine h2 { color: #2ee66b; }
-  #cheer .big { font-size: 40px; font-weight: 800; margin: 8px 0 2px; }
-  #cheer .conf { position: absolute; top: -20px; width: 9px; height: 15px; border-radius: 2px; animation: fall linear infinite; }
-  @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  /* The celebrations after a song. Moving up the leaderboard is gold: spinning rays, fireworks, confetti, a crown that
+     drops in. A new best of one's own is green: rings that pulse out, bars and arrows that rise, a card that climbs in. */
+  #cheer { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.78); display: none; align-items: center; justify-content: center; padding: 24px; overflow: hidden; }
+  #cheer.on { display: flex; animation: dimIn .3s both; }
+  @keyframes dimIn { from { background: rgba(0,0,0,0); } }
+  #cheer .card { position: relative; z-index: 3; background: #131c17; border: 2px solid #f5d547; border-radius: 22px; padding: 22px 20px 16px; width: 100%; max-width: 340px; text-align: center; }
+  #cheer h2 { margin: 10px 0 4px; font-size: 26px; }
+  #cheer .big { font-size: 44px; font-weight: 800; margin: 8px 0 2px; font-variant-numeric: tabular-nums; }
+  #cheer .conf { position: absolute; top: -20px; width: 9px; height: 15px; border-radius: 2px; animation: fall linear infinite; z-index: 2; }
   @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+  /* gold: up the leaderboard */
+  #cheer.up .card { animation: slam .7s cubic-bezier(.2,1.6,.35,1) both, glow 1.6s ease-in-out .7s infinite; }
+  @keyframes slam { 0% { transform: scale(2.6) rotate(-8deg); opacity: 0; } 55% { transform: scale(.92) rotate(2deg); opacity: 1; } 75% { transform: scale(1.05) rotate(-1deg); } 100% { transform: scale(1) rotate(0); } }
+  @keyframes glow { 0%, 100% { box-shadow: 0 0 30px rgba(245,213,71,.35); } 50% { box-shadow: 0 0 70px rgba(245,213,71,.8); } }
+  #cheer .rays { position: absolute; left: 50%; top: 50%; width: 220vmax; height: 220vmax; margin: -110vmax 0 0 -110vmax; z-index: 1;
+    background: repeating-conic-gradient(rgba(245,213,71,.20) 0 9deg, transparent 9deg 18deg); animation: spin 14s linear infinite, raysIn .9s ease-out both;
+    -webkit-mask-image: radial-gradient(circle, #000 0, transparent 55%); mask-image: radial-gradient(circle, #000 0, transparent 55%); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes raysIn { from { opacity: 0; } }
+  #cheer .boom { position: absolute; width: 0; height: 0; z-index: 2; }
+  #cheer .boom i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; opacity: 0; animation: spark 1.9s ease-out infinite; animation-delay: inherit; }
+  @keyframes spark { 0% { transform: rotate(var(--a)) translateY(0) scale(1); opacity: 1; } 60% { opacity: 1; } 100% { transform: rotate(var(--a)) translateY(calc(var(--r) * -1)) scale(.2); opacity: 0; } }
+  #cheer.up h2 { background: linear-gradient(100deg, #f5d547 20%, #fff8c9 40%, #f5d547 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 1.8s linear infinite, titleIn .5s .45s both; }
+  @keyframes shine { from { background-position: 120% 0; } to { background-position: -130% 0; } }
+  @keyframes titleIn { from { transform: scale(.3); opacity: 0; } }
+  #cheer.up .who { animation: wobble 1.4s ease-in-out .9s infinite; }
+  #cheer.up .who i { animation: crownDrop .9s cubic-bezier(.3,1.7,.5,1) .6s both; }
+  @keyframes crownDrop { 0% { transform: translateY(-160px) rotate(-40deg) scale(2); opacity: 0; } 70% { opacity: 1; } }
+  @keyframes wobble { 0%, 100% { transform: rotate(-4deg) scale(1); } 50% { transform: rotate(4deg) scale(1.08); } }
+  #cheer.up .big { color: #fff; animation: thump .5s ease-in-out 1.5s 3; }
+  @keyframes thump { 50% { transform: scale(1.22); color: #f5d547; } }
+  /* green: a new best of one's own */
+  #cheer.mine .card { border-color: #2ee66b; animation: climb .7s cubic-bezier(.2,1.2,.3,1) both, glowG 1.6s ease-in-out .7s infinite; }
+  @keyframes climb { 0% { transform: translateY(80vh) scale(.8); opacity: 0; } 70% { transform: translateY(-14px) scale(1.02); opacity: 1; } 100% { transform: none; } }
+  @keyframes glowG { 0%, 100% { box-shadow: 0 0 26px rgba(46,230,107,.3); } 50% { box-shadow: 0 0 60px rgba(46,230,107,.75); } }
+  #cheer .ring { position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; border: 3px solid #2ee66b; border-radius: 50%; z-index: 1; opacity: 0; animation: ring 2.4s ease-out infinite; }
+  @keyframes ring { 0% { transform: scale(.4); opacity: .9; } 100% { transform: scale(7); opacity: 0; } }
+  #cheer .bar { position: absolute; bottom: 0; width: 7%; background: linear-gradient(#2ee66b, rgba(46,230,107,0)); border-radius: 8px 8px 0 0; z-index: 1; opacity: .5; transform-origin: bottom; animation: rise ease-in-out infinite alternate; }
+  @keyframes rise { from { transform: scaleY(.15); } to { transform: scaleY(1); } }
+  #cheer .arrow { position: absolute; bottom: -40px; z-index: 2; color: #9cf23a; font-size: 26px; font-weight: 900; animation: soar linear infinite; }
+  @keyframes soar { to { transform: translateY(-115vh); opacity: .2; } }
+  #cheer.mine h2 { color: #2ee66b; animation: titleUp .6s .4s both, pulseG 1.2s ease-in-out 1s infinite; }
+  @keyframes titleUp { from { transform: translateY(30px); opacity: 0; letter-spacing: 8px; } }
+  @keyframes pulseG { 50% { text-shadow: 0 0 18px rgba(46,230,107,.9); } }
+  #cheer.mine .face { animation: hop .8s ease-in-out .7s infinite; }
+  @keyframes hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-12px); } }
+  #cheer.mine .gain { display: inline-block; color: #9cf23a; font-weight: 800; animation: gainIn .5s 1.4s both, thumpG .6s ease-in-out 2s infinite; }
+  @keyframes gainIn { from { transform: translateY(20px) scale(.4); opacity: 0; } }
+  @keyframes thumpG { 50% { transform: scale(1.18); } }
   .who { position: relative; display: inline-block; width: 30px; height: 30px; flex: none; vertical-align: middle; }
   .who img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; background: #1c2a22; }
   .who i { position: absolute; left: 50%; top: -11px; width: 20px; height: 15px; margin-left: -10px; background: center / contain no-repeat; }
@@ -267,7 +306,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 50;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 51;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -384,12 +423,13 @@ async function people(t) {
 // Each song gets one broad genre. It is looked up by title and artist in Apple's public music catalogue (no key
 // needed), whose many genre names are folded into this short list; EDM takes in every electronic and dance style.
 // The answer is kept in the song's details in the library, so every device shows the same. Cobra can change it.
-const GENRES = ['Pop', 'Hip-Hop', 'Rock', 'Metal', 'EDM', 'R&B', 'Country & Folk', 'Latin', 'Classical', 'Jazz & Blues', 'Soundtrack', 'Other'];
+const GENRES = ['Pop', 'Hip-Hop', 'Fonk', 'Rock', 'Metal', 'EDM', 'R&B', 'Country & Folk', 'Latin', 'Classical', 'Jazz & Blues', 'Soundtrack', 'Other'];
 const FOLD = [
   [/metal|djent|grindcore|deathcore|screamo|post.?hardcore|thrash|breakcore/i, 'Metal'],
   [/soundtrack|\bscore\b|anime|video ?game|\bgame\b|musical|\btv\b|film|disney|children|vocaloid|j-?core/i, 'Soundtrack'],
   [/latin|reggaeton|urbano|salsa|bachata|regional mex|cumbia|baile|corrido|banda|mariachi/i, 'Latin'],
-  [/hip.?hop|\brap\b|rapper|\btrap\b|grime|drill|phonk|crunk|boom bap|memphis/i, 'Hip-Hop'],
+  [/phonk|fonk/i, 'Fonk'],
+  [/hip.?hop|\brap\b|rapper|\btrap\b|grime|drill|crunk|boom bap|memphis/i, 'Hip-Hop'],
   [/danc|electro|house|techno|trance|dubstep|drum.?(and|n|&).?bass|\bdnb\b|jungle|\bbass\b|riddim|garage|breakbeat|\bidm\b|\bedm\b|rave|hardstyle|happy hardcore|ambient|downtempo|synth|chiptune|future|glitch|big room|complextro|speedcore|club/i, 'EDM'],
   [/r&b|rnb|rhythm and blues|soul|funk|motown|disco|neo.?soul/i, 'R&B'],
   [/classical|opera|orchestra|baroque|\bpiano\b|chamber|symphon|romantic era|concerto/i, 'Classical'],
@@ -409,6 +449,7 @@ function vote(names) {
 /** A guess from the title and artist alone, for songs no catalogue knows. */
 function hinted(x) {
   const text = (x.title || '') + ' ' + (x.artist || '');
+  if (/phonk|fonk/i.test(text)) return 'Fonk';
   if (/d&b|dnb|drum ?(and|&|n) ?bass|dubstep|\bedm\b|techno|\bhouse\b|trance|hardstyle|\brave\b|bass ?boost|nightcore|riddim|\bvip\b/i.test(text)) return 'EDM';
   if (/\bost\b|soundtrack|theme (song|from)|opening|ending|beat saber|\banime\b/i.test(text)) return 'Soundtrack';
   if (/sonata|symphony|concerto|\bop\. ?\d|nocturne|prelude|fugue|étude|etude/i.test(text)) return 'Classical';
@@ -434,6 +475,18 @@ const artistsOf = text => (text || '').split(/,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeat
  * of the artist, and last the words of the title.
  */
 async function findGenre(x) {
+  const got = await findBroad(x);
+  // The music catalogue has no Fonk: it files those songs under hip-hop or dance. The second catalogue's artist tags tell them apart.
+  if (!got || !['Hip-Hop', 'EDM', 'Other'].includes(got.genre) || got.from === 'artist tags') return got;
+  if (/phonk|fonk/i.test((x.title || '') + ' ' + (x.artist || ''))) return { genre: 'Fonk', from: 'words' };
+  for (const name of artistsOf(x.artist).slice(0, 2)) try {
+    const doc = await ask('https://musicbrainz.org/ws/2/artist/?fmt=json&limit=3&query=' + encodeURIComponent('artist:"' + name + '"'));
+    const who = (doc.artists || []).find(o => plain(o.name) === name);
+    if (who && (who.tags || []).some(tg => /phonk/i.test(tg.name))) return { genre: 'Fonk', from: 'artist tags' };
+  } catch (e) {}
+  return got;
+}
+async function findBroad(x) {
   const title = plain(x.title), artists = artistsOf(x.artist), first = artists[0] || '';
   if (!title) return { genre: 'Other', from: 'nothing' };
   const byThem = r => { const a = plain(r.artistName); return !!a && artists.some(n => a.includes(n) || n.includes(a)); };
@@ -459,8 +512,8 @@ async function findGenre(x) {
   const guess = hinted(x); if (guess) return { genre: guess, from: 'words' };
   return reached ? { genre: 'Other', from: 'unknown' } : null;
 }
-const GENRE_V = 2;        // how well genres are worked out; an "Other" from an older way is looked up again
-const settled = o => !!o && GENRES.includes(o.genre) && (o.genre !== 'Other' || (o.genreV || 0) >= GENRE_V);
+const GENRE_V = 3;        // how well genres are worked out; an "Other" from an older way is looked up again
+const settled = o => !!o && GENRES.includes(o.genre) && (o.genre !== 'Other' || (o.genreV || 0) >= 2) && (!['Hip-Hop', 'EDM', 'Other'].includes(o.genre) || (o.genreV || 0) >= 3);     // 3: Fonk came in, so those three are looked at again
 /** Writes a song's genre on this device and into its details in the library. */
 async function setGenre(id, genre, t, from) {
   const mark = { genre, genreV: from === 'hand' ? 9 : GENRE_V, genreFrom: from || 'hand' };
@@ -476,13 +529,15 @@ const genreTried = new Set();
 async function genres(t) {
   let asked = 0;
   for (const x of await allSongs()) {
-    if (settled(x)) continue;
     const ms = t['songs/' + x.id + '/meta.json'];
-    try {
-      if (ms && !metaCache.has(ms)) metaCache.set(ms, await (await gh('/contents/songs/' + x.id + '/meta.json', { raw: true })).json());
-      const theirs = ms && metaCache.get(ms);
-      if (settled(theirs)) { await putSong({ ...x, genre: theirs.genre, genreV: theirs.genreV || GENRE_V }); continue; }
+    // The library's word comes first, and is read again whenever the song's details there change: a genre set on one device reaches the rest.
+    if (ms && x.metaSeen !== ms) try {
+      if (!metaCache.has(ms)) metaCache.set(ms, await (await gh('/contents/songs/' + x.id + '/meta.json', { raw: true })).json());
+      const theirs = metaCache.get(ms);
+      if (settled(theirs)) { await putSong({ ...x, genre: theirs.genre, genreV: theirs.genreV || GENRE_V, metaSeen: ms }); continue; }
+      await putSong({ ...x, metaSeen: ms });
     } catch (e) {}
+    if (settled(x)) continue;
     if (genreTried.has(x.id) || asked >= 4) continue;
     genreTried.add(x.id); asked++;
     const g = await findGenre(x); if (g) await setGenre(x.id, g.genre, t, g.from);
@@ -658,7 +713,7 @@ async function getFar(m, quiet) {
 }
 async function fetchFar(m) {
   if (busy) return; busy = true; failed.delete(m.id);
-  try { await getFar(m); busy = false; await showHome(); }
+  try { await getFar(m); busy = false; await homeAgain(); }
   catch (e) { busy = false; await listSongs(); say('Could not get that song: ' + e.message + '.'); }
 }
 const LINK = /https?:\/\/[^\s]*(spotify\.com|spotify\.link|youtube\.com|youtu\.be)[^\s]*/i;
@@ -701,7 +756,7 @@ async function addFromLink(text) {
   try { note = await askPc({ link: m[0] }); } catch (e) { note = 'Could not ask your PC: ' + e.message + '.'; }
   marking = false; pending = null;
   busy = false; $('add').disabled = $('addLink').disabled = false;
-  await showHome();
+  await homeAgain();
   if (note) say(note);
 }
 /** Swaps a song for another of the YouTube sources the PC found for it. The old one leaves the library and this device. */
@@ -712,7 +767,7 @@ async function useSource(song, src) {
   try { note = await askPc({ link: 'https://youtu.be/' + src.video, replaces: song.id, by: song.by || localStorage.who || '', title: song.title, artist: song.artist, cover: song.cover || undefined }, { sources: song.sources, video: src.video }); }
   catch (e) { note = 'Could not ask your PC: ' + e.message + '.'; }
   marking = false; pending = null;
-  busy = false; await showHome();
+  busy = false; await homeAgain();
   if (note) say(note);
 }
 const PICK_MS = 5 * 60000;      // how long after a song is added its source can still be changed
@@ -1090,14 +1145,37 @@ async function finish() {
 const NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 /** The celebration over the results: for moving up the leaderboard (place and who was passed), or for a new best of one's own. */
 function cheer(o) {
-  const el = $('cheer'), up = o.place != null, hues = up ? ['#f5d547', '#2ee66b', '#ffffff', '#ff8a3d'] : ['#2ee66b', '#9cf23a', '#ffffff'];
-  let bits = ''; for (let i = 0; i < 46; i++) bits += `<i class="conf" style="left:${Math.round(Math.random() * 100)}%;background:${hues[i % hues.length]};animation-duration:${(2 + Math.random() * 2.2).toFixed(2)}s;animation-delay:${(-Math.random() * 3).toFixed(2)}s"></i>`;
+  const el = $('cheer'), up = o.place != null, rnd = (a, b) => a + Math.random() * (b - a);
+  let back = '';
+  if (up) {
+    const hues = ['#f5d547', '#2ee66b', '#ffffff', '#ff8a3d', '#ff5fa2', '#5fd0ff'];
+    back += '<div class="rays"></div>';
+    for (let i = 0; i < 60; i++) back += `<i class="conf" style="left:${Math.round(rnd(0, 100))}%;background:${hues[i % hues.length]};animation-duration:${rnd(1.8, 4).toFixed(2)}s;animation-delay:${(-rnd(0, 3)).toFixed(2)}s"></i>`;
+    for (let k = 0; k < 7; k++) {       // fireworks: rings of sparks that burst again and again around the card
+      let sparks = ''; const hue = hues[k % hues.length], reach = Math.round(rnd(60, 120));
+      for (let j = 0; j < 14; j++) sparks += `<i style="--a:${Math.round(j * 360 / 14)}deg;--r:${reach}px;background:${hue};box-shadow:0 0 6px ${hue}"></i>`;
+      back += `<div class="boom" style="left:${Math.round(rnd(8, 92))}%;top:${Math.round(rnd(6, 90))}%;animation-delay:${(k * 0.27).toFixed(2)}s">${sparks}</div>`;
+    }
+  } else {
+    for (let k = 0; k < 4; k++) back += `<div class="ring" style="animation-delay:${(k * 0.6).toFixed(1)}s"></div>`;
+    for (let k = 0; k < 9; k++) back += `<div class="bar" style="left:${(k * 10.6 + 2).toFixed(1)}%;height:${Math.round(rnd(22, 60))}vh;animation-duration:${rnd(0.45, 1.1).toFixed(2)}s;animation-delay:${(-rnd(0, 1)).toFixed(2)}s"></div>`;
+    for (let k = 0; k < 14; k++) back += `<i class="arrow" style="left:${Math.round(rnd(2, 94))}%;font-size:${Math.round(rnd(18, 40))}px;animation-duration:${rnd(1.6, 3.4).toFixed(2)}s;animation-delay:${(-rnd(0, 3)).toFixed(2)}s;font-style:normal">▲</i>`;
+  }
   const names = up ? o.passed.slice(0, 3).map(x => esc(x.name)).join(', ') + (o.passed.length > 3 ? ' and ' + (o.passed.length - 3) + ' more' : '') : '';
-  const pic = up && o.place === 1 ? crowned({ who: me() }, 72) : `<img src="${faceOf(me())}" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`;
-  el.className = up ? 'on' : 'on mine';
-  el.innerHTML = bits + `<div class="card">${pic}<h2>${up ? (o.place === 1 ? 'You took 1st place!' : 'Up to ' + NTH(o.place) + ' place!') : 'New personal best!'}</h2>
-    <div class="dim">${up ? 'You passed ' + names : 'You beat your old score by ' + o.gain}</div><div class="big">${o.score}</div>
+  const pic = up && o.place === 1 ? crowned({ who: me() }, 76) : `<img class="face${up ? ' who' : ''}" src="${faceOf(me())}" style="width:76px;height:76px;border-radius:50%;object-fit:cover">`;
+  el.className = up ? 'on up' : 'on mine';
+  el.innerHTML = back + `<div class="card">${pic}<h2>${up ? (o.place === 1 ? 'You took 1st place!' : 'Up to ' + NTH(o.place) + ' place!') : 'New personal best!'}</h2>
+    <div class="dim">${up ? 'You passed ' + names : 'You beat your old score by <span class="gain">+' + o.gain + '</span>'}</div><div class="big" id="cheerScore">${up ? 0 : o.score - o.gain}</div>
     <button id="cheerOk" style="margin-top:12px">Nice</button></div>`;
+  // The score counts up: from nothing for a new place, from the old best for a personal best.
+  const from = up ? 0 : o.score - o.gain, began = performance.now(), wait = up ? 700 : 600, takes = 1100;
+  const tick = now => {
+    const at = $('cheerScore'); if (!at) return;
+    const f = Math.max(0, Math.min(1, (now - began - wait) / takes)), ease = 1 - Math.pow(1 - f, 3);
+    at.textContent = Math.round(from + (o.score - from) * ease);
+    if (f < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
   $('cheerOk').onclick = () => { el.className = ''; el.innerHTML = ''; };
   try { if (prefs.buzz && navigator.vibrate) navigator.vibrate(up ? [60, 50, 60, 50, 140] : [50, 40, 90]); } catch (e) {}
 }
@@ -1388,6 +1466,9 @@ function lessonDone(i, e) {
 
 // ---------------------------------------------------------------- the screens
 let current = null, busy = false;
+/** For work that finishes in the background (a song added, deleted, rebuilt): refreshes the main page only if the player is
+ *  still on it. Someone who has gone into a song or a game meanwhile is left where they are. */
+async function homeAgain() { if ($('home').classList.contains('on') && !play) await showHome(); }
 async function showHome() { show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); }
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
 async function listSongs() {
@@ -1424,8 +1505,8 @@ async function listSongs() {
         ev.stopPropagation();
         if (busy || !confirm('Delete "' + m.title + '" for everyone? Its sound, levels and scores are wiped from the library and from every device.')) return;
         busy = true; say('Deleting ' + m.title);
-        try { await wipe(m.id); far = far.filter(x => x.id !== m.id); busy = false; await showHome(); }
-        catch (e) { busy = false; await showHome(); say('Could not delete it: ' + e.message + '.'); }
+        try { await wipe(m.id); far = far.filter(x => x.id !== m.id); busy = false; await homeAgain(); }
+        catch (e) { busy = false; await homeAgain(); say('Could not delete it: ' + e.message + '.'); }
       };
       row.appendChild(del);
     }
@@ -1479,8 +1560,8 @@ $('genre').onchange = ev => { localStorage.genre = ev.target.value; listSongs();
 $('remove').onclick = async () => {
   if (!current || busy || !canDelete(current) || !confirm('Delete "' + current.title + '" for everyone? Its sound, levels and scores are wiped from the library and from every device.')) return;
   const song = current; busy = true; show('home'); say('Deleting ' + song.title);
-  try { await wipe(song.id); await dropSong(song.id); busy = false; await showHome(); }
-  catch (e) { busy = false; await showHome(); say('Could not delete it: ' + e.message + '. Nothing was removed from this device.'); }
+  try { await wipe(song.id); await dropSong(song.id); busy = false; await homeAgain(); }
+  catch (e) { busy = false; await homeAgain(); say('Could not delete it: ' + e.message + '. Nothing was removed from this device.'); }
 };
 // The green plus opens a small window with the two ways of adding a song.
 const adder = on => { $('adder').hidden = !on; $('adder').style.display = on ? 'flex' : 'none'; };
@@ -1511,7 +1592,7 @@ $('file').onchange = async ev => {
   }
   marking = false; pending = null;
   busy = false; $('add').disabled = false;
-  await showHome();
+  await homeAgain();
   if (bad.length) say(bad.join('\n'));
 };
 $('rate').onclick = () => { prefs.fast = !prefs.fast; showSheet(current); };
@@ -1519,8 +1600,8 @@ $('rebuildOne').onclick = async () => {
   if (!boss()) return;
   if (!current || busy || !confirm('Make the levels for "' + current.title + '" afresh? This changes them for everyone, and its best scores are cleared.')) return;
   busy = true; const song = current; show('home'); say('Rebuilding the levels for ' + song.title);
-  try { await rebuild(song, p => say('Rebuilding the levels for ' + song.title + ' (' + Math.round(p * 100) + '%)')); await showHome(); }
-  catch (e) { await showHome(); say('Could not rebuild that song: ' + (e.message || e)); }
+  try { await rebuild(song, p => say('Rebuilding the levels for ' + song.title + ' (' + Math.round(p * 100) + '%)')); await homeAgain(); }
+  catch (e) { await homeAgain(); say('Could not rebuild that song: ' + (e.message || e)); }
   busy = false;
 };
 $('rebuildAll').onclick = async () => {
@@ -1529,7 +1610,7 @@ $('rebuildAll').onclick = async () => {
   busy = true; show('home');
   const songs = (await allSongs()).sort((a, b) => (a.added || 0) - (b.added || 0)); let failed = 0;
   for (let i = 0; i < songs.length; i++) { say('Rebuilding levels: ' + (i + 1) + ' of ' + songs.length + '\n' + songs[i].title); try { await rebuild(songs[i]); } catch (e) { failed++; } }
-  busy = false; await showHome();
+  busy = false; await homeAgain();
   say((songs.length - failed) + ' rebuilt.' + (failed ? ' ' + failed + ' could not be.' : ''));
 };
 $('openSettings').onclick = () => {
