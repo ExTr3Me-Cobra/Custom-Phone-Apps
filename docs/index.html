@@ -497,7 +497,12 @@
 
 <div id="game" class="screen">
   <canvas id="c"></canvas>
-  <button id="lineDone" hidden style="position:absolute;left:16px;right:16px;bottom:calc(16px + var(--safe-bottom, env(safe-area-inset-bottom)));z-index:3">Done</button>
+  <div id="lineSet" hidden style="position:absolute;left:16px;right:16px;top:calc(12px + var(--safe-top, env(safe-area-inset-top)));z-index:3;padding:14px;border-radius:14px;background:#0a0f0c;border:1px solid #2c4034;text-align:center">
+    <div class="dim" id="lineSetNo"></div><h2 style="margin:4px 0 6px;font-size:20px">Set up your Perfect line</h2>
+    <div class="dim" style="line-height:1.4">Drag the line up or down to where your fingers are comfortable, then choose how thick it is. Both can be changed later in Settings.</div>
+    <label style="display:block;margin:12px 0 2px">Thickness: <span id="lineSetV"></span></label><input type="range" id="lineSetThick" min="1" max="12" step="1">
+  </div>
+  <button id="lineDone" hidden style="position:absolute;left:16px;right:16px;width:auto;margin:0;box-shadow:0 0 0 6px #0b120e;bottom:calc(16px + var(--safe-bottom, env(safe-area-inset-bottom)));z-index:3">Done</button>
   <div id="shade"></div>
   <div id="gameFire" class="fireMark"></div>
 </div>
@@ -640,7 +645,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 116;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 117;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2344,6 +2349,7 @@ const LESSONS = [
 ];
 /** The lessons this phone can do: the gold bar one needs a motion sensor that can be read. */
 const lessons = () => LESSONS.filter(L => !L.gold || motionOk);
+const lessonCount = () => lessons().length + 1;      // the last step sets up the Perfect line
 /** A plain piano-like tune for a lesson: one note for every tile, a rising run for every slide. */
 function lessonSound(notes) {
   const sr = ctx.sampleRate, last = notes[notes.length - 1], n = Math.ceil((last[0] + last[2] + 2200) / 1000 * sr);
@@ -2367,7 +2373,7 @@ function lessonSound(notes) {
 function showLesson(i) {
   const L = lessons()[i]; show('game'); g.clearRect(0, 0, canvas.width, canvas.height);
   const again = !!localStorage.tutorialDone;
-  shade(`<div class="dim">Tutorial · ${i + 1} of ${lessons().length}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">${L.text}</div>
+  shade(`<div class="dim">Tutorial · ${i + 1} of ${lessonCount()}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">${L.text}</div>
     <button id="go">Start</button>${again ? '<button class="line" id="quit">Back to songs</button>' : ''}`);
   $('go').onclick = () => {
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -2383,13 +2389,13 @@ function lessonDone(i, e) {
   const line = i === 2 ? `You hit ${hit} of ${total} and wobbled ${e.wiggles || 0} times.` : `You hit ${hit} of ${total}.`;
   const tip = good ? 'Nicely done.' : i === 2 ? 'Try again and shake your finger side to side while holding.' : 'Have another go, or move on.';
   if (L.gold && e.goldState !== 1) {      // the gold bar has to be caught before the tutorial goes on
-    shade(`<div class="dim">Tutorial · ${i + 1} of ${lessons().length}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">The gold bar got past you. Give the phone one quick, firm jerk just as the bar reaches the line.</div><button id="again">Try again</button>`);
+    shade(`<div class="dim">Tutorial · ${i + 1} of ${lessonCount()}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">The gold bar got past you. Give the phone one quick, firm jerk just as the bar reaches the line.</div><button id="again">Try again</button>`);
     $('again').onclick = () => showLesson(i); return;
   }
-  shade(`<div class="dim">Tutorial · ${i + 1} of ${lessons().length}</div><h2>${L.title}</h2><div class="big">${e.score}</div><div class="dim">${line} ${tip}</div>
-    <button id="next">${lastOne ? 'Finish the tutorial' : 'Next lesson'}</button><button class="line" id="again">Try again</button>`);
+  shade(`<div class="dim">Tutorial · ${i + 1} of ${lessonCount()}</div><h2>${L.title}</h2><div class="big">${e.score}</div><div class="dim">${line} ${tip}</div>
+    <button id="next">${lastOne ? 'Set up your line' : 'Next lesson'}</button><button class="line" id="again">Try again</button>`);
   $('again').onclick = () => showLesson(i);
-  $('next').onclick = () => { play = null; if (lastOne) { localStorage.tutorialDone = '1'; firstTest() || showHome(); } else showLesson(i + 1); };
+  $('next').onclick = () => { play = null; if (lastOne) { localStorage.tutorialDone = '1'; lineScreen(true); } else showLesson(i + 1); };
 }
 
 // ---------------------------------------------------------------- the screens
@@ -3398,30 +3404,45 @@ function tapResult() {
 }
 
 // Moving the perfect line: the real play screen with a line to drag.
-let lining = false;
-function lineScreen() {
-  lining = true; show('game'); shade(null); resize(); $('lineDone').hidden = false;
-  const paint = () => {
-    if (!lining) return;
+// From Settings it only moves the line. At the end of the tutorial (tour) it also sets how thick the line is, with
+// tiles falling through it, drawn as it looks in the game.
+let lining = false, lineTour = false;
+function lineScreen(tour) {
+  lineTour = tour === true; lining = true; show('game'); shade(null); resize(); $('lineDone').hidden = false; $('lineSet').hidden = !lineTour; $('lineDone').textContent = lineTour ? 'Finish the tutorial' : 'Done';
+  if (lineTour) { $('lineSetNo').textContent = `Tutorial · ${lessonCount()} of ${lessonCount()}`; $('lineSetThick').value = prefs.thick; $('lineSetV').textContent = prefs.thick; }
+  const turn = ++lineTurn;
+  const paint = now => {
+    if (!lining || turn !== lineTurn) return;
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
     const laneW = W / LANES, y = H * prefs.line / 100;
     g.fillStyle = '#0b120e'; g.fillRect(0, 0, W, H);
     g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1;
     for (let k = 1; k < LANES; k++) { g.beginPath(); g.moveTo(k * laneW, 0); g.lineTo(k * laneW, H); g.stroke(); }
     const th = laneW * 0.72;
-    g.fillStyle = '#2ee66b'; rr(laneW + 3, y - th / 2, laneW - 6, th, 10); g.fillStyle = '#fff'; circle(laneW * 1.5, y, 9);
-    g.fillStyle = 'rgba(46,230,107,.5)'; rr(laneW * 2 + 3, y - th * 2.2, laneW - 6, th, 10);
-    g.strokeStyle = '#ffd84a'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
-    g.fillStyle = '#ffd84a'; g.textAlign = 'center'; g.font = '600 15px system-ui, sans-serif';
-    g.fillText('Drag the line up or down · ' + prefs.line + '% of the way down', W / 2, safeTop + 34, W - 24);
+    if (lineTour) {
+      for (let k = 0; k < LANES; k++) { const at = ((now || 0) / 2200 + [0, .5, .25, .75][k]) % 1 * (H + th * 2) - th;
+        g.fillStyle = '#2ee66b'; rr(k * laneW + 3, at - th / 2, laneW - 6, th, 10); g.fillStyle = '#fff'; circle((k + .5) * laneW, at, 9); }
+      g.fillStyle = 'rgba(46,230,107,.55)'; g.fillRect(0, y - prefs.thick / 2, W, prefs.thick);
+      // A grip in the middle shows that the line can be dragged.
+      g.fillStyle = '#ffd84a'; rr(W / 2 - 26, y - 15, 52, 30, 15); g.fillStyle = '#2a2205';
+      for (const d of [-1, 1]) { g.beginPath(); g.moveTo(W / 2 - 6, y + d * 3); g.lineTo(W / 2 + 6, y + d * 3); g.lineTo(W / 2, y + d * 10); g.fill(); }
+    } else {
+      g.fillStyle = '#2ee66b'; rr(laneW + 3, y - th / 2, laneW - 6, th, 10); g.fillStyle = '#fff'; circle(laneW * 1.5, y, 9);
+      g.fillStyle = 'rgba(46,230,107,.5)'; rr(laneW * 2 + 3, y - th * 2.2, laneW - 6, th, 10);
+      g.strokeStyle = '#ffd84a'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+      g.fillStyle = '#ffd84a'; g.textAlign = 'center'; g.font = '600 15px system-ui, sans-serif';
+      g.fillText('Drag the line up or down · ' + prefs.line + '% of the way down', W / 2, safeTop + 34, W - 24);
+    }
     requestAnimationFrame(paint);
   };
-  paint();
+  paint(performance.now());
 }
+let lineTurn = 0;
+$('lineSetThick').oninput = ev => { prefs.thick = +ev.target.value; $('lineSetV').textContent = prefs.thick; };
 const dragLine = ev => { if (lining && (ev.buttons || ev.pointerType === 'touch')) prefs.line = Math.max(50, Math.min(90, Math.round(ev.clientY / H * 100))); };
 canvas.addEventListener('pointerdown', dragLine); canvas.addEventListener('pointermove', dragLine);
-$('moveLine').onclick = lineScreen;
-$('lineDone').onclick = () => { lining = false; $('lineDone').hidden = true; $('openSettings').onclick(); };
+$('moveLine').onclick = () => lineScreen();
+$('lineDone').onclick = () => { lining = false; $('lineDone').hidden = true; $('lineSet').hidden = true; if (lineTour) { lineTour = false; firstTest() || showHome(); } else $('openSettings').onclick(); };
 
 // The edges of the screen: how far down the top band has to start (the notch or island and the clock), how much the
 // bar at the bottom takes, and how tall the screen really is. An iPhone app opened from the home screen often reports
