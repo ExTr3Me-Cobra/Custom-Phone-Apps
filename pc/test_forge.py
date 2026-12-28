@@ -141,3 +141,785 @@ def test_upload_split_and_fetch():
         proc.terminate()
         proc.wait(5)
         shutil.rmtree(work, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------------------------------
+# Links, .m4a for the web game, and the song library on GitHub. These run the helper inside the test
+# itself on a spare port, with stand-ins for Spotify, YouTube, ffmpeg and GitHub: nothing here can
+# reach the network.
+
+import base64  # noqa: E402
+import hashlib  # noqa: E402
+import threading  # noqa: E402
+from http.client import HTTPConnection  # noqa: E402
+from http.server import ThreadingHTTPServer  # noqa: E402
+
+import pytest  # noqa: E402
+
+TOKEN = 'github_pat_11ABCDEFG0aBcDeFgHiJkL_secretSECRETsecret9876'
+
+
+class Pc:
+    """A helper running for one test."""
+
+    def __init__(self, folder):
+        self.folder = str(folder)
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), forge.Handler)
+        self.server.daemon_threads = True
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.code = forge.config()['code']
+
+    def ask(self, method, path, code=None, body=None, headers=None):
+        """Returns (status, headers, body)."""
+        headers = dict(headers or {})
+        c = HTTPConnection('127.0.0.1', self.port, timeout=20)
+        try:
+            c.putrequest(method, path, skip_host='Host' in headers)
+            if code is not None:
+                c.putheader('X-Cobra-Code', code)
+            if isinstance(body, (dict, list)):
+                body = json.dumps(body).encode()
+            if body is not None:
+                headers.setdefault('Content-Length', str(len(body)))
+            for name, value in headers.items():
+                c.putheader(name, value)
+            c.endheaders()
+            if body:
+                c.send(body)
+            r = c.getresponse()
+            return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
+        finally:
+            c.close()
+
+    def json(self, method, path, code=None, body=None, **more):
+        status, _, data = self.ask(method, path, code, body, **more)
+        return status, json.loads(data)
+
+    def log(self):
+        try:
+            return open(os.path.join(self.folder, 'forge.log'), encoding='utf-8').read()
+        except OSError:
+            return ''
+
+
+class Fakes:
+    """Stand-ins for YouTube and ffmpeg. Jobs run on the spot instead of waiting for the worker."""
+
+    def __init__(self):
+        self.downloads, self.ffmpeg, self.gives, self.fail_titles, self.sound = [], [], 'song.m4a', set(), {}
+
+    def look(self, video):
+        return {'id': video, 'title': 'Never Gonna', 'channel': 'Rick', 'duration': 212, 'url': 'https://www.youtube.com/watch?v=' + video}
+
+    def search(self, title, artist, seconds, say):
+        if title in self.fail_titles:
+            raise RuntimeError('No good match on YouTube for this song.')
+        return {'id': 'id-' + title, 'title': title, 'channel': artist, 'duration': round(seconds) or 200,
+                'url': 'https://www.youtube.com/watch?v=' + title.replace(' ', '_'), 'score': 95}
+
+    def download(self, url, folder, say, m4a=False):
+        self.downloads.append((url, m4a))
+        say('Downloading the song', 0.5)
+        (folder / self.gives).write_bytes(self.sound.get(url, b'SOUND of ' + url.encode()))
+        return folder / self.gives
+
+    def run_ffmpeg(self, args):
+        self.ffmpeg.append(args)
+        open(args[-1], 'wb').write(b'AAC made from ' + open(args[args.index('-i') + 1], 'rb').read())
+
+    def add_job(self, job):
+        forge.JOBS[job.id] = job
+        try:
+            forge.run(job)
+        except Exception as e:  # noqa: BLE001 - as the worker does
+            job.state, job.error, job.message = 'error', str(e), str(e)
+        return job
+
+
+@pytest.fixture
+def pc(tmp_path, monkeypatch):
+    monkeypatch.setenv('COBRA_FORGE_HOME', str(tmp_path))
+    monkeypatch.setattr(forge, 'JOBS', {})
+    monkeypatch.setattr(forge, 'LIBRARY', {'ok': None, 'message': 'Not checked yet.', 'at': 0.0})
+    monkeypatch.setattr(forge, '_BOX', {'etag': None, 'repo_ok': None, 'active': set(), 'tries': {}, 'given_up': set(),
+                                        'cleaned': time.time(), 'for': None, 'trouble': None})
+    monkeypatch.setattr(forge, 'CONFLICT_PAUSE', 0)
+    monkeypatch.setattr(forge, 'add_job', lambda job: forge.JOBS.setdefault(job.id, job))      # jobs just wait
+
+    def no_network(*a, **k):
+        raise AssertionError('a test tried to reach the network')
+    for name in ('spotify_get', 'search', 'look', 'download', 'github'):
+        monkeypatch.setattr(forge, name, no_network)
+    p = Pc(tmp_path)
+    yield p
+    p.server.shutdown()
+    p.server.server_close()
+
+
+@pytest.fixture
+def fakes(pc, monkeypatch):
+    f = Fakes()
+    for name in ('look', 'search', 'download', 'run_ffmpeg', 'add_job'):
+        monkeypatch.setattr(forge, name, getattr(f, name))
+    return f
+
+
+# ---- the home listener is as it was
+
+def test_the_home_listener_is_unchanged(pc):
+    s, h, body = pc.ask('GET', '/hello')
+    assert s == 200 and set(json.loads(body)) == {'app', 'version', 'name', 'paired', 'device'}
+    assert json.loads(body)['paired'] is False and json.loads(body)['version'] == 1
+    assert pc.json('GET', '/hello', pc.code)[1]['paired'] is True
+    assert pc.json('GET', '/jobs/x', 'nope') == (401, {'error': 'wrong code'})
+    assert pc.json('POST', '/jobs', 'nope', {'title': 'x'}) == (401, {'error': 'wrong code'})
+    assert pc.json('GET', '/jobs/x', pc.code) == (404, {'error': 'no such job'})
+    assert pc.json('GET', '/nothing', pc.code) == (404, {'error': 'not found'})
+    assert pc.json('POST', '/nothing', pc.code, b'') == (404, {'error': 'not found'})
+    assert not any(k.startswith('access-control') for k in h)          # no web page is invited in
+    assert pc.ask('OPTIONS', '/hello')[0] == 501                         # as before: not a thing this helper does
+    for gone in ('/library', '/people', '/library/abcd'):
+        assert pc.ask('GET', gone, pc.code)[0] == 404
+    s, job = pc.json('POST', '/jobs', pc.code, {'title': 'Halo', 'artist': 'Beyoncé', 'seconds': 261.6, 'key': 'abc', 'split': False})
+    assert s == 200 and job['state'] == 'waiting' and forge.JOBS[job['id']].key == 'yt-abc'
+    assert set(job) == {'id', 'state', 'message', 'progress', 'title', 'artist'}
+    assert pc.json('POST', '/jobs', pc.code, {'artist': 'no title'}) == (400, {'error': 'bad request'})
+    assert pc.json('POST', '/jobs', pc.code, b'[1]') == (400, {'error': 'bad request'})
+    assert pc.json('POST', '/jobs', pc.code, b'{"title": "x", "pad": "' + b'x' * 70000 + b'"}')[0] == 400
+    # The status page: the code, and nothing about a token that is not there.
+    page = pc.ask('GET', '/')[2].decode()
+    assert pc.code in page and 'no token yet' in page
+
+
+# ---- links
+
+def embed_page(doc, wrap=False):
+    data = json.dumps({'props': {'pageProps': {'state': {'data': {'entity': doc}}}}})
+    if wrap:
+        data = base64.b64encode(data.encode()).decode()
+    return f'<html><head><title>Spotify</title><script>var a=1;</script></head><body><script id="__NEXT_DATA__" type="application/json">{data}</script></body></html>'
+
+
+TRACK_ID = '4cOdK2wGLETKBW3PvgPWqT'
+TRACK = {'type': 'track', 'name': 'Halo', 'uri': 'spotify:track:' + TRACK_ID, 'title': 'Halo', 'duration': 261640,
+         'artists': [{'name': 'Beyoncé'}, {'name': 'Someone\u00a0Else'}], 'audioPreview': {'url': 'https://p.scdn.co/x'}}
+
+
+def playlist(count):
+    return {'type': 'playlist', 'name': 'Mix', 'trackList': [
+        {'uri': f'spotify:track:{i:022d}', 'title': f'Song {i}', 'subtitle': f'Artist\u00a0{i}', 'duration': 180000 + i}
+        for i in range(count)]}
+
+
+def test_spotify_pages_are_read_like_the_android_app_reads_them():
+    assert forge.spotify_ref('https://open.spotify.com/track/' + TRACK_ID + '?si=abc') == ('track', TRACK_ID)
+    assert forge.spotify_ref('look: https://open.spotify.com/intl-de/album/' + TRACK_ID) == ('album', TRACK_ID)
+    assert forge.spotify_ref('https://open.spotify.com/embed/playlist/' + TRACK_ID) == ('playlist', TRACK_ID)
+    assert forge.spotify_ref('spotify:track:' + TRACK_ID) == ('track', TRACK_ID)
+    assert forge.spotify_ref('https://open.spotify.com/artist/' + TRACK_ID) is None
+    assert forge.spotify_ref('https://open.spotify.com/track/short') is None
+    assert forge.looks_like_spotify('https://spotify.link/AbC123') and not forge.looks_like_spotify('https://youtu.be/dQw4w9WgXcQ')
+
+    want = [{'id': TRACK_ID, 'title': 'Halo', 'artist': 'Beyoncé, Someone Else', 'durationMs': 261640}]
+    assert forge.parse_embed(embed_page(TRACK), 'track', TRACK_ID) == want
+    assert forge.parse_embed(embed_page(TRACK, wrap=True), 'track', TRACK_ID) == want       # the base64 kind of page
+    # Found by its address when the page has no preview clip; the id is the link's when the page gives none.
+    no_clip = {k: v for k, v in TRACK.items() if k != 'audioPreview'}
+    assert forge.parse_embed(embed_page(no_clip), 'track', TRACK_ID) == want
+    no_uri = {'name': 'Halo', 'subtitle': 'Beyoncé', 'audioPreview': {'url': 'https://p.scdn.co/x'}, 'duration': '261640'}
+    assert forge.parse_embed(embed_page(no_uri), 'track', TRACK_ID) == [{**want[0], 'artist': 'Beyoncé'}]
+    # A page whose data cannot be read still gives the song's name from its title.
+    raw = '<html><title> Halo - song by Beyoncé </title><script>window.x = {"audioPreview": {"url": "https:\\/\\/p.scdn.co\\/x"}};</script></html>'
+    assert forge.parse_embed(raw, 'track', TRACK_ID) == [{'id': TRACK_ID, 'title': 'Halo - song by Beyoncé', 'artist': '', 'durationMs': 0}]
+    songs = forge.parse_embed(embed_page(playlist(3)), 'playlist', 'x' * 22)
+    assert [s['title'] for s in songs] == ['Song 0', 'Song 1', 'Song 2'] and songs[2] == {
+        'id': f'{2:022d}', 'title': 'Song 2', 'artist': 'Artist 2', 'durationMs': 180002}
+    assert forge.parse_embed('<html><script>nothing useful here at all, just some words to be long enough</script></html>', 'track', TRACK_ID) == []
+    assert forge.parse_embed(embed_page(playlist(0)), 'playlist', 'x' * 22) == []
+
+
+def test_only_spotify_is_ever_fetched():
+    ok = forge.spotify_address_ok
+    assert ok('https://open.spotify.com/embed/track/x') and ok('https://spotify.link/abc') and ok('https://spotify.app.link/abc')
+    for bad in ('http://open.spotify.com/x', 'https://localhost:47707/', 'https://127.0.0.1/', 'https://evilspotify.com/x',
+                'https://spotify.com.evil.example/x', 'https://open.spotify.com@evil.example/x', 'file:///etc/passwd',
+                'https://open.spotify.com:8443/x', 'https://192.168.1.1/'):
+        assert not ok(bad), bad
+    with pytest.raises(OSError):
+        forge.spotify_get('https://evil.example/track')                 # refused before any connection
+
+
+def test_a_spotify_song_link_becomes_a_job(pc, monkeypatch):
+    asked = []
+
+    def fake_get(address):
+        asked.append(address)
+        return address, embed_page(TRACK)
+    monkeypatch.setattr(forge, 'spotify_get', fake_get)
+    link = 'Listen to this! https://open.spotify.com/track/' + TRACK_ID + '?si=xyz'
+    s, got = pc.json('POST', '/jobs', pc.code, {'link': link, 'split': False})
+    assert s == 200 and len(got['jobs']) == 1 and got['skipped'] == 0
+    job = got['jobs'][0]
+    assert asked == ['https://open.spotify.com/embed/track/' + TRACK_ID]
+    assert job['title'] == 'Halo' and job['artist'] == 'Beyoncé, Someone Else' and job['state'] == 'waiting'
+    assert job['source'] == 'spotify:track:' + TRACK_ID
+    made = forge.JOBS[job['id']]
+    assert made.key == 'yt-' + TRACK_ID + '-m4a' and made.m4a and made.split is False and abs(made.seconds - 261.64) < 0.01
+    assert pc.json('GET', '/jobs/' + job['id'], pc.code)[1] == job
+    # The Android app asking for the same song keeps its own (Opus) copy, under the key it always used.
+    s, old = pc.json('POST', '/jobs', pc.code, {'title': 'Halo', 'artist': 'Beyoncé', 'seconds': 261.6, 'key': TRACK_ID, 'split': False})
+    assert s == 200 and 'jobs' not in old and forge.JOBS[old['id']].key == 'yt-' + TRACK_ID and not forge.JOBS[old['id']].m4a
+    s, new = pc.json('POST', '/jobs', pc.code, {'title': 'Halo', 'artist': 'Beyoncé', 'key': TRACK_ID, 'format': 'm4a'})
+    assert forge.JOBS[new['id']].key == 'yt-' + TRACK_ID + '-m4a' and forge.JOBS[new['id']].m4a
+
+
+def test_a_spotify_short_link_is_followed(pc, monkeypatch):
+    def fake_get(address):
+        if address.startswith('https://spotify.link/'):
+            return 'https://open.spotify.com/track/' + TRACK_ID + '?si=1', '<html></html>'
+        return address, embed_page(TRACK)
+    monkeypatch.setattr(forge, 'spotify_get', fake_get)
+    s, got = pc.json('POST', '/jobs', pc.code, {'link': 'https://spotify.link/AbCd123'})
+    assert s == 200 and got['jobs'][0]['source'] == 'spotify:track:' + TRACK_ID
+
+
+def test_a_playlist_gives_at_most_fifty_songs(pc, monkeypatch):
+    songs = playlist(60)
+    songs['trackList'][3]['duration'] = 11 * 60 * 1000                  # longer than ten minutes: left out
+    monkeypatch.setattr(forge, 'spotify_get', lambda address: (address, embed_page(songs)))
+    s, got = pc.json('POST', '/jobs', pc.code, {'link': 'https://open.spotify.com/playlist/' + 'p' * 22, 'split': False})
+    assert s == 200 and len(got['jobs']) == 50 and got['skipped'] == 10
+    assert [j['title'] for j in got['jobs'][:5]] == ['Song 0', 'Song 1', 'Song 2', 'Song 4', 'Song 5']
+    assert got['jobs'][0]['artist'] == 'Artist 0' and len({j['id'] for j in got['jobs']}) == 50
+    assert all(forge.JOBS[j['id']].m4a for j in got['jobs'])
+    # An album works the same way.
+    monkeypatch.setattr(forge, 'spotify_get', lambda address: (address, embed_page(playlist(2))))
+    s, got = pc.json('POST', '/jobs', pc.code, {'link': 'spotify:album:' + 'a' * 22})
+    assert s == 200 and len(got['jobs']) == 2
+
+
+def test_youtube_and_unknown_links(pc, monkeypatch):
+    s, got = pc.json('POST', '/jobs', pc.code, {'link': 'watch this https://youtu.be/dQw4w9WgXcQ?si=abc ok', 'split': False})
+    assert s == 200 and len(got['jobs']) == 1
+    made = forge.JOBS[got['jobs'][0]['id']]
+    assert made.video == 'dQw4w9WgXcQ' and made.key == 'ytv-dQw4w9WgXcQ-m4a' and made.m4a and made.split is False
+    assert got['jobs'][0]['source'] == 'youtube:dQw4w9WgXcQ'
+    # The form the Android app uses is unchanged: one job, the Opus copy.
+    s, old = pc.json('POST', '/jobs', pc.code, {'url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'split': False})
+    assert s == 200 and forge.JOBS[old['id']].key == 'ytv-dQw4w9WgXcQ' and not forge.JOBS[old['id']].m4a
+    assert pc.json('POST', '/jobs', pc.code, {'url': 'https://example.com/x'}) == (400, {'error': 'That is not a link to a YouTube video.'})
+
+    for text in ('hello there', 'https://example.com/watch?v=dQw4w9WgXcQ', 'https://www.youtube.com/playlist?list=PL123',
+                 'file:///etc/passwd', 'http://localhost:47707/'):
+        s, got = pc.json('POST', '/jobs', pc.code, {'link': text})
+        assert s == 400 and got['error'] == 'That is not a Spotify or YouTube link.', text
+    assert pc.json('POST', '/jobs', pc.code, {'link': 'https://open.spotify.com/artist/' + 'a' * 22})[0] == 400
+
+    # Spotify not answering, or answering with nothing, is said in plain words.
+    def down(address):
+        raise OSError('no route')
+    monkeypatch.setattr(forge, 'spotify_get', down)
+    s, got = pc.json('POST', '/jobs', pc.code, {'link': 'https://open.spotify.com/track/' + TRACK_ID})
+    assert s == 502 and 'Spotify' in got['error']
+    monkeypatch.setattr(forge, 'spotify_get', lambda address: (address, '<html></html>'))
+    s, got = pc.json('POST', '/jobs', pc.code, {'link': 'https://open.spotify.com/album/' + 'a' * 22})
+    assert s == 400 and 'No songs' in got['error']
+    too_long = {**TRACK, 'duration': 700000}
+    monkeypatch.setattr(forge, 'spotify_get', lambda address: (address, embed_page(too_long)))
+    s, got = pc.json('POST', '/jobs', pc.code, {'link': 'https://open.spotify.com/track/' + TRACK_ID})
+    assert s == 400 and '10 minutes' in got['error']
+
+
+def test_the_web_gets_m4a_and_android_keeps_opus(pc, fakes):
+    """YouTube handed over Opus: for the web game it is converted to AAC in .m4a; for Android it is left alone."""
+    fakes.gives = 'song.webm'
+    s, got = pc.json('POST', '/jobs', pc.code, {'link': 'https://youtu.be/dQw4w9WgXcQ', 'split': False})
+    job = forge.JOBS[got['jobs'][0]['id']]
+    args = fakes.ffmpeg[0]
+    assert [m for _, m in fakes.downloads] == [True] and len(fakes.ffmpeg) == 1
+    assert args[args.index('-c:a') + 1] == 'aac' and args[args.index('-b:a') + 1] == '160k' and args[args.index('-ac') + 1] == '2'
+    assert args[-1].endswith('song.m4a') and sorted(os.listdir(job.folder)) == ['done.json', 'song.m4a']
+    done = got['jobs'][0]
+    assert done == pc.json('GET', '/jobs/' + job.id, pc.code)[1]
+    assert done['state'] == 'done' and done['song'] == 'song.m4a' and done['audioType'] == 'audio/mp4'
+    assert done['title'] == 'Never Gonna' and done['artist'] == 'Rick' and done['seconds'] == 212 and done['durationMs'] == 212000
+    s, h, sound = pc.ask('GET', f'/jobs/{job.id}/file/song.m4a', pc.code)
+    assert s == 200 and sound.startswith(b'AAC made from SOUND of ')
+    # Asked again, the finished .m4a is handed back without another download or conversion.
+    s, again = pc.json('POST', '/jobs', pc.code, {'url': 'https://youtu.be/dQw4w9WgXcQ', 'split': False, 'format': 'm4a'})
+    assert again['state'] == 'done' and again['song'] == 'song.m4a' and len(fakes.downloads) == 1 and len(fakes.ffmpeg) == 1
+
+    # The Android app's request for the very same video: its own folder, Opus as before, nothing converted.
+    s, old = pc.json('POST', '/jobs', pc.code, {'url': 'https://youtu.be/dQw4w9WgXcQ', 'split': False})
+    android = forge.JOBS[old['id']]
+    assert android.folder != job.folder and [m for _, m in fakes.downloads] == [True, False] and len(fakes.ffmpeg) == 1
+    assert old['song'] == 'song.webm' and old['audioType'] == 'audio/webm' and old['stems'] == []
+
+    # YouTube's own m4a is kept exactly as it came.
+    fakes.gives = 'song.m4a'
+    s, got = pc.json('POST', '/jobs', pc.code, {'title': 'Halo', 'artist': 'Beyoncé', 'seconds': 261.6, 'key': TRACK_ID,
+                                                'split': False, 'format': 'm4a'})
+    assert got['song'] == 'song.m4a' and len(fakes.ffmpeg) == 1 and got['seconds'] == 262
+    assert (forge.JOBS[got['id']].folder / 'song.m4a').read_bytes().startswith(b'SOUND of ')
+
+
+# ---- the song library on GitHub
+
+class FakeGitHub:
+    """A private repository on GitHub, as far as the helper can tell. Stands in for forge.github."""
+
+    def __init__(self, repo=forge.DEFAULT_REPO, token=TOKEN):
+        self.repo, self.token, self.files, self.calls, self.commits = repo, token, {}, [], []
+        self.conflicts = 0          # the next so many changes are answered "409: someone else got there first"
+        self.down = False           # no network
+        self.read_only = False
+        self.hide_permissions = False
+        self.version = 0
+
+    def put(self, path, doc):
+        self.files[path] = doc if isinstance(doc, bytes) else json.dumps(doc).encode()
+        self.version += 1
+
+    def get(self, path):
+        return json.loads(self.files[path])
+
+    @staticmethod
+    def sha(data):
+        return hashlib.sha1(b'blob ' + data).hexdigest()
+
+    def __call__(self, method, path, token, body=None, headers=None, timeout=30):
+        self.calls.append((method, path))
+        assert timeout and 'Bearer' not in path
+        if self.down:
+            raise OSError('Network is unreachable')
+        if token != self.token:
+            return 401, {}, b'{"message": "Bad credentials"}'
+        base = f'/repos/{self.repo}'
+        if not path.startswith(base):
+            return 404, {}, b'{"message": "Not Found"}'
+        rest = path[len(base):]
+        if rest == '':
+            about = {'full_name': self.repo, **({} if self.hide_permissions else {'permissions': {'push': not self.read_only}})}
+            return 200, {}, json.dumps(about).encode()
+        assert rest.startswith('/contents'), rest
+        name = rest[len('/contents'):].split('?')[0].lstrip('/')
+        deep = name + '/' if name else ''
+        if method == 'GET':
+            assert rest.endswith('?ref=main'), rest
+            etag = f'"v{self.version}-{name}"'
+            if (headers or {}).get('If-None-Match') == etag:
+                return 304, {'etag': etag}, b''
+            if name in self.files:
+                data = self.files[name]
+                return 200, {'etag': etag}, json.dumps({'type': 'file', 'name': name.split('/')[-1], 'sha': self.sha(data), 'size': len(data),
+                                                        'content': base64.encodebytes(data).decode() if len(data) < 1_000_000 else '',
+                                                        'encoding': 'base64'}).encode()
+            inside = [p for p in self.files if p.startswith(deep) and '/' not in p[len(deep):]]
+            folders = {p[len(deep):].split('/')[0] for p in self.files if p.startswith(deep) and '/' in p[len(deep):]}
+            if not inside and not folders and name:
+                return 404, {}, b'{"message": "Not Found"}'
+            listing = [{'type': 'file', 'name': p.split('/')[-1], 'sha': self.sha(self.files[p]), 'size': len(self.files[p])} for p in sorted(inside)]
+            listing += [{'type': 'dir', 'name': d, 'sha': 'tree'} for d in sorted(folders)]
+            return 200, {'etag': etag}, json.dumps(listing).encode()
+        assert body['branch'] == 'main' and body['message']
+        if self.read_only:
+            return 403, {}, b'{"message": "Resource not accessible by personal access token"}'
+        if self.conflicts:
+            self.conflicts -= 1
+            return 409, {}, b'{"message": "is at abc but expected def"}'
+        have = self.sha(self.files[name]) if name in self.files else None
+        if method == 'PUT':
+            if have and 'sha' not in body:
+                return 422, {}, b'{"message": "Invalid request. \\"sha\\" wasn\'t supplied."}'
+            if body.get('sha') != have:
+                return 409, {}, b'{"message": "does not match"}'
+            self.put(name, base64.b64decode(body['content']))
+            self.commits.append(('PUT', name))
+            return (200 if have else 201), {}, json.dumps({'content': {'sha': self.sha(self.files[name])}}).encode()
+        if method == 'DELETE':
+            if not have:
+                return 404, {}, b'{"message": "Not Found"}'
+            if body.get('sha') != have:
+                return 409, {}, b'{"message": "does not match"}'
+            del self.files[name]
+            self.version += 1
+            self.commits.append(('DELETE', name))
+            return 200, {}, b'{}'
+        raise AssertionError(method)
+
+
+@pytest.fixture
+def hub(pc, fakes, monkeypatch):
+    h = FakeGitHub()
+    monkeypatch.setattr(forge, 'github', h)
+    assert forge.set_library_token(TOKEN) == ''
+    return h
+
+
+def web_id(data):
+    return 'web' + hashlib.sha1(data).hexdigest()[:16]
+
+
+def test_a_youtube_request_end_to_end(pc, fakes, hub):
+    fakes.sound['https://www.youtube.com/watch?v=dQw4w9WgXcQ'] = sound = b'\x00\x01M4A bytes of the song' * 500
+    hub.put('requests/req_1234.json', {'link': 'https://youtu.be/dQw4w9WgXcQ?si=x', 'by': 'Sam', 'at': 1700000000000})
+    before = int(time.time() * 1000)
+    assert forge.check_mailbox(threads=False) == forge.POLL_SECONDS
+
+    sid = web_id(sound)
+    assert sid == 'web' + hashlib.sha1(sound).hexdigest()[:16] and len(sid) == 19
+    assert hub.files[f'songs/{sid}/audio.m4a'] == sound
+    meta = hub.get(f'songs/{sid}/meta.json')
+    assert meta.pop('added') >= before
+    assert meta == {'id': sid, 'title': 'Never Gonna', 'artist': 'Rick', 'durationMs': 212000, 'audioType': 'audio/mp4', 'by': 'Sam'}
+    status = hub.get('status/req_1234.json')
+    assert status['state'] == 'done' and status['songs'] == [{'id': sid, 'title': 'Never Gonna', 'artist': 'Rick'}]
+    assert status['message'] and status['at'] >= before and 'error' not in status
+    assert 'requests/req_1234.json' not in hub.files                    # taken out of the mailbox
+    assert f'songs/{sid}/levels.json' not in hub.files                  # levels are the phones' business
+    # In order: said "working" first, then the song, then "done", then the request was removed. Few commits.
+    assert hub.commits[0] == ('PUT', 'status/req_1234.json') and hub.commits[-1] == ('DELETE', 'requests/req_1234.json')
+    assert hub.commits[-2] == ('PUT', 'status/req_1234.json')
+    assert hub.commits.index(('PUT', f'songs/{sid}/audio.m4a')) < hub.commits.index(('PUT', f'songs/{sid}/meta.json'))
+    assert len(hub.commits) <= 7
+    assert fakes.downloads == [('https://www.youtube.com/watch?v=dQw4w9WgXcQ', True)]       # asked for as .m4a
+    assert forge.LIBRARY['ok'] is True
+
+    # Nothing new: the next looks are answered "nothing changed" and change nothing.
+    hub.calls.clear()
+    commits = len(hub.commits)
+    forge.check_mailbox(threads=False)
+    forge.check_mailbox(threads=False)
+    assert len(hub.commits) == commits and len(fakes.downloads) == 1
+    assert [c[1] for c in hub.calls] == [f'/repos/{forge.DEFAULT_REPO}/contents?ref=main'] * 2      # two free "nothing changed"s
+
+
+def test_each_step_of_a_single_song_is_said_once(pc, fakes, hub, monkeypatch):
+    said = []
+    real = forge.gh_write
+
+    def spy(path, data, message, **more):
+        if path.startswith('status/'):
+            said.append((json.loads(data)['state'], json.loads(data)['message']))
+        return real(path, data, message, **more)
+    monkeypatch.setattr(forge, 'gh_write', spy)
+    hub.put('requests/abcd.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    assert said == [('working', 'Finding it'), ('working', 'Saving to your library'), ('done', 'Your song is in your library.')]
+
+
+def test_a_playlist_with_one_song_that_fails(pc, fakes, hub, monkeypatch):
+    monkeypatch.setattr(forge, 'spotify_get', lambda address: (address, embed_page(playlist(3))))
+    fakes.fail_titles = {'Song 1'}
+    hub.put('requests/list-1.json', {'link': 'https://open.spotify.com/playlist/' + 'p' * 22, 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    status = hub.get('status/list-1.json')
+    assert status['state'] == 'done' and [s['title'] for s in status['songs']] == ['Song 0', 'Song 2']
+    assert 'Song 1' in status['message'] and '2 of 3' in status['message'] and 'No good match' in status['message']
+    for song in status['songs']:
+        assert song['id'].startswith('web') and hub.get(f'songs/{song["id"]}/meta.json')['title'] == song['title']
+        assert f'songs/{song["id"]}/audio.m4a' in hub.files
+    assert hub.get(f'songs/{status["songs"][0]["id"]}/meta.json')['artist'] == 'Artist 0'
+    assert hub.get(f'songs/{status["songs"][0]["id"]}/meta.json')['durationMs'] == 180000
+    assert len([p for p in hub.files if p.endswith('audio.m4a')]) == 2 and 'requests/list-1.json' not in hub.files
+    # Every song of the list failing is an error, said plainly.
+    fakes.fail_titles = {'Song 0', 'Song 1', 'Song 2'}
+    forge.JOBS.clear()
+    for folder in os.listdir(os.path.join(pc.folder, 'songs')):
+        shutil.rmtree(os.path.join(pc.folder, 'songs', folder))
+    hub.put('requests/list-2.json', {'link': 'https://open.spotify.com/playlist/' + 'p' * 22, 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    status = hub.get('status/list-2.json')
+    assert status['state'] == 'error' and status['songs'] == [] and 'Song 2' in status['error'] and 'requests/list-2.json' not in hub.files
+
+
+def test_a_bad_link_is_answered_and_removed(pc, fakes, hub):
+    hub.put('requests/bad-link.json', {'link': 'https://example.com/not-a-song', 'by': 'me', 'at': 1})
+    hub.put('requests/no-link.json', {'by': 'me'})
+    hub.put('requests/not-json.json', b'this is not json')
+    hub.put('requests/a-list.json', [1, 2, 3])
+    forge.check_mailbox(threads=False)
+    forge.check_mailbox(threads=False)                                   # (three at a time)
+    bad = hub.get('status/bad-link.json')
+    assert bad['state'] == 'error' and bad['error'] == bad['message'] == 'That is not a Spotify or YouTube link.' and bad['songs'] == []
+    for name in ('no-link', 'not-json', 'a-list'):
+        assert hub.get(f'status/{name}.json')['state'] == 'error' and hub.get(f'status/{name}.json')['error']
+    assert not [p for p in hub.files if p.startswith('requests/') or p.startswith('songs/')]
+    assert fakes.downloads == []
+
+
+def test_request_names_that_are_not_proper_are_left_alone(pc, fakes, hub):
+    odd = ['requests/abc.json', 'requests/' + 'x' * 41 + '.json', 'requests/has space.json', 'requests/dots..json',
+           'requests/semi;x.json', 'requests/good-one.txt', 'requests/README.md', 'requests/abcd', 'requests/sub/abcd.json',
+           'requests/caf\u00e9s.json', 'requests/..json']
+    for path in odd:
+        hub.put(path, {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    assert sorted(p for p in hub.files) == sorted(odd) and hub.commits == [] and fakes.downloads == []
+    assert forge.REQUEST_ID.fullmatch('abcd') and forge.REQUEST_ID.fullmatch('A-b_9' * 8) and not forge.REQUEST_ID.fullmatch('abcd\n')
+    # A proper one next to them is handled.
+    hub.put('requests/good_one-1.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    assert hub.get('status/good_one-1.json')['state'] == 'done' and 'requests/good_one-1.json' not in hub.files
+    assert sorted(p for p in hub.files if p.startswith('requests/')) == sorted(odd)
+
+
+def test_a_song_already_in_the_library_is_not_uploaded_twice(pc, fakes, hub):
+    sound = b'SOUND of https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+    sid = web_id(sound)
+    hub.put(f'songs/{sid}/audio.m4a', sound)
+    hub.put(f'songs/{sid}/meta.json', {'id': sid, 'title': 'Named by a phone', 'artist': 'X', 'by': 'Sam'})
+    hub.put(f'songs/{sid}/levels.json', {'maker': 3})
+    hub.put('requests/again.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    assert not [c for c in hub.commits if c[1].startswith('songs/')]    # nothing about the song was written
+    assert hub.get(f'songs/{sid}/meta.json')['title'] == 'Named by a phone' and hub.get(f'songs/{sid}/levels.json') == {'maker': 3}
+    status = hub.get('status/again.json')
+    assert status['state'] == 'done' and status['songs'][0]['id'] == sid
+    # The sound is there but its details are not: only the details are added.
+    del hub.files[f'songs/{sid}/meta.json']
+    hub.commits.clear()
+    hub.put('requests/again2.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    assert [c for c in hub.commits if c[1].startswith('songs/')] == [('PUT', f'songs/{sid}/meta.json')]
+    assert hub.files[f'songs/{sid}/audio.m4a'] == sound and len(fakes.downloads) == 1
+    # A phone put the very same file there in the instant between the look and the save: kept, not an error.
+    assert forge.gh_write(f'songs/{sid}/audio.m4a', b'other', 'x') is False and hub.files[f'songs/{sid}/audio.m4a'] == sound
+
+
+def test_when_someone_else_changes_the_library_at_the_same_moment(pc, fakes, hub):
+    hub.conflicts = 3                                                     # three "409"s, then it goes through
+    hub.put('requests/busy.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    assert hub.get('status/busy.json')['state'] == 'done' and 'requests/busy.json' not in hub.files
+    assert len([p for p in hub.files if p.endswith('audio.m4a')]) == 1 and hub.conflicts == 0
+    # It does not try for ever: the request stays, and is tried again later rather than at once.
+    hub.conflicts = 10 ** 6
+    hub.put('requests/stuck.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    assert 'requests/stuck.json' in hub.files and forge._BOX['tries']['stuck'][0] == 1 and not forge._BOX['active']
+    calls = len(hub.calls)
+    forge.check_mailbox(threads=False)
+    assert len(hub.calls) <= calls + 2                                   # a look, but no new attempt yet
+    hub.conflicts = 0
+    forge._BOX['tries']['stuck'] = (1, time.time() - 1)                   # the wait is over
+    forge.check_mailbox(threads=False)
+    assert hub.get('status/stuck.json')['state'] == 'done' and 'requests/stuck.json' not in hub.files
+    assert len(fakes.downloads) == 1                                     # and the song was not fetched twice
+
+
+def test_trouble_with_github_never_stops_the_helper(pc, fakes, hub):
+    hub.put('requests/wait.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    # No network.
+    hub.down = True
+    assert forge.check_mailbox(threads=False) >= 30
+    assert forge.LIBRARY['ok'] is False and 'could not reach GitHub' in forge.LIBRARY['message']
+    assert 'could not reach GitHub' in pc.ask('GET', '/')[2].decode()
+    hub.down = False
+    # A token GitHub does not accept.
+    hub.token = 'another-token'
+    assert forge.check_mailbox(threads=False) >= 60
+    assert forge.LIBRARY['ok'] is False and 'did not accept the token' in forge.LIBRARY['message']
+    assert 'did not accept the token' in pc.ask('GET', '/')[2].decode()
+    hub.token = TOKEN
+    # The repository is not there (or the token is for another one).
+    hub.repo = 'someone/else'
+    forge.check_mailbox(threads=False)
+    assert forge.LIBRARY['ok'] is False and 'cannot find the library' in forge.LIBRARY['message']
+    hub.repo = forge.DEFAULT_REPO
+    # A token that may only read.
+    hub.read_only = True
+    forge._BOX['repo_ok'] = None
+    forge.check_mailbox(threads=False)
+    assert forge.LIBRARY['ok'] is False and 'but not change it' in forge.LIBRARY['message']
+    hub.hide_permissions = True                                          # GitHub does not always say so beforehand
+    forge.check_mailbox(threads=False)
+    assert forge._BOX['trouble'] and 'not allowed to change' in forge._BOX['trouble'][0]
+    assert 'not allowed to change' in pc.ask('GET', '/')[2].decode() and 'requests/wait.json' in hub.files
+    hub.hide_permissions = False
+    hub.read_only = False
+    # GitHub says "slow down", or answers nonsense, or the stand-in itself blows up.
+    for answer, least in (((403, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': str(int(time.time()) + 900)}, b'{}'), 600),
+                          ((429, {'retry-after': '120'}, b'{}'), 120), ((500, {}, b'<html>oops'), 30), ((200, {}, b'not json'), 0)):
+        forge.github = lambda *a, _answer=answer, **k: _answer
+        assert forge.check_mailbox(threads=False) >= least
+    assert forge.LIBRARY['ok'] is True                                   # nonsense with a 200 reads as "no requests"
+
+    def explode(*a, **k):
+        raise ValueError('something nobody expected, with ' + TOKEN)
+    forge.github = explode
+    assert forge.check_mailbox(threads=False) >= 30 and forge.LIBRARY['ok'] is False
+    # Afterwards everything works again, and the request that waited all this time is done.
+    forge.github = hub
+    forge._BOX['tries'].clear()
+    forge.check_mailbox(threads=False)
+    assert forge.LIBRARY['ok'] is True and hub.get('status/wait.json')['state'] == 'done' and 'requests/wait.json' not in hub.files
+    # The token was never written to the log or shown on the page.
+    assert TOKEN not in pc.log() and TOKEN[-12:] not in pc.log() and TOKEN not in pc.ask('GET', '/')[2].decode()
+
+
+def test_no_token_means_no_calls(pc, fakes, monkeypatch):
+    def nothing(*a, **k):
+        raise AssertionError('GitHub must not be called without a token')
+    monkeypatch.setattr(forge, 'github', nothing)
+    assert forge.check_mailbox(threads=False) == forge.POLL_SECONDS
+    assert forge.LIBRARY['ok'] is None and forge.library_config() == (forge.DEFAULT_REPO, '')
+    assert 'Not connected: no token yet' in pc.ask('GET', '/')[2].decode()
+
+
+def test_songs_over_40_mb_are_refused(pc, fakes, hub, monkeypatch):
+    monkeypatch.setattr(forge, 'MAX_LIBRARY_AUDIO', 1000)                # the same rule, with a small number
+    fakes.sound['https://www.youtube.com/watch?v=dQw4w9WgXcQ'] = b'x' * 1001
+    hub.put('requests/huge.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    status = hub.get('status/huge.json')
+    assert status['state'] == 'error' and 'too big for the library (over 40 MB)' in status['error'] and status['songs'] == []
+    assert not [p for p in hub.files if p.startswith('songs/')] and 'requests/huge.json' not in hub.files
+    # Exactly at the limit is fine.
+    fakes.sound['https://www.youtube.com/watch?v=dQw4w9WgXcQ'] = b'y' * 1000
+    forge.JOBS.clear()
+    shutil.rmtree(os.path.join(pc.folder, 'songs'))
+    hub.put('requests/fits.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    forge.check_mailbox(threads=False)
+    assert hub.get('status/fits.json')['state'] == 'done'
+
+
+def test_the_real_limit_is_40_mb():
+    assert forge.MAX_LIBRARY_AUDIO == 40_000_000
+
+
+def test_old_status_notes_are_removed(pc, fakes, hub):
+    now = int(time.time() * 1000)
+    hub.put('status/old-one.json', {'state': 'done', 'message': 'x', 'songs': [], 'at': now - 25 * 3600 * 1000})
+    hub.put('status/new-one.json', {'state': 'done', 'message': 'x', 'songs': [], 'at': now - 23 * 3600 * 1000})
+    hub.put('status/no-time.json', {'state': 'done'})
+    hub.put('status/README.md', b'notes')
+    forge._BOX['cleaned'] = 0                                            # it is time for the hourly tidy
+    forge.check_mailbox(threads=False)
+    assert sorted(p for p in hub.files) == ['status/README.md', 'status/new-one.json', 'status/no-time.json']
+    assert hub.commits == [('DELETE', 'status/old-one.json')]
+
+
+def test_the_token_form_is_for_this_pc_only_and_never_shows_the_token(pc, fakes, monkeypatch):
+    hub = FakeGitHub()
+    monkeypatch.setattr(forge, 'github', hub)
+    form = {'Content-Type': 'application/x-www-form-urlencoded'}
+    local = {**form, 'Host': f'localhost:{pc.port}', 'Origin': f'http://localhost:{pc.port}'}
+    body = ('token=' + TOKEN).encode()
+
+    # Not from another web site through the owner's browser, not through a proxy, not under another name.
+    for sneaky in ({**form, 'Host': f'localhost:{pc.port}', 'Origin': 'https://evil.example'},
+                   {**form, 'Host': f'localhost:{pc.port}', 'Origin': 'null'},
+                   {**form, 'Host': f'localhost:{pc.port}', 'Sec-Fetch-Site': 'cross-site'},
+                   {**form, 'Host': 'evil.example'}, {**form, 'Host': '192.168.1.10:47707'},
+                   {**local, 'X-Forwarded-For': '203.0.113.9'}):
+        assert pc.json('POST', '/library-token', pc.code, body, headers=sneaky) == (403, {'error': 'open this page on the PC itself'})
+    assert forge.library_config()[1] == ''
+
+    # Another device on the home network is refused whatever it says about itself.
+    def handler(address, headers):
+        h = forge.Handler.__new__(forge.Handler)
+        h.client_address, h.headers = (address, 5555), headers
+        return h
+    assert handler('127.0.0.1', {'Host': 'localhost:47707'}).on_this_pc()
+    assert handler('127.0.0.1', {'Host': '127.0.0.1:47707', 'Origin': 'http://127.0.0.1:47707'}).on_this_pc()
+    assert not handler('192.168.1.20', {'Host': 'localhost:47707'}).on_this_pc()
+    assert not handler('192.168.1.20', {'Host': '127.0.0.1:47707', 'Origin': 'http://localhost:47707'}).on_this_pc()
+    assert not handler('127.0.0.1', {}).on_this_pc()
+
+    # From the page itself it is kept. No code is needed (it is a form in a browser), and nothing echoes it.
+    s, h, answer = pc.ask('POST', '/library-token', None, body, headers=local)
+    assert s == 303 and h['location'] == '/' and answer == b'' and TOKEN not in str(h)
+    assert forge.library_config() == (forge.DEFAULT_REPO, TOKEN)
+    assert json.load(open(os.path.join(pc.folder, 'config.json')))['code'] == pc.code       # the code is untouched
+    page = pc.ask('GET', '/')[2].decode()
+    assert TOKEN not in page and TOKEN[-5:] not in page and 'ending in ' + TOKEN[-4:] in page
+    forge.check_mailbox(threads=False)
+    page = pc.ask('GET', '/')[2].decode()
+    assert 'Connected.' in page and TOKEN not in page and TOKEN[-5:] not in page
+    for path in ('/hello', '/jobs/x'):
+        assert TOKEN[-4:] not in pc.ask('GET', path, pc.code)[2].decode()
+    assert TOKEN not in pc.log()
+
+    # Something that is not a token is refused with a note that does not repeat it; the old one stays.
+    s, h, answer = pc.ask('POST', '/library-token', None, b'token=hello+there%3Cscript%3E', headers=local)
+    assert s == 303 and h['location'].startswith('/?note=') and 'hello' not in h['location'] and answer == b''
+    assert 'does not look like a GitHub token' in pc.ask('GET', h['location'])[2].decode()
+    assert pc.ask('POST', '/library-token', None, b'token=' + b'x' * 5000, headers=local)[0] == 400
+    assert forge.library_config()[1] == TOKEN
+    # An empty box forgets it.
+    assert pc.ask('POST', '/library-token', None, b'token=', headers=local)[0] == 303
+    assert forge.library_config()[1] == '' and 'no token yet' in pc.ask('GET', '/')[2].decode()
+
+
+def test_the_token_only_ever_goes_to_github(pc, monkeypatch):
+    """The real forge.github: where it sends the token, and what it sends with it."""
+    sent = []
+
+    class Answer:
+        status, headers = 200, {'ETag': '"abc"'}
+
+        def read(self, *a):
+            return b'[]'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Opener:
+        def open(self, req, timeout=None):
+            sent.append(req)
+            return Answer()
+    monkeypatch.undo()                                                    # the real forge.github again
+    monkeypatch.setattr(forge.urllib.request, 'build_opener', lambda *handlers: sent.append(handlers) or Opener())
+    status, headers, data = forge.github('GET', '/repos/a/b/contents/requests?ref=main', TOKEN, headers={'If-None-Match': '"x"'})
+    assert (status, headers, data) == (200, {'etag': '"abc"'}, b'[]')
+    handlers, req = sent
+    assert handlers == (forge._NoRedirect,)                              # a redirect is never followed with the token
+    assert req.full_url == 'https://api.github.com/repos/a/b/contents/requests?ref=main' and req.get_method() == 'GET'
+    got = {k.lower(): v for k, v in req.header_items()}
+    assert got['authorization'] == 'Bearer ' + TOKEN and got['accept'] == 'application/vnd.github+json'
+    assert got['x-github-api-version'] == '2022-11-28' and got['user-agent'].startswith('cobra-keys-forge')
+    assert got['if-none-match'] == '"x"'
+
+
+def test_the_mailbox_with_the_real_queue_and_threads(pc, fakes, hub, monkeypatch):
+    """As it runs for real: requests in their own threads, songs through the worker, each step said once."""
+    monkeypatch.undo()
+    monkeypatch.setenv('COBRA_FORGE_HOME', pc.folder)
+    monkeypatch.setattr(forge, 'CONFLICT_PAUSE', 0)
+    monkeypatch.setattr(forge, 'github', hub)
+    monkeypatch.setattr(forge, '_BOX', {'etag': None, 'repo_ok': None, 'active': set(), 'tries': {}, 'given_up': set(),
+                                        'cleaned': time.time(), 'for': None, 'trouble': None})
+    go = threading.Event()
+
+    def slow_download(url, folder, say, m4a=False):
+        say('Downloading the song', 0.1)
+        assert go.wait(20)
+        (folder / 'song.m4a').write_bytes(b'SOUND of ' + url.encode())
+        return folder / 'song.m4a'
+    monkeypatch.setattr(forge, 'look', fakes.look)
+    monkeypatch.setattr(forge, 'download', slow_download)
+    threading.Thread(target=forge.worker, daemon=True).start()
+    hub.put('requests/real-1.json', {'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'me', 'at': 1})
+    hub.put('requests/real-2.json', {'link': 'not a link', 'by': 'me', 'at': 1})
+    assert forge.check_mailbox() == forge.POLL_SECONDS                  # comes straight back: the work is elsewhere
+
+    def until(test):
+        for _ in range(200):
+            if test():
+                return True
+            time.sleep(0.05)
+        return False
+    assert until(lambda: 'status/real-1.json' in hub.files and hub.get('status/real-1.json')['message'] == 'Downloading')
+    assert hub.get('status/real-1.json')['state'] == 'working' and 'requests/real-1.json' in hub.files
+    forge.check_mailbox()                                                # looking again does not start it twice
+    go.set()
+    assert until(lambda: not [p for p in hub.files if p.startswith('requests/')] and not forge._BOX['active'])
+    assert hub.get('status/real-1.json')['state'] == 'done' and hub.get('status/real-2.json')['state'] == 'error'
+    assert len([p for p in hub.files if p.endswith('audio.m4a')]) == 1
+    said = [c for c in hub.commits if c == ('PUT', 'status/real-1.json')]
+    assert len(said) == 4                                                # finding, downloading, saving, done

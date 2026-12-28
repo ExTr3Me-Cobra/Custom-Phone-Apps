@@ -110,5 +110,8 @@ if (-not $ci) {
     Start-Process $pyw -ArgumentList "`"$forge`"", '--open' -WorkingDirectory $root
     Write-Host "`nDone. A page with this PC's 6-digit code is opening in your browser." -ForegroundColor Green
     Write-Host 'On the phone: Cobra Keys > Settings (the cog) > PC helper > Find my PC, then type the code.'
+    Write-Host ''
+    Write-Host 'For the web version of the game (works away from home too): on that same page, paste your'
+    Write-Host 'GitHub token into the "Song library" box and press Save. You only do this once.'
 }
 else { Write-Host "`nInstalled (check mode: no shortcuts, firewall rule or start)." }

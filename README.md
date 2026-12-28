@@ -52,7 +52,15 @@ Good to know:
 * Away from home or with the PC off, a Spotify song arrives as Spotify's 30 second clip instead
   (played three times, a little faster each time). Open it later at home and tap
   **Get the full song from my PC**.
-* Only phones on your home network that know the code can use it. It talks to YouTube and nothing else.
+* Only phones on your home network that know the code can use it. It cannot be reached from the
+  internet. It talks to YouTube, to Spotify (to read a shared link) and to GitHub (the song library
+  below), and nothing else.
+* **The web game's song library.** The web version of the game keeps its songs in a private GitHub
+  repository, so they are the same on every device, at home or away. A phone leaves a link there;
+  the helper looks every few seconds, fetches the song and puts it in the library. For that the
+  helper needs a GitHub token: on its page, paste one into the **Song library** box and press Save
+  (a fine-grained token for that one repository, with "Contents: Read and write"). The page shows
+  whether the library is connected. Without a token everything else works as before.
 * It keeps yt-dlp up to date by itself every few days, because YouTube changes often. If downloads
   stop working, run the install line again.
 * YouTube only. Deezer's streams are copy-protected, and this doesn't get around copy protection.

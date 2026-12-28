@@ -7,7 +7,13 @@ one small sound file per instrument back to the phone, which builds the levels.
 The phone can also send a music file of its own to be split.
 
 It listens on the home network only for phones that know this PC's code (shown on the status page,
-http://localhost:47707). Nothing is sent anywhere except to YouTube (to find and fetch the song).
+http://localhost:47707). It is never reachable from the internet.
+
+The web version of the game keeps its songs in a private GitHub repository. This program looks in that
+repository every few seconds for links a phone has asked for, fetches those songs and puts them there.
+
+Nothing is sent anywhere except to YouTube (to find and fetch the song), Spotify (to read a link) and
+GitHub (the song library).
 
 Run:  python forge.py            (the installer sets this up to start with Windows)
       python forge.py --open     (the same, and shows the status page; this is the Start menu shortcut)
@@ -27,7 +33,9 @@ import threading
 import time
 import traceback
 import unicodedata
+import urllib.error
 import urllib.parse
+import urllib.request
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -72,16 +80,32 @@ def log(*parts):
         pass
 
 
-def config() -> dict:
-    path = home() / 'config.json'
+def write_file(path: Path, data: bytes):
+    """Writes a whole file or nothing: a crash half way never leaves a broken file behind."""
+    tmp = path.with_name(path.name + '.' + secrets.token_hex(4) + '.tmp')
     try:
-        doc = json.loads(path.read_text('utf-8'))
-    except (OSError, ValueError):
-        doc = {}
-    if not re.fullmatch(r'\d{6}', str(doc.get('code', ''))):
-        doc['code'] = f'{secrets.randbelow(1_000_000):06d}'
-        path.write_text(json.dumps(doc), 'utf-8')
-    return doc
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+CONFIG_LOCK = threading.RLock()
+
+
+def config() -> dict:
+    with CONFIG_LOCK:
+        path = home() / 'config.json'
+        try:
+            doc = json.loads(path.read_text('utf-8'))
+        except (OSError, ValueError):
+            doc = {}
+        if not isinstance(doc, dict):
+            doc = {}
+        if not re.fullmatch(r'\d{6}', str(doc.get('code', ''))):
+            doc['code'] = f'{secrets.randbelow(1_000_000):06d}'
+            path.write_text(json.dumps(doc), 'utf-8')
+        return doc
 
 
 # ------------------------------------------------------------------ finding the song on YouTube
@@ -225,8 +249,9 @@ def search(title: str, artist: str, seconds: float, say) -> dict:
     return best
 
 
-def download(url: str, folder: Path, say) -> Path:
-    """The sound of a YouTube video, as YouTube stores it (no re-encoding, so nothing is lost)."""
+def download(url: str, folder: Path, say, m4a: bool = False) -> Path:
+    """The sound of a YouTube video, as YouTube stores it (no re-encoding, so nothing is lost).
+    m4a: take YouTube's AAC version when there is one, because iPhones cannot play the Opus one."""
     import yt_dlp
 
     def hook(d):
@@ -235,7 +260,9 @@ def download(url: str, folder: Path, say) -> Path:
             if total:
                 say('Downloading the song', d.get('downloaded_bytes', 0) / total)
 
-    opts = {**ydl_options(), 'format': 'bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio/best',
+    wanted = 'bestaudio[ext=m4a][acodec^=mp4a]/bestaudio[ext=m4a]/bestaudio/best' if m4a else \
+        'bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio/best'
+    opts = {**ydl_options(), 'format': wanted,
             'outtmpl': str(folder / 'song.%(ext)s'), 'progress_hooks': [hook], 'overwrites': True}
     with yt_dlp.YoutubeDL(opts) as ydl:
         ydl.extract_info(url, download=True)
@@ -243,6 +270,197 @@ def download(url: str, folder: Path, say) -> Path:
     if not files:
         raise RuntimeError('The download finished but left no file.')
     return files[0]
+
+
+# ------------------------------------------------------------------ reading a Spotify link
+#
+# Spotify does not hand songs to other programs. What this reads is what Spotify's own "embed" player
+# shows the public: each song's title, artist and length. The song itself is then found on YouTube.
+# (The same as the Android app's Spotify.kt.)
+
+SPOTIFY_LINK = re.compile(r'(?:open\.spotify\.com/(?:intl-[A-Za-z-]+/)?(?:embed/)?|spotify:)(track|playlist|album)[/:]([A-Za-z0-9]{22})')
+SPOTIFY_SHORT = re.compile(r'https?://(?:spotify\.link|spotify\.app\.link)/[A-Za-z0-9_-]+')
+AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
+MAX_LINK_SONGS = 50        # an album or playlist gives at most this many songs
+MAX_PAGE = 5_000_000       # no Spotify page is anywhere near this big
+
+
+def spotify_ref(text: str):
+    """('track' | 'album' | 'playlist', id) for the Spotify link in a piece of text, or None."""
+    m = SPOTIFY_LINK.search(text or '')
+    return (m.group(1), m.group(2)) if m else None
+
+
+def looks_like_spotify(text: str) -> bool:
+    return spotify_ref(text) is not None or SPOTIFY_SHORT.search(text or '') is not None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):      # redirects are followed by hand, one checked step at a time
+        return None
+
+
+def spotify_address_ok(url: str) -> bool:
+    """Only Spotify's own addresses are ever fetched, wherever a link or a redirect points."""
+    try:
+        u = urllib.parse.urlparse(url)
+    except ValueError:
+        return False
+    host = (u.hostname or '').lower()
+    return u.scheme == 'https' and u.port in (None, 443) and not u.username and (
+        host in ('spotify.link', 'spotify.app.link', 'spotify.com') or host.endswith('.spotify.com'))
+
+
+def spotify_get(address: str):
+    """Fetches a Spotify page. Returns (the address the request ended up at, the page)."""
+    url = re.sub(r'^http://', 'https://', address)
+    opener = urllib.request.build_opener(_NoRedirect)
+    for _ in range(6):
+        if not spotify_address_ok(url):
+            raise OSError('The link led somewhere that is not Spotify.')
+        req = urllib.request.Request(url, headers={'User-Agent': AGENT, 'Accept-Language': 'en'})
+        try:
+            with opener.open(req, timeout=20) as r:
+                return url, r.read(MAX_PAGE).decode('utf-8', 'replace')
+        except urllib.error.HTTPError as e:
+            if 300 <= e.code <= 399:
+                nxt = e.headers.get('Location')
+                if not nxt:
+                    raise OSError('Spotify sent an empty redirect.')
+                url = urllib.parse.urljoin(url, nxt)
+                continue
+            raise OSError(f'Spotify answered with error {e.code}.')
+    raise OSError('Too many redirects.')
+
+
+def spotify_resolve(text: str):
+    """The song, album or playlist a piece of shared text points at. Short links are followed."""
+    ref = spotify_ref(text)
+    if ref:
+        return ref
+    m = SPOTIFY_SHORT.search(text or '')
+    if not m:
+        return None
+    final, body = spotify_get(m.group(0))
+    return spotify_ref(final) or spotify_ref(body)
+
+
+def _text(o: dict, key: str) -> str:
+    """A value as text, '' when it is missing (objects and lists count as missing)."""
+    v = o.get(key)
+    if isinstance(v, str):
+        return v
+    if isinstance(v, bool) or v is None or isinstance(v, (dict, list)):
+        return ''
+    return str(v)
+
+
+def _number(o: dict, key: str) -> int:
+    try:
+        v = o.get(key)
+        return 0 if isinstance(v, bool) or v is None else int(float(v))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _find_object(node, test, depth: int = 0):
+    """The first object inside some JSON that passes the test, looking at most 12 levels deep."""
+    if depth > 12:
+        return None
+    if isinstance(node, dict):
+        if test(node):
+            return node
+        for v in node.values():
+            found = _find_object(v, test, depth + 1)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for v in node[:200]:
+            found = _find_object(v, test, depth + 1)
+            if found is not None:
+                return found
+    return None
+
+
+def _spotify_track(o: dict, known_id):
+    m = re.search(r'spotify:track:([A-Za-z0-9]{22})', _text(o, 'uri'))
+    tid = m.group(1) if m else known_id
+    title = _text(o, 'title') or _text(o, 'name')
+    if not tid or not title:
+        return None
+    artist = _text(o, 'subtitle')
+    if not artist and isinstance(o.get('artists'), list):
+        artist = ', '.join(_text(a, 'name') for a in o['artists'] if isinstance(a, dict) and _text(a, 'name'))
+    return {'id': tid, 'title': title, 'artist': artist.replace('\u00a0', ' '), 'durationMs': max(0, _number(o, 'duration'))}
+
+
+def parse_embed(html: str, kind: str, ref_id: str) -> list:
+    """Pulls the songs out of an embed page as [{'id', 'title', 'artist', 'durationMs'}].
+    Written to cope with the page being rearranged."""
+    import base64
+    roots = []
+    for m in re.finditer(r'<script[^>]*>(.*?)</script>', html, re.S):
+        body = m.group(1).strip()
+        if len(body) < 50:
+            continue
+        try:
+            if body.startswith('{') or body.startswith('['):
+                roots.append(json.loads(body))
+            elif ' ' not in body and '(' not in body:
+                # Some Spotify pages wrap their data in base64.
+                text = base64.b64decode(body).decode('utf-8', 'replace')
+                if text.startswith('{'):
+                    roots.append(json.loads(text))
+        except (ValueError, RecursionError):
+            pass
+
+    for root in roots:
+        holder = _find_object(root, lambda o: isinstance(o.get('trackList'), list))
+        if holder is not None:
+            out = [t for t in (_spotify_track(o, None) for o in holder['trackList'] if isinstance(o, dict)) if t]
+            if out:
+                return out
+    if kind == 'track':
+        def named(o):
+            return 'title' in o or 'name' in o
+        for root in roots:
+            o = _find_object(root, lambda o: 'audioPreview' in o and named(o)) or \
+                _find_object(root, lambda o: _text(o, 'uri') == 'spotify:track:' + ref_id and named(o))
+            if o is not None:
+                t = _spotify_track(o, ref_id)
+                if t:
+                    return [t]
+        # Last resort: the page at least names the song in its title.
+        if re.search(r'"audioPreview"\s*:\s*\{[^}]*?"url"\s*:\s*"([^"]+)"', html):
+            m = re.search(r'<title>(.*?)</title>', html, re.S)
+            return [{'id': ref_id, 'title': (m.group(1).strip() if m else '') or 'Spotify song', 'artist': '', 'durationMs': 0}]
+    return []
+
+
+def spotify_fetch(kind: str, ref_id: str) -> list:
+    """The songs of a Spotify track, album or playlist."""
+    _, html = spotify_get(f'https://open.spotify.com/embed/{kind}/{ref_id}')
+    tracks = parse_embed(html, kind, ref_id)
+    if not tracks and kind == 'track':
+        # The page changed shape. The title at least comes from Spotify's official link-preview service.
+        try:
+            url = urllib.parse.quote(f'https://open.spotify.com/track/{ref_id}', safe='')
+            o = json.loads(spotify_get('https://open.spotify.com/oembed?url=' + url)[1])
+        except (OSError, ValueError):
+            return []
+        if not isinstance(o, dict):
+            return []
+        return [{'id': ref_id, 'title': _text(o, 'title') or 'Spotify song', 'artist': '', 'durationMs': 0}]
+    return tracks
+
+
+def link_video(text: str):
+    """The YouTube video named somewhere in a piece of shared text, or None."""
+    for word in [text.strip()] + re.findall(r'https?://[^\s<>"\']+', text):
+        video = youtube_id(word) or youtube_id('https://' + word if '://' not in word else word)
+        if video:
+            return video
+    return None
 
 
 # ------------------------------------------------------------------ splitting into instruments
@@ -359,11 +577,36 @@ def make_stems(src: Path, folder: Path, say) -> list:
 
 # ------------------------------------------------------------------ jobs
 
+AUDIO_TYPES = {'.m4a': 'audio/mp4', '.mp4': 'audio/mp4', '.aac': 'audio/aac', '.webm': 'audio/webm',
+               '.opus': 'audio/ogg', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
+               '.flac': 'audio/flac'}
+
+
+def audio_type(name: str) -> str:
+    """What kind of sound file this is, from the end of its name."""
+    return AUDIO_TYPES.get(os.path.splitext(name)[1].lower(), 'application/octet-stream')
+
+
+def to_m4a(song: Path, folder: Path, say) -> Path:
+    """Makes sure a song is AAC in an .m4a file, which every phone's browser can play (iPhones cannot
+    play YouTube's Opus). YouTube's own m4a is kept as it is; anything else is converted."""
+    if song.suffix.lower() == '.m4a':
+        return song
+    say('Converting the song so iPhones can play it', None)
+    out = folder / 'song.m4a'
+    run_ffmpeg(['-i', str(song), '-vn', '-map', '0:a:0', '-c:a', 'aac', '-b:a', '160k', '-ac', '2',
+                '-movflags', '+faststart', str(out)])
+    song.unlink(missing_ok=True)
+    return out
+
+
 class Job:
     def __init__(self, key: str, title: str, artist: str, seconds: float, upload: Path | None = None,
-                 split: bool = True, video: str | None = None):
+                 split: bool = True, video: str | None = None, m4a: bool = False, source: str | None = None):
         self.video = video          # a YouTube video the phone named itself: no search, this one
         self.split = split          # False: the phone only wants the song, not its instruments
+        self.m4a = m4a              # True: hand the song back as AAC in an .m4a file (for the web game)
+        self.source = source        # where it came from: 'spotify:track:<id>' or 'youtube:<id>'
         self.id = secrets.token_hex(8)
         self.key, self.title, self.artist, self.seconds, self.upload = key, title, artist, seconds, upload
         self.state = 'waiting'
@@ -380,10 +623,21 @@ class Job:
     def public(self) -> dict:
         doc = {'id': self.id, 'state': self.state, 'message': self.message, 'progress': self.progress,
                'title': self.title, 'artist': self.artist}
+        if self.source:
+            doc['source'] = self.source
         if self.error:
             doc['error'] = self.error
         if self.result:
             doc.update(self.result)
+            doc['audioType'] = audio_type(str(self.result.get('song') or ''))
+            # The length: of the YouTube video that was fetched if known, else what the phone said.
+            try:
+                seconds = float((self.result.get('match') or {}).get('duration') or self.seconds or 0)
+            except (TypeError, ValueError):
+                seconds = 0
+            if seconds > 0:
+                doc['seconds'] = seconds
+                doc['durationMs'] = int(seconds * 1000)
         return doc
 
 
@@ -429,7 +683,7 @@ def run(job: Job):
             job.title, job.artist = found['title'], found['channel']
             match = {k: found.get(k) for k in ('title', 'channel', 'duration', 'url')}
             job.say('Downloading the song', 0)
-            song = download(found['url'], job.folder, job.say)
+            song = download(found['url'], job.folder, job.say, job.m4a)
         else:
             if job.seconds > MAX_SECONDS:
                 raise RuntimeError('That song is longer than 10 minutes.')
@@ -438,7 +692,9 @@ def run(job: Job):
             log('match:', found['title'], '|', found['channel'], '|', found.get('duration'), 's | score', found['score'])
             match = {k: found.get(k) for k in ('title', 'channel', 'duration', 'url', 'score')}
             job.say('Downloading the song', 0)
-            song = download(found['url'], job.folder, job.say)
+            song = download(found['url'], job.folder, job.say, job.m4a)
+        if job.m4a:
+            song = to_m4a(song, job.folder, job.say)
     doc = {'song': song.name, 'stems': [], 'split': job.split}
     if job.split:
         doc['stems'] = make_stems(song, job.folder, job.say)
@@ -487,16 +743,512 @@ def add_job(job: Job) -> Job:
     return job
 
 
+# ------------------------------------------------------------------ links
+
+class LinkError(Exception):
+    """A shared link that cannot be turned into songs. The message is for the person to read."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.message, self.status = message, status
+
+
+def jobs_for_link(text: str, split: bool):
+    """A shared Spotify or YouTube link becomes one job per song, each handed back as .m4a.
+    Returns (the jobs, how many songs were left out). Raises LinkError when the link is no use."""
+    text = str(text)[:2000]
+    if looks_like_spotify(text):
+        try:
+            ref = spotify_resolve(text)
+            tracks = spotify_fetch(*ref) if ref else []
+        except Exception as e:  # noqa: BLE001 - Spotify is down, changed, or this PC is offline
+            log('spotify failed:', str(e)[:200])
+            raise LinkError('Spotify did not answer. Try again in a moment.', 502)
+        if not ref:
+            raise LinkError('That Spotify link is not a song, an album or a playlist.')
+        if not tracks:
+            raise LinkError('No songs were found at that Spotify link.')
+        jobs, skipped = [], 0
+        for t in tracks:
+            seconds = t['durationMs'] / 1000
+            if seconds > MAX_SECONDS or len(jobs) >= MAX_LINK_SONGS:
+                skipped += 1            # longer than ten minutes, or more than fifty songs
+                continue
+            jobs.append(add_job(Job('yt-' + t['id'] + '-m4a', t['title'][:200], t['artist'][:200], seconds,
+                                    split=split, m4a=True, source='spotify:track:' + t['id'])))
+        if not jobs:
+            raise LinkError('That song is longer than 10 minutes.')
+        return jobs, skipped
+    video = link_video(text)
+    if not video:
+        raise LinkError('That is not a Spotify or YouTube link.')
+    return [add_job(Job('ytv-' + re.sub(r'\W', '_', video) + '-m4a', 'YouTube song', '', 0, split=split, video=video,
+                        m4a=True, source='youtube:' + video))], 0
+
+
+# ------------------------------------------------------------------ the song library on GitHub
+#
+# The song library is a private GitHub repository. Phones read and write it directly; this PC is never
+# reachable from the internet. Instead it looks in the repository every few seconds, like a mailbox:
+#
+#   requests/<reqid>.json    a phone asks for a link:  {"link": "...", "by": "<name>", "at": <ms>}
+#   status/<reqid>.json      this PC says how it is going: {"state": "working" | "done" | "error",
+#                            "message": "...", "songs": [{"id", "title", "artist"}], "error": "...", "at": <ms>}
+#   songs/<id>/audio.m4a     the sound, and
+#   songs/<id>/meta.json     {"id", "title", "artist", "durationMs", "audioType", "added", "by"}
+#   songs/<id>/levels.json   written later by a phone; this PC never writes it
+#
+# A song's id is "web" and the first 16 letters of the SHA-1 of its audio file, so the same file is
+# the same song everywhere. This PC only ever calls api.github.com, with the token from the status page.
+
+GITHUB_API = 'https://api.github.com'
+DEFAULT_REPO = 'ExTr3Me-Cobra/cobra-keys-library'
+BRANCH = 'main'
+REQUEST_ID = re.compile(r'[A-Za-z0-9_-]{4,40}')
+MAX_LIBRARY_AUDIO = 40_000_000     # bigger songs are not put in the library
+POLL_SECONDS = 5
+CONFLICT_PAUSE = 1.5               # GitHub says "someone else just changed the library": wait, try again
+STATUS_KEEP_HOURS = 24
+MAX_AT_ONCE = 3                    # requests worked on at the same time
+
+LIBRARY = {'ok': None, 'message': 'Not checked yet.', 'at': 0.0}     # shown on the status page
+_BOX = {'etag': None, 'repo_ok': None, 'active': set(), 'tries': {}, 'given_up': set(), 'cleaned': 0.0, 'for': None,
+        'trouble': None}
+_BOX_LOCK = threading.Lock()
+_WRITE_LOCK = threading.Lock()     # one change to the library at a time, so this PC does not trip over itself
+_WAKE = threading.Event()
+
+
+def library_config():
+    """(repository, token). The token is '' until one is pasted into the status page."""
+    lib = config().get('library')
+    lib = lib if isinstance(lib, dict) else {}
+    repo = lib.get('repo') if isinstance(lib.get('repo'), str) else ''
+    token = lib.get('token') if isinstance(lib.get('token'), str) else ''
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}', repo) or '..' in repo:
+        repo = DEFAULT_REPO
+    return repo, token.strip()
+
+
+def set_library_token(token: str) -> str:
+    """Keeps a new token (or forgets it when empty). Returns '' when done, or what is wrong in plain words."""
+    token = ''.join(str(token).split())
+    if token and not re.fullmatch(r'[A-Za-z0-9_]{20,255}', token):
+        return 'That does not look like a GitHub token. Copy the whole token and paste it again.'
+    with CONFIG_LOCK:
+        doc = config()
+        lib = doc.get('library') if isinstance(doc.get('library'), dict) else {}
+        lib['token'] = token
+        lib.setdefault('repo', DEFAULT_REPO)
+        doc['library'] = lib
+        write_file(home() / 'config.json', json.dumps(doc).encode('utf-8'))
+    log('library token', 'replaced' if token else 'removed')       # the token itself is never written to the log
+    LIBRARY.update(ok=None, message='Checking the new token...' if token else 'No token yet.', at=time.time())
+    _WAKE.set()
+    return ''
+
+
+class GitHubError(Exception):
+    """GitHub said no, or could not be reached. The message is plain English for the status page."""
+
+    def __init__(self, message: str, wait: float = 0):
+        super().__init__(message)
+        self.message, self.wait = message, wait
+
+
+class SongProblem(Exception):
+    """One song that cannot go in the library (the rest of a list carries on)."""
+
+
+def github(method: str, path: str, token: str, body=None, headers=None, timeout: float = 30):
+    """One call to api.github.com. Returns (status, headers, body bytes); raises OSError when GitHub
+    cannot be reached. Redirects are not followed, so the token is never sent anywhere else."""
+    data = None if body is None else json.dumps(body).encode('utf-8')
+    req = urllib.request.Request(GITHUB_API + path, data=data, method=method, headers={
+        'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'cobra-keys-forge/' + str(VERSION),
+        **({'Content-Type': 'application/json'} if data is not None else {}), **(headers or {})})
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as r:
+            return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read()
+    except urllib.error.HTTPError as e:
+        with e:
+            return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read(1_000_000)
+
+
+def gh(method: str, path: str, body=None, etag=None, timeout: float = 30):
+    """A call about the library. Returns (status, headers, the JSON answer or None) for answers this
+    program knows what to do with (2xx, 304, 404, 409, 422) and raises GitHubError for the rest."""
+    repo, token = library_config()
+    if not token:
+        raise GitHubError('No token yet.')
+    try:
+        status, headers, data = github(method, f'/repos/{repo}{path}', token, body,
+                                       {'If-None-Match': etag} if etag else None, timeout)
+    except GitHubError:
+        raise
+    except Exception as e:  # noqa: BLE001 - no network, GitHub down, a time-out
+        log('github could not be reached:', type(e).__name__)
+        raise GitHubError('This PC could not reach GitHub. Is it online? It will keep trying.')
+    if status == 401:
+        raise GitHubError('GitHub did not accept the token. It may have expired: paste a new one.', 300)
+    if status in (403, 429):
+        if status == 429 or headers.get('x-ratelimit-remaining') == '0' or headers.get('retry-after'):
+            try:
+                wait = float(headers.get('retry-after') or 0) or float(headers.get('x-ratelimit-reset') or 0) - time.time()
+            except ValueError:
+                wait = 0
+            raise GitHubError('GitHub asked this PC to slow down. It will try again in a while.', min(max(wait, 60), 3600))
+        raise GitHubError('The token is not allowed to change the library. It needs "Contents: Read and write" '
+                          'for the library repository.', 300)
+    if status >= 500 or 300 <= status < 304 or status in (305, 307, 308):
+        raise GitHubError(f'GitHub is having trouble (error {status}). It will try again.')
+    try:
+        doc = json.loads(data.decode('utf-8')) if data else None
+    except ValueError:
+        doc = None
+    return status, headers, doc
+
+
+def gh_path(path: str) -> str:
+    return '/contents' + ('/' + urllib.parse.quote(path, safe='/') if path else '')
+
+
+def gh_list(folder: str):
+    """The files in a folder of the library as ({name: sha}, etag). {} when there is no such folder."""
+    status, headers, doc = gh('GET', gh_path(folder) + '?ref=' + BRANCH)
+    if status == 404 or not isinstance(doc, list):
+        return {}, None
+    return {str(e.get('name')): str(e.get('sha')) for e in doc if isinstance(e, dict) and e.get('type') == 'file'}, \
+        headers.get('etag')
+
+
+def gh_read(path: str):
+    """A small file of the library as (its JSON, sha). (None, sha) when it is not JSON; (None, None) when missing."""
+    import base64
+    status, _, doc = gh('GET', gh_path(path) + '?ref=' + BRANCH)
+    if status != 200 or not isinstance(doc, dict):
+        return None, None
+    try:
+        if int(doc.get('size') or 0) > 200_000:
+            return None, doc.get('sha')
+        return json.loads(base64.b64decode(doc.get('content') or '').decode('utf-8')), doc.get('sha')
+    except (ValueError, TypeError):
+        return None, doc.get('sha')
+
+
+def gh_write(path: str, data: bytes, message: str, replace: bool = False, timeout: float = 60, sha=None):
+    """Puts a file in the library. Returns False when it was already there and replace is False; otherwise
+    the file's new fingerprint (pass it back as sha to replace the file again without asking for it first).
+    When someone else changed the library at the same moment (409) it waits a little and tries again."""
+    import base64
+    body = {'message': message, 'content': base64.b64encode(data).decode('ascii'), 'branch': BRANCH}
+    if sha and replace:
+        body['sha'] = sha
+    with _WRITE_LOCK:
+        for attempt in range(5):
+            status, _, doc = gh('PUT', gh_path(path), body, timeout=timeout)
+            if status in (200, 201):
+                new = (doc.get('content') or {}).get('sha') if isinstance(doc, dict) and isinstance(doc.get('content'), dict) else None
+                return new or True
+            if status == 422 and 'sha' not in body:
+                # Most likely GitHub wants the old file's fingerprint, because the file is already there.
+                sha = gh_sha(path)
+                if not sha:
+                    raise GitHubError('GitHub would not save a file (error 422).')
+                if not replace:
+                    return False
+                body['sha'] = sha
+                continue
+            if status in (409, 422):
+                time.sleep(CONFLICT_PAUSE)
+                if 'sha' in body:               # the file itself may have changed meanwhile
+                    body['sha'] = gh_sha(path)
+                    if not body['sha']:
+                        del body['sha']
+                continue
+            if status == 404:
+                raise GitHubError('GitHub cannot find the library with this token. Check the token is for that repository.', 300)
+            raise GitHubError(f'GitHub would not save a file (error {status}).')
+    raise GitHubError('The library kept changing while this PC tried to save. It will try again.')
+
+
+def gh_sha(path: str):
+    """The fingerprint GitHub needs before it lets a file be replaced or removed. None when missing."""
+    folder, _, name = path.rpartition('/')
+    return gh_list(folder)[0].get(name)
+
+
+def gh_delete(path: str, sha, message: str):
+    with _WRITE_LOCK:
+        for attempt in range(5):
+            sha = sha or gh_sha(path)
+            if not sha:
+                return                          # already gone
+            status, _, _ = gh('DELETE', gh_path(path), {'message': message, 'sha': sha, 'branch': BRANCH})
+            if status in (200, 204, 404):
+                return
+            if status not in (409, 422):
+                raise GitHubError(f'GitHub would not remove a file (error {status}).')
+            time.sleep(CONFLICT_PAUSE)
+            sha = None
+    raise GitHubError('The library kept changing while this PC tried to tidy up. It will try again.')
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def song_id_for(data: bytes) -> str:
+    """The library's name for a song: the same sound file is the same song on every device."""
+    return 'web' + hashlib.sha1(data).hexdigest()[:16]
+
+
+def save_to_library(job: Job, by: str) -> dict:
+    """Puts one finished download in the library, unless it is there already. Returns {'id', 'title', 'artist'}."""
+    file = job.folder / str(job.result['song'])
+    if file.suffix.lower() != '.m4a':
+        raise SongProblem('it did not come out as an .m4a file')
+    if file.stat().st_size > MAX_LIBRARY_AUDIO:
+        raise SongProblem('it is too big for the library (over 40 MB)')
+    data = file.read_bytes()
+    sid = song_id_for(data)
+    have = gh_list('songs/' + sid)[0]
+    if 'audio.m4a' not in have:
+        gh_write(f'songs/{sid}/audio.m4a', data, f'Add {sid}', timeout=600)
+    if 'meta.json' not in have:
+        meta = {'id': sid, 'title': job.title, 'artist': job.artist, 'durationMs': job.public().get('durationMs') or 0,
+                'audioType': 'audio/mp4', 'added': now_ms(), 'by': by}
+        gh_write(f'songs/{sid}/meta.json', json.dumps(meta).encode('utf-8'), f'Add {sid} details')
+    return {'id': sid, 'title': job.title, 'artist': job.artist}
+
+
+def stage_of(job: Job) -> str:
+    """A job's progress in a few plain steps (each change of step is written to the library once)."""
+    if job.state == 'waiting':
+        return 'Waiting for its turn'
+    return 'Finding it' if 'ook' in (job.message or '') else 'Downloading'
+
+
+def handle_request(reqid: str, sha):
+    """One request from a phone, start to finish. Raises GitHubError when GitHub got in the way
+    (the request is then left where it is and tried again)."""
+    path = f'status/{reqid}.json'
+    songs, known = [], {'sha': None}
+
+    def tell(state: str, message: str, error: str = ''):
+        doc = {'state': state, 'message': message, 'songs': songs, 'at': now_ms()}
+        if error:
+            doc['error'] = error
+        new = gh_write(path, json.dumps(doc).encode('utf-8'), f'{reqid}: {state}', replace=True, sha=known['sha'])
+        known['sha'] = new if isinstance(new, str) else None
+
+    def finish(state: str, message: str, error: str = ''):
+        tell(state, message, error)
+        gh_delete(f'requests/{reqid}.json', sha, f'{reqid}: handled')
+
+    doc, sha = gh_read(f'requests/{reqid}.json')
+    if sha is None:
+        return                                  # the phone took it back
+    link = doc.get('link') if isinstance(doc, dict) else None
+    if not isinstance(link, str) or not link.strip():
+        return finish('error', 'That request could not be read.', 'That request could not be read.')
+    by = re.sub(r'[^\w .-]', '', str(doc.get('by') or ''))[:40]
+    log('library request', reqid, 'from', by or 'someone')
+    tell('working', 'Finding it')
+    try:
+        jobs, skipped = jobs_for_link(link, False)
+    except LinkError as e:
+        return finish('error', e.message, e.message)
+
+    failed, said = [], 'Finding it'
+    deadline = time.time() + 1200 * len(jobs)
+    for n, job in enumerate(jobs, 1):
+        many = f'Song {n} of {len(jobs)}: ' if len(jobs) > 1 else ''
+        while job.state in ('waiting', 'working') and time.time() < deadline:
+            # A single song says each step; a list only says which song it is on (every note is a commit).
+            saying = many + job.title if many else stage_of(job)
+            if saying != said and not (job.state == 'waiting' and not many):
+                tell('working', saying)
+                said = saying
+            time.sleep(0.5)
+        if job.state != 'done' or not job.result:
+            failed.append(f'{job.title} ({job.error or "it took too long"})')
+            continue
+        if not many:
+            tell('working', 'Saving to your library')
+        try:
+            songs.append(save_to_library(job, by))
+        except SongProblem as e:               # (GitHub trouble is not caught here: the request is tried again later)
+            failed.append(f'{job.title} ({e})')
+
+    left_out = f' {skipped} more were left out (longer than 10 minutes, or past the first {MAX_LINK_SONGS}).' if skipped else ''
+    if not songs:
+        why = 'Could not get ' + '; '.join(failed)[:600] + '.'
+        return finish('error', why, why)
+    if failed:
+        return finish('done', f'{len(songs)} of {len(jobs)} songs are in your library. Could not get: '
+                      + '; '.join(failed)[:600] + '.' + left_out)
+    finish('done', ('Your song is in your library.' if len(jobs) == 1 else f'All {len(songs)} songs are in your library.') + left_out)
+
+
+RETRY_AFTER = (30, 120, 600, 1800)     # seconds before a request that GitHub got in the way of is tried again
+
+
+def _work(reqid: str, sha):
+    """Runs one request in its own thread, and notes how it ended."""
+    try:
+        handle_request(reqid, sha)
+        with _BOX_LOCK:
+            _BOX['tries'].pop(reqid, None)
+            _BOX['trouble'] = None
+    except GitHubError as e:
+        # GitHub got in the way (no network, a bad token...). The request stays where it is and is tried
+        # again later; what was already downloaded is kept, so trying again costs little.
+        log('library request', reqid, 'has to wait:', e.message)
+        with _BOX_LOCK:
+            tries = _BOX['tries'].get(reqid, (0, 0))[0] + 1
+            _BOX['tries'][reqid] = (tries, time.time() + RETRY_AFTER[min(tries, len(RETRY_AFTER)) - 1])
+            _BOX['trouble'] = (e.message, time.time())
+    except Exception as e:  # noqa: BLE001 - nothing a request does may stop the helper
+        log('library request', reqid, 'failed:', type(e).__name__)
+        traceback.print_exc()
+        message = 'Something went wrong on the PC with this request.'
+        try:
+            doc = {'state': 'error', 'message': message, 'error': message, 'songs': [], 'at': now_ms()}
+            gh_write(f'status/{reqid}.json', json.dumps(doc).encode('utf-8'), f'{reqid}: error', replace=True)
+            gh_delete(f'requests/{reqid}.json', None, f'{reqid}: handled')
+        except Exception:  # noqa: BLE001 - it could not even be said: leave the request alone from now on
+            with _BOX_LOCK:
+                _BOX['given_up'].add(reqid)
+    finally:
+        with _BOX_LOCK:
+            _BOX['active'].discard(reqid)
+            _BOX['etag'] = None                 # look again properly next time
+        _WAKE.set()
+
+
+def clean_old_status():
+    """Removes notes about requests that finished more than a day ago."""
+    limit = now_ms() - STATUS_KEEP_HOURS * 3600 * 1000
+    for name, sha in gh_list('status')[0].items():
+        reqid = name[:-5]
+        if not name.endswith('.json') or reqid in _BOX['active']:
+            continue
+        doc, _ = gh_read('status/' + name) if REQUEST_ID.fullmatch(reqid) else (None, None)
+        at = doc.get('at') if isinstance(doc, dict) else None
+        if isinstance(at, (int, float)) and not isinstance(at, bool) and at < limit:
+            gh_delete('status/' + name, sha, f'{reqid}: tidied')
+
+
+def check_mailbox(threads: bool = True) -> float:
+    """Looks in the library once for new requests. Returns how many seconds to wait before the next look.
+    Never raises: whatever is wrong is noted for the status page."""
+    try:
+        repo, token = library_config()
+        if not token:
+            LIBRARY.update(ok=None, message='No token yet.', at=time.time())
+            return POLL_SECONDS
+        with _BOX_LOCK:
+            if _BOX['for'] != (repo, token):    # a new token or repository: forget what was known
+                _BOX.update(etag=None, repo_ok=None, tries={}, given_up=set(), trouble=None)
+                _BOX['for'] = (repo, token)
+        # One question answers "has anything in the library changed since last time?". While nothing
+        # has, GitHub answers "no" for free (it does not count against the hourly allowance).
+        status, headers, top = gh('GET', gh_path('') + '?ref=' + BRANCH, etag=_BOX['etag'])
+        if status != 304:
+            if status != 200 or not isinstance(top, list) or not _BOX['repo_ok']:
+                # Is the library there at all, and may this token change it?
+                seen, _, about = gh('GET', '')
+                if seen != 200:
+                    raise GitHubError(f'GitHub cannot find the library "{repo}" with this token. '
+                                      'Check the token is for that repository.', 300)
+                if isinstance(about, dict) and isinstance(about.get('permissions'), dict) and about['permissions'].get('push') is False:
+                    raise GitHubError('The token can read the library but not change it. It needs '
+                                      '"Contents: Read and write".', 300)
+            top = top if status == 200 and isinstance(top, list) else []
+            waiting = any(isinstance(e, dict) and e.get('type') == 'dir' and e.get('name') == 'requests' for e in top)
+            found = gh_list('requests')[0] if waiting else {}
+            with _BOX_LOCK:
+                _BOX['repo_ok'], _BOX['etag'] = True, headers.get('etag') if status == 200 else None
+            for name, sha in sorted(found.items()):
+                reqid = name[:-5]
+                if not name.endswith('.json') or not REQUEST_ID.fullmatch(reqid):
+                    continue                    # not a request: left alone
+                with _BOX_LOCK:
+                    if reqid in _BOX['active'] or reqid in _BOX['given_up']:
+                        continue
+                    if len(_BOX['active']) >= MAX_AT_ONCE or _BOX['tries'].get(reqid, (0, 0))[1] > time.time():
+                        _BOX['etag'] = None     # its turn comes later: keep looking properly until then
+                        continue
+                    _BOX['active'].add(reqid)
+                if threads:
+                    threading.Thread(target=_work, args=(reqid, sha), daemon=True).start()
+                else:
+                    _work(reqid, sha)
+        if time.time() - _BOX['cleaned'] > 3600:
+            _BOX['cleaned'] = time.time()
+            clean_old_status()
+        LIBRARY.update(ok=True, message='Connected.', at=time.time())
+        return POLL_SECONDS
+    except GitHubError as e:
+        LIBRARY.update(ok=False, message=e.message, at=time.time())
+        _BOX['etag'] = None
+        return max(e.wait, 30)
+    except Exception as e:  # noqa: BLE001 - the mailbox must never stop the helper
+        log('library check failed:', type(e).__name__)
+        LIBRARY.update(ok=False, message='Something went wrong while checking the library. It will try again.', at=time.time())
+        _BOX['etag'] = None
+        return 60
+
+
+def mailbox():
+    """Looks in the library every few seconds, for as long as the helper runs."""
+    while True:
+        wait = check_mailbox()
+        _WAKE.wait(wait)
+        _WAKE.clear()
+
+
 # ------------------------------------------------------------------ talking to the phone
 
-PAGE = """<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=3><title>Cobra Keys Forge</title>
+PAGE = """<!doctype html><meta charset=utf-8><title>Cobra Keys Forge</title>
 <style>body{font:16px system-ui;background:#0a0f0c;color:#e6f0ea;max-width:640px;margin:40px auto;padding:0 20px}
 h1{color:#2ee66b}.code{font-size:44px;font-weight:700;letter-spacing:6px;color:#f5d547}
-.card{background:#121a15;border-radius:14px;padding:14px 18px;margin:10px 0}small{color:#9db5a8}</style>
-<h1>Cobra Keys Forge</h1><p>This PC finds your songs, splits them into instruments and sends them to the game.</p>
+.card{background:#121a15;border-radius:14px;padding:14px 18px;margin:10px 0}small{color:#9db5a8}
+.good{color:#2ee66b}.bad{color:#f5a547}
+input,button{font:inherit;border-radius:8px;border:1px solid #2a3a31;background:#0a0f0c;color:#e6f0ea;padding:6px 10px}</style>
+<h1>Cobra Keys Forge</h1><p>This PC finds your songs, splits them into instruments and sends them to the game.</p>%NOTE%
 <div class=card><small>Code for the phone (Cobra Keys &gt; Settings &gt; PC helper)</small><div class=code>%CODE%</div>
-<small>This PC: %NAME% &middot; %ADDR% &middot; Splitting runs on %DEVICE%</small></div>%JOBS%
-<p><small>Leave this program running. The phone must be on the same Wi-Fi as this PC.</small></p>"""
+<small>This PC: %NAME% &middot; %ADDR% &middot; Splitting runs on %DEVICE%</small></div>
+<div class=card><small>Song library for the web game (GitHub: %REPO%)</small><br>%LIBRARY%
+<form method=post action=/library-token style="margin-top:10px"><input type=password name=token size=28 autocomplete=off
+placeholder="Paste a GitHub token here"> <button>Save</button></form>
+<small>The token lets this PC put songs in your private library. Make one on GitHub: Settings &gt; Developer settings &gt;
+Fine-grained tokens, for that one repository only, with the permission "Contents: Read and write".
+Saving an empty box forgets the token.</small></div>%JOBS%
+<p><small>Leave this program running. The Android app must be on the same Wi-Fi as this PC; the web game works from anywhere.</small></p>
+<script>setInterval(function(){var a=document.activeElement;if(!a||a.tagName!='INPUT')location.reload()},3000)</script>"""
+
+
+def library_line() -> str:
+    """What the status page says about the library. Of the token, only its last four letters are shown."""
+    _, token = library_config()
+    if not token:
+        return '<b class=bad>Not connected: no token yet.</b> Songs asked for from the web game wait until one is pasted below.'
+    tail = f'<small>Token ending in {esc(token[-4:])} &middot; last checked {time.strftime("%H:%M:%S", time.localtime(LIBRARY["at"]))}</small>'
+    trouble = _BOX['trouble']
+    if LIBRARY['ok'] and trouble and time.time() - trouble[1] < 1800:
+        return f'<b class=bad>Connected, but a song could not be saved: {esc(trouble[0])}</b><br>{tail}'
+    if LIBRARY['ok']:
+        return f'<b class=good>Connected.</b> {tail}'
+    if LIBRARY['ok'] is None:
+        return f'<b>Checking...</b> <small>Token ending in {esc(token[-4:])}</small>'
+    return f'<b class=bad>Not working: {esc(LIBRARY["message"])}</b><br>{tail}'
+
+
+MAX_JSON = 64 * 1024        # far more than any request to /jobs needs
+LOOPBACK = ('127.0.0.1', '::1', 'localhost')
 
 
 def lan_address() -> str:
@@ -538,12 +1290,16 @@ class Handler(BaseHTTPRequestHandler):
                 f'<div class=card><b>{esc(j.title)}</b> <small>{esc(j.artist)}</small><br>{esc(j.message)}'
                 f'{"" if j.progress is None else f" ({int(j.progress * 100)}%)"}</div>'
                 for j in sorted(JOBS.values(), key=lambda j: -j.started)[:12])
+            note = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('note') or [''])[0][:200]
             html = (PAGE.replace('%CODE%', config()['code']).replace('%NAME%', esc(socket.gethostname()))
                     .replace('%ADDR%', f'{lan_address()}:{PORT}').replace('%DEVICE%', esc(device_guess()))
+                    .replace('%NOTE%', f'<div class=card><b class=bad>{esc(note)}</b></div>' if note else '')
+                    .replace('%REPO%', esc(library_config()[0])).replace('%LIBRARY%', library_line())
                     .replace('%JOBS%', rows or '<div class=card><small>No songs asked for yet.</small></div>'))
             body = html.encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -575,28 +1331,83 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_json({'error': 'not found'}, 404)
 
+    def on_this_pc(self) -> bool:
+        """True only for the status page itself, open in a browser on this PC. Checked several ways because
+        it guards the library token: the sender is this PC, the address asked for is this PC's own, and the
+        request does not come from some other web site through the owner's browser."""
+        if self.client_address[0] not in LOOPBACK or self.headers.get('X-Forwarded-For'):
+            return False
+        host = (self.headers.get('Host') or '').lower()
+        host = host[1:host.index(']')] if host.startswith('[') and ']' in host else host.rsplit(':', 1)[0]
+        if host not in LOOPBACK:
+            return False
+        origin = self.headers.get('Origin')
+        if origin:
+            try:
+                if (urllib.parse.urlparse(origin).hostname or '').lower() not in LOOPBACK:
+                    return False
+            except ValueError:
+                return False
+        return self.headers.get('Sec-Fetch-Site', 'same-origin') in ('same-origin', 'none')
+
+    def save_token(self):
+        """The Save button of the status page. The token is kept and never shown or sent back."""
+        if not self.on_this_pc():
+            self.close_connection = True
+            return self.send_json({'error': 'open this page on the PC itself'}, 403)
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > 4096:
+            self.close_connection = True
+            return self.send_json({'error': 'bad size'}, 400)
+        form = urllib.parse.parse_qs(self.rfile.read(length).decode('utf-8', 'replace'))
+        problem = set_library_token((form.get('token') or [''])[0])
+        self.send_response(303)
+        self.send_header('Location', '/?note=' + urllib.parse.quote(problem) if problem else '/')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
     def do_POST(self):
         url = urllib.parse.urlparse(self.path)
+        if url.path == '/library-token':
+            return self.save_token()
         if not self.allowed():
             return
         length = int(self.headers.get('Content-Length') or 0)
         if url.path == '/jobs':
+            if length > MAX_JSON:
+                self.close_connection = True
+                return self.send_json({'error': 'bad request'}, 400)
             try:
                 doc = json.loads(self.rfile.read(length).decode('utf-8'))
+                # "format": "m4a" hands the song back as AAC in an .m4a file (iPhones cannot play Opus).
+                # It is kept apart from the copy the Android app gets, which stays as it always was.
+                m4a = doc.get('format') == 'm4a'
+                end = '-m4a' if m4a else ''
+                if doc.get('link'):
+                    # A shared Spotify or YouTube link: one job per song, always .m4a.
+                    try:
+                        jobs, skipped = jobs_for_link(doc['link'], doc.get('split') is not False)
+                    except LinkError as e:
+                        return self.send_json({'error': e.message}, e.status)
+                    return self.send_json({'jobs': [j.public() for j in jobs], 'skipped': skipped})
                 if doc.get('url'):
                     video = youtube_id(str(doc['url'])[:500])
                     if not video:
                         return self.send_json({'error': 'That is not a link to a YouTube video.'}, 400)
-                    return self.send_json(add_job(Job('ytv-' + re.sub(r'\W', '_', video), 'YouTube song', '', 0,
-                                                      split=doc.get('split') is not False, video=video)).public())
+                    return self.send_json(add_job(Job('ytv-' + re.sub(r'\W', '_', video) + end, 'YouTube song', '', 0,
+                                                      split=doc.get('split') is not False, video=video, m4a=m4a,
+                                                      source='youtube:' + video)).public())
                 title, artist = str(doc['title'])[:200], str(doc.get('artist') or '')[:200]
                 seconds = float(doc.get('seconds') or 0)
                 split = doc.get('split') is not False
-            except (ValueError, KeyError):
+            except (ValueError, KeyError, TypeError, AttributeError):
                 return self.send_json({'error': 'bad request'}, 400)
             key = re.sub(r'\W', '', str(doc.get('key') or ''))[:40] or \
                 hashlib.sha1(f'{title}|{artist}'.encode('utf-8')).hexdigest()[:20]
-            return self.send_json(add_job(Job('yt-' + key, title, artist, seconds, split=split)).public())
+            return self.send_json(add_job(Job('yt-' + key + end, title, artist, seconds, split=split, m4a=m4a)).public())
         if url.path == '/upload':
             q = urllib.parse.parse_qs(url.query)
             title = (q.get('title') or ['Song'])[0][:200]
@@ -625,7 +1436,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def esc(text) -> str:
-    return str(text).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+    return (str(text).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+            .replace('"', '&quot;').replace("'", '&#39;'))
 
 
 def device_guess() -> str:
@@ -719,6 +1531,7 @@ def main():
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=beacon, daemon=True).start()
     threading.Thread(target=keep_ytdlp_fresh, daemon=True).start()
+    threading.Thread(target=mailbox, daemon=True).start()
     log(f'Cobra Keys Forge is running. Code for the phone: {code}. Status page: http://localhost:{PORT}')
     try:
         server.serve_forever()
