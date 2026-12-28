@@ -196,7 +196,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 18;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 19;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -265,7 +265,11 @@ const OK_ID = /^[A-Za-z0-9_-]{4,64}$/, TOO_BIG = 40e6, OK_VIDEO = /^[A-Za-z0-9_-
 /** A song's picture: its cover when the PC found one, else the picture of the YouTube video its sound came from. */
 const artOf = x => /^https:\/\/[a-z0-9.-]+\.(scdn\.co|spotifycdn\.com)\//i.test(x.cover || '') ? x.cover : OK_VIDEO.test(x.video || '') ? 'https://i.ytimg.com/vi/' + x.video + '/mqdefault.jpg' : '';
 const artTag = x => { const u = artOf(x); return u ? `<img src="${u}" alt="" loading="lazy" onerror="this.remove()">` : ''; };
-const metaOf = song => ({ id: song.id, title: song.title, artist: song.artist, durationMs: song.durationMs, audioType: song.audioType, added: song.added || Date.now(), by: localStorage.who || '',
+/** The owner's name: only Cobra can rebuild levels, and delete songs other people added. */
+const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
+const boss = () => same(localStorage.who, 'Cobra');
+const canDelete = song => boss() || (!!song.by && same(song.by, localStorage.who));
+const metaOf = song => ({ id: song.id, title: song.title, artist: song.artist, durationMs: song.durationMs, audioType: song.audioType, added: song.added || Date.now(), by: song.by || localStorage.who || '',
   video: song.video || undefined, cover: song.cover || undefined });
 /**
  * Puts a song in the library. The first levels saved there for a song are everyone's: if the library already has
@@ -301,6 +305,11 @@ async function sync() {
     for (const x of local) {
       const sha = t['songs/' + x.id + '/levels.json'];
       try {
+        const ms = t['songs/' + x.id + '/meta.json'];
+        if (!x.by && ms) {      // who added it, for songs kept from before that was noted on the device
+          if (!metaCache.has(ms)) metaCache.set(ms, await (await gh('/contents/songs/' + x.id + '/meta.json', { raw: true })).json());
+          if (metaCache.get(ms).by) { x.by = metaCache.get(ms).by; await putSong({ ...(await allSongs()).find(o => o.id === x.id), by: x.by }); }
+        }
         if (x.pushed && !t['songs/' + x.id + '/audio.m4a']) { await dropSong(x.id); mine.delete(x.id); gone.push(x); }    // deleted or swapped for everyone
         else if (!x.pushed || !sha) await push(x, false, t);
         else if (sha !== x.levelsHash) {       // another device rebuilt it
@@ -329,7 +338,7 @@ async function sync() {
 async function getFar(m, quiet) {
   say('Getting ' + m.title + ' from your library');
   const audio = await (await gh('/contents/songs/' + m.id + '/audio.m4a', { raw: true })).arrayBuffer();
-  const extra = { video: m.video || undefined, cover: m.cover || undefined, sources: m.sources || undefined };
+  const extra = { by: m.by || undefined, video: m.video || undefined, cover: m.cover || undefined, sources: m.sources || undefined };
   if (m.levelsHash) {
     const levels = await (await gh('/contents/songs/' + m.id + '/levels.json', { raw: true })).json();
     await putSong({ id: m.id, title: m.title, artist: m.artist || '', durationMs: m.durationMs || 0, levels, audio, audioType: m.audioType || 'audio/mp4',
@@ -351,7 +360,7 @@ async function askPc(doc, carry) {
   let note = '';
   say('Asking your PC for it');
   const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  await putFile('requests/' + id + '.json', textBytes(JSON.stringify({ ...doc, by: localStorage.who || '', at: Date.now() })));
+  await putFile('requests/' + id + '.json', textBytes(JSON.stringify({ by: localStorage.who || '', ...doc, at: Date.now() })));
   let st = null; const from = Date.now();
   for (;;) {
     await new Promise(ok => setTimeout(ok, 3000));
@@ -367,7 +376,7 @@ async function askPc(doc, carry) {
     if (x.replaced && x.replaced !== x.id) await dropSong(x.replaced);
     if ((await allSongs()).some(o => o.id === x.id)) continue;
     try {
-      await getFar({ id: x.id, title: x.title || 'Song', artist: x.artist || '', audioType: 'audio/mp4', levelsHash: t['songs/' + x.id + '/levels.json'] || null,
+      await getFar({ by: doc.by || localStorage.who || '', id: x.id, title: x.title || 'Song', artist: x.artist || '', audioType: 'audio/mp4', levelsHash: t['songs/' + x.id + '/levels.json'] || null,
         video: x.video, cover: x.cover, sources: (x.sources && x.sources.length ? x.sources : null) || (carry && carry.sources), ...(carry && carry.video ? { video: carry.video } : {}) });
     } catch (e) { note += (note ? '\n' : '') + (x.title || 'A song') + ': ' + e.message; }
   }
@@ -387,12 +396,12 @@ async function addFromLink(text) {
 async function useSource(song, src) {
   if (busy) return;
   busy = true; show('home'); let note = '';
-  try { note = await askPc({ link: 'https://youtu.be/' + src.video, replaces: song.id, title: song.title, artist: song.artist, cover: song.cover || undefined }, { sources: song.sources, video: src.video }); }
+  try { note = await askPc({ link: 'https://youtu.be/' + src.video, replaces: song.id, by: song.by || localStorage.who || '', title: song.title, artist: song.artist, cover: song.cover || undefined }, { sources: song.sources, video: src.video }); }
   catch (e) { note = 'Could not ask your PC: ' + e.message + '.'; }
   busy = false; await showHome();
   if (note) say(note);
 }
-const PICK_MS = 60000;      // how long after a song is added its source can still be changed
+const PICK_MS = 5 * 60000;      // how long after a song is added its source can still be changed
 
 // ---------------------------------------------------------------- making a song from a music file
 const MAX_MS = 600000, RATE = 22050;
@@ -453,7 +462,7 @@ async function addSound(bytes, audioType, names, knownId, extra) {
   const made = await makeLevels({ samples: heard.samples, durationMs: heard.durationMs, themeText: names.title + '|' + names.artist + '|' + id },
     p => say('Making the levels for ' + names.title + ' (' + Math.round(p * 100) + '%)'));
   const song = { id, title: names.title, artist: names.artist, durationMs: heard.durationMs, levels: made.doc, analysis: made.analysis,
-    audio: bytes, audioType, best: {}, added: Date.now(), ...(extra || {}) };
+    audio: bytes, audioType, best: {}, added: Date.now(), by: localStorage.who || '', ...(extra || {}) };
   const old = (await allSongs()).find(x => x.id === id);
   if (old) { song.levels = old.levels; song.best = old.best || {}; song.pushed = old.pushed; song.levelsHash = old.levelsHash; }   // already here: its levels stay
   await putSong(song);
@@ -1071,12 +1080,13 @@ async function listSongs() {
 function showSheet(s) {
   current = s; show('sheet');
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
+  $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() ? '' : 'none';
   $('sheetArt').innerHTML = artTag(s); $('sheetArt').style.display = artOf(s) ? 'block' : 'none';
   // For a minute after a song is added from a search, the other sources that were found can be listened to and used instead.
   const box = $('sources'); box.innerHTML = '';
   const list = (s.sources || []).filter(x => OK_VIDEO.test(x.video || ''));
   if (list.length > 1 && Date.now() - (s.added || 0) < PICK_MS) {
-    box.innerHTML = '<label style="margin-top:14px">Not the right version?</label><div class="dim">These are the top sources that were found. Listen, and pick another if this one is wrong. You can change it for the first minute after adding the song.</div>';
+    box.innerHTML = '<label style="margin-top:14px">Not the right version?</label><div class="dim">These are the top sources that were found. Listen, and pick another if this one is wrong. You can change it for the first 5 minutes after adding the song.</div>';
     for (const x of list) {
       const using = x.video === s.video, d = document.createElement('div'); d.className = 'src';
       const len = x.seconds ? ' · ' + Math.floor(x.seconds / 60) + ':' + String(Math.round(x.seconds % 60)).padStart(2, '0') : '';
@@ -1104,7 +1114,7 @@ function showSheet(s) {
 }
 $('sheetBack').onclick = showHome;
 $('remove').onclick = async () => {
-  if (!current || busy || !confirm('Delete "' + current.title + '" for everyone? Its sound, levels and scores are wiped from the library and from every device.')) return;
+  if (!current || busy || !canDelete(current) || !confirm('Delete "' + current.title + '" for everyone? Its sound, levels and scores are wiped from the library and from every device.')) return;
   const song = current; busy = true; show('home'); say('Deleting ' + song.title);
   try { await wipe(song.id); await dropSong(song.id); busy = false; await showHome(); }
   catch (e) { busy = false; await showHome(); say('Could not delete it: ' + e.message + '. Nothing was removed from this device.'); }
@@ -1137,6 +1147,7 @@ $('file').onchange = async ev => {
 $('rate').onclick = () => { prefs.fast = !prefs.fast; showSheet(current); };
 $('share').onclick = () => current && shareSong(current);
 $('rebuildOne').onclick = async () => {
+  if (!boss()) return;
   if (!current || busy || !confirm('Make the levels for "' + current.title + '" afresh? This changes them for everyone, and its best scores are cleared.')) return;
   busy = true; const song = current; show('home'); say('Rebuilding the levels for ' + song.title);
   try { await rebuild(song, p => say('Rebuilding the levels for ' + song.title + ' (' + Math.round(p * 100) + '%)')); await showHome(); }
@@ -1144,6 +1155,7 @@ $('rebuildOne').onclick = async () => {
   busy = false;
 };
 $('rebuildAll').onclick = async () => {
+  if (!boss()) return;
   if (busy || !confirm('Make every song\'s levels afresh? All best scores are cleared.')) return;
   busy = true; show('home');
   const songs = (await allSongs()).sort((a, b) => (a.added || 0) - (b.added || 0)); let failed = 0;
@@ -1152,6 +1164,7 @@ $('rebuildAll').onclick = async () => {
   say((songs.length - failed) + ' rebuilt.' + (failed ? ' ' + failed + ' could not be.' : ''));
 };
 $('openSettings').onclick = () => {
+  for (let e = $('rebuildAll'), n = 0; e && n < 3; e = e.previousElementSibling, n++) e.style.display = boss() ? '' : 'none';     // Cobra only
   show('settings'); $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {
     $('speedV').textContent = prefs.speed; $('lineV').textContent = prefs.line;
