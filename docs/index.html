@@ -83,8 +83,7 @@
   <div id="diffs" style="margin-top:10px"></div>
   <div id="sources"></div>
   <div class="dim" id="sheetNote" style="margin-top:12px"></div>
-  <button class="line" id="share" style="margin-top:14px">Share song</button>
-  <button class="line" id="rebuildOne">Rebuild this song's levels</button>
+  <button class="line" id="rebuildOne" style="margin-top:14px">Rebuild this song's levels</button>
 </div>
 
 <div id="settings" class="screen">
@@ -196,7 +195,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 20;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 21;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -477,19 +476,6 @@ async function rebuild(song, note) {
   const fresh = { ...keep, durationMs: job.durationMs, levels: made.doc, analysis: made.analysis, best: {}, added: Date.now(), pushed: false };
   await putSong(fresh);
   if (signedIn()) try { await push(fresh, true); } catch (e) {}     // the rebuilt levels become everyone's
-}
-/** The song as one file, the same kind the Android app shares, to give to someone else's Cobra Keys. */
-async function shareSong(song) {
-  const bytes = new Uint8Array(song.audio); let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  const text = JSON.stringify({ format: 'cobra-keys-song', v: 1, id: song.id, title: song.title, artist: song.artist, durationMs: song.durationMs,
-    audioType: song.audioType, levels: song.levels, audio: btoa(bin) });
-  const name = (song.title || 'song').replace(/[^\w .-]+/g, '').trim().slice(0, 60) + '.cobrakeys';
-  const file = new File([text], name, { type: 'application/octet-stream' });
-  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: song.title }); return; } }
-  catch (e) { if (e && e.name === 'AbortError') return; }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
 // ---------------------------------------------------------------- colours
@@ -1156,7 +1142,6 @@ $('file').onchange = async ev => {
   if (bad.length) say(bad.join('\n'));
 };
 $('rate').onclick = () => { prefs.fast = !prefs.fast; showSheet(current); };
-$('share').onclick = () => current && shareSong(current);
 $('rebuildOne').onclick = async () => {
   if (!boss()) return;
   if (!current || busy || !confirm('Make the levels for "' + current.title + '" afresh? This changes them for everyone, and its best scores are cleared.')) return;
