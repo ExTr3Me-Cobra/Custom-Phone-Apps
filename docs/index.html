@@ -446,7 +446,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 94;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 95;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1573,9 +1573,10 @@ function draw(p, now) {
   }
   const gold = e.golden(now);
   if (gold) {       // gold: the background becomes rolling gold, with glints rising through it
-    const gb = g.createLinearGradient(0, 0, 0, H), roll = (clock * 0.0006) % 1, shades = ['#5a3d00', '#c8940a', '#ffe27a', '#c8940a', '#5a3d00'];
-    for (let k = 0; k <= 8; k++) { const at = k / 8 + roll - 1; if (at >= 0 && at <= 1) gb.addColorStop(at, shades[k % 4]); }
-    gb.addColorStop(0, shades[Math.floor((1 - roll) * 8) % 4]); gb.addColorStop(1, shades[Math.floor((2 - roll) * 8) % 4]);
+    // Two full runs of the gold shades over twice the screen's height, slid down by up to one screen: the pattern
+    // repeats exactly once per screen, so it rolls without a seam or a jump.
+    const roll = (clock * 0.0006) % 1, gb = g.createLinearGradient(0, (roll - 1) * H, 0, (roll + 1) * H), shades = ['#5a3d00', '#c8940a', '#ffe27a', '#c8940a'];
+    for (let k = 0; k <= 8; k++) gb.addColorStop(k / 8, shades[k % 4]);
     const fade = Math.min(1, Math.max(0, (now - e.goldFrom) / 400)), end = Math.min(1, (e.goldUntil - now) / 600);
     const both = boost ? e.mult : 0;      // gold together with x2 or x4: each pair has a look of its own
     g.globalAlpha = (both >= 4 ? 0.42 + 0.14 * Math.sin(clock * 0.006) : 0.8) * fade * end; g.fillStyle = gb; g.fillRect(0, 0, W, H);
