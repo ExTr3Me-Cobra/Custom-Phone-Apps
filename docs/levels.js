@@ -18,7 +18,7 @@
   var max = Math.max, min = Math.min, abs = Math.abs, trunc = Math.trunc, log = Math.log;
 
   // Float constants that are not exact in binary, as Kotlin's 1.1f, 0.3f... hold them.
-  var F0_004 = f(0.004), F0_04 = f(0.04), F0_05 = f(0.05), F0_06 = f(0.06), F0_09 = f(0.09), F0_1 = f(0.1);
+  var F0_004 = f(0.004), F0_02 = f(0.02), F0_04 = f(0.04), F0_05 = f(0.05), F0_06 = f(0.06), F0_09 = f(0.09), F0_1 = f(0.1);
   var F0_11 = f(0.11), F0_13 = f(0.13), F0_15 = f(0.15), F0_19 = f(0.19), F0_2 = f(0.2), F0_22 = f(0.22);
   var F0_3 = f(0.3), F0_4 = f(0.4), F0_45 = f(0.45), F0_6 = f(0.6), F0_72 = f(0.72), F0_8 = f(0.8);
   var F0_85 = f(0.85), F0_9 = f(0.9), F1_03 = f(1.03), F1_09 = f(1.09), F1_1 = f(1.1), F1_15 = f(1.15);
@@ -233,11 +233,13 @@
     if (n < 400) return 0;
     var env = a.flux[0];
     var hopMs = a.hopMs;
-    var best = 0;
-    var bestScore = 0.0;
-    var bpm = 60;
-    while (bpm <= 200) {
-      var lag = f(f(60000 / bpm) / hopMs);
+    var C = 281;
+    var speeds = new Float32Array(C);
+    var c;
+    for (c = 0; c < C; c++) speeds[c] = 60 + c * 0.5;
+    var fit = new Float64Array(C);
+    for (c = 0; c < C; c++) {
+      var lag = f(f(60000 / speeds[c]) / hopMs);
       var lag2 = f(lag * 2);
       var sum = 0.0;
       var i = 0;
@@ -245,16 +247,49 @@
         sum += f(env[i] * f(env[toInt(f(i + lag))] + f(0.5 * env[toInt(f(i + lag2))])));
         i += 2;
       }
+      fit[c] = sum;
+    }
+    var out = inThrees(a, env, 0, n, 2, speeds, fit);
+    var best = 0;
+    var bestScore = 0.0;
+    for (c = 0; c < C; c++) {
+      if (out[c]) continue;
       // Most songs sit near 120 beats a minute, so a tie goes to the speed nearer that.
-      var octaves = log(bpm / 120.0) / log(2.0);
-      var score = sum * Math.exp(-0.5 * (octaves / 0.7) * (octaves / 0.7));
+      var octaves = log(speeds[c] / 120.0) / log(2.0);
+      var score = fit[c] * Math.exp(-0.5 * (octaves / 0.7) * (octaves / 0.7));
       if (score > bestScore) {
         bestScore = score;
-        best = bpm;
+        best = speeds[c];
       }
-      bpm = f(bpm + 0.5);
     }
     return best;
+  }
+
+  /** Which of the speeds are no beat at all, but two thirds of the real one (see the Kotlin for the why). */
+  function inThrees(a, env, from, to, step, speeds, fit) {
+    var hopMs = a.hopMs;
+    var C = speeds.length;
+    /** How strongly the music comes back after a wait of lag steps. */
+    function echo(lag) {
+      var sum = 0.0;
+      var i = from;
+      while (f(i + lag) < to) { sum += f(env[i] * env[toInt(f(i + lag))]); i += step; }
+      return sum;
+    }
+    var out = new Array(C);
+    for (var c = 0; c < C; c++) {
+      // The best fit among the speeds one and a half times as fast, and half of that.
+      var other = 0.0;
+      for (var k = 0; k < C; k++) {
+        var ratio = f(speeds[k] / speeds[c]);
+        if (abs(f(ratio - 1.5)) <= F0_04 || abs(f(ratio - 0.75)) <= F0_02) other = max(other, fit[k]);
+      }
+      if (other < fit[c] * 0.8) { out[c] = false; continue; }
+      var lag = f(f(60000 / speeds[c]) / hopMs);
+      var half = echo(f(lag / 2));
+      out[c] = half < echo(f(lag / 3)) && half < echo(f(f(lag * 2) / 3));
+    }
+    return out;
   }
 
   /** The length of a beat at every step of the song, in analysis steps. */
@@ -275,6 +310,7 @@
     var speeds = new Float32Array(C);
     for (c = 0; c < C; c++) speeds[c] = 60 + c;
     var score = [];
+    var fit = new Float64Array(C);
     for (w = 0; w < S; w++) {
       var from = starts[w];
       var row = new Float32Array(C);
@@ -288,9 +324,13 @@
           sum += f(env[i] * f(env[toInt(f(i + lag))] + f(0.5 * env[toInt(f(i + lag2))])));
           i++;
         }
+        fit[c] = sum;
+      }
+      var threes = inThrees(a, env, from, from + win, 1, speeds, fit);
+      for (c = 0; c < C; c++) {
         // The same leaning as for the whole song: a tie goes to the speed nearer 120.
         var octaves = log(speeds[c] / 120.0) / log(2.0);
-        row[c] = sum * Math.exp(-0.5 * (octaves / 0.7) * (octaves / 0.7));
+        row[c] = threes[c] ? 0 : fit[c] * Math.exp(-0.5 * (octaves / 0.7) * (octaves / 0.7));
         if (row[c] > top) top = row[c];
       }
       for (c = 0; c < C; c++) row[c] = row[c] / top;
@@ -903,7 +943,7 @@
 
   // ------------------------------------------------------------------ Levels.kt (make, encode)
 
-  var MAKER = 2;
+  var MAKER = 3;
 
   /** The saved level document for a song, as Levels.encode writes it (parsed). */
   function makeDoc(a, durationMs, themeText) {

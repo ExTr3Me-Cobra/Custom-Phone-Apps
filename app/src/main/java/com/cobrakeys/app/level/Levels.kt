@@ -10,7 +10,7 @@ import org.json.JSONObject
  */
 object Levels {
     /** Raised when the level maker changes; kept in the file to tell which maker built it. */
-    const val MAKER = 2
+    const val MAKER = 3
 
     fun make(a: Analysis, durationMs: Int): Map<Difficulty, List<Note>> =
         Difficulty.entries.associateWith { LevelGenerator.generate(a, it, durationMs) }

@@ -8,6 +8,8 @@
  *   node docs/tools/parity.js [folder]   (default: app/build/parity)
  *
  * Exits with 1 on any difference at all: a beat, the bar, the colours, or one tile.
+ * Every song the app wrote is checked (song1, song2...). The fourth must be there: it is the only one whose
+ * beat the level maker would get wrong (two thirds of its speed) without the check for beats cut in three.
  */
 'use strict';
 const fs = require('fs');
@@ -83,6 +85,7 @@ if (fs.existsSync(themesFile)) {
 
 // ---- Every song: beats, bar, colours and every tile of every difficulty.
 const songs = fs.readdirSync(dir).filter((f) => /^song\d+\.json$/.test(f)).sort();
+if (songs.length > 0 && songs.indexOf('song4.json') < 0) { failures++; console.log('song4 is missing from ' + dir + '; run the app\'s tests again.'); }
 if (songs.length === 0) { console.log('No songs in ' + dir + '; run the app\'s tests first.'); process.exit(2); }
 for (const file of songs) {
   const name = file.replace('.json', '');

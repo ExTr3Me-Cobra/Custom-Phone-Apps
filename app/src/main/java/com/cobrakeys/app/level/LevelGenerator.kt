@@ -28,11 +28,9 @@ object LevelGenerator {
         val n = a.size
         if (n < 400) return 0f
         val env = a.flux[0]
-        var best = 0f
-        var bestScore = 0.0
-        var bpm = 60f
-        while (bpm <= 200f) {
-            val lag = 60000f / bpm / a.hopMs
+        val speeds = FloatArray(281) { 60f + it * 0.5f }
+        val fit = DoubleArray(speeds.size) { c ->
+            val lag = 60000f / speeds[c] / a.hopMs
             var sum = 0.0
             var i = 0
             val step = 2
@@ -40,16 +38,55 @@ object LevelGenerator {
                 sum += env[i] * (env[(i + lag).toInt()] + 0.5f * env[(i + lag * 2).toInt()])
                 i += step
             }
+            sum
+        }
+        val threes = inThrees(a, env, 0, n, 2, speeds, fit)
+        var best = 0f
+        var bestScore = 0.0
+        for (c in speeds.indices) {
+            if (threes[c]) continue
             // Most songs sit near 120 beats a minute, so a tie goes to the speed nearer that.
-            val octaves = ln(bpm / 120.0) / ln(2.0)
-            val score = sum * exp(-0.5 * (octaves / 0.7) * (octaves / 0.7))
+            val octaves = ln(speeds[c] / 120.0) / ln(2.0)
+            val score = fit[c] * exp(-0.5 * (octaves / 0.7) * (octaves / 0.7))
             if (score > bestScore) {
                 bestScore = score
-                best = bpm
+                best = speeds[c]
             }
-            bpm += 0.5f
         }
         return best
+    }
+
+    /**
+     * Which of [speeds] are no beat at all, but two thirds of the real one. Fast music with off-beat
+     * drums (drum and bass, say) repeats well every beat and a half too, and since that speed lies nearer
+     * 120 it used to win; every line then fell across the music and most tiles sat on thirds of a beat.
+     * Such a speed gives itself away twice over. The music echoes more strongly a third and two thirds of
+     * the way to its next beat than halfway (real beats split in two and four far more than in three), and
+     * the speed one and a half times as fast, or half of that, fits about as well ([fit], at least four
+     * fifths). A true shuffle or six-eight passes: nothing at one and a half times its speed fits it nearly
+     * as well. [from], [to] and [step] say which part of [env] was measured, and how coarsely.
+     */
+    private fun inThrees(a: Analysis, env: FloatArray, from: Int, to: Int, step: Int, speeds: FloatArray, fit: DoubleArray): BooleanArray {
+        /** How strongly the music comes back after a wait of [lag] steps. */
+        fun echo(lag: Float): Double {
+            var sum = 0.0
+            var i = from
+            while (i + lag < to) { sum += env[i] * env[(i + lag).toInt()]; i += step }
+            return sum
+        }
+        return BooleanArray(speeds.size) { c ->
+            // The best fit among the speeds one and a half times as fast, and half of that.
+            var other = 0.0
+            for (k in speeds.indices) {
+                val ratio = speeds[k] / speeds[c]
+                if (abs(ratio - 1.5f) <= 0.04f || abs(ratio - 0.75f) <= 0.02f) other = max(other, fit[k])
+            }
+            if (other < fit[c] * 0.8) false else {
+                val lag = 60000f / speeds[c] / a.hopMs
+                val half = echo(lag / 2)
+                half < echo(lag / 3) && half < echo(lag * 2 / 3)
+            }
+        }
     }
 
     /**
@@ -67,6 +104,7 @@ object LevelGenerator {
         var s0 = 0
         while (s0 + win <= n) { starts += s0; s0 += hopW }
         val speeds = FloatArray(141) { 60f + it }
+        val fit = DoubleArray(speeds.size)
         val score = Array(starts.size) { w ->
             val from = starts[w]
             val row = FloatArray(speeds.size)
@@ -79,9 +117,14 @@ object LevelGenerator {
                     sum += env[i] * (env[(i + lag).toInt()] + 0.5f * env[(i + lag * 2).toInt()])
                     i++
                 }
+                fit[c] = sum
+            }
+            // A speed that is two thirds of the real one is struck out, in each stretch as for the whole song.
+            val threes = inThrees(a, env, from, from + win, 1, speeds, fit)
+            for (c in speeds.indices) {
                 // The same leaning as for the whole song: a tie goes to the speed nearer 120.
                 val octaves = ln(speeds[c] / 120.0) / ln(2.0)
-                row[c] = (sum * exp(-0.5 * (octaves / 0.7) * (octaves / 0.7))).toFloat()
+                row[c] = if (threes[c]) 0f else (fit[c] * exp(-0.5 * (octaves / 0.7) * (octaves / 0.7))).toFloat()
                 if (row[c] > top) top = row[c]
             }
             for (c in row.indices) row[c] /= top

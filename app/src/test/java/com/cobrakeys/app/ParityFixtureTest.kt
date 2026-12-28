@@ -7,6 +7,7 @@ import com.cobrakeys.app.level.Levels
 import com.cobrakeys.app.level.Theme
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -172,6 +173,32 @@ class ParityFixtureTest {
         return out
     }
 
+    /**
+     * (d) Fast drum and bass at 174 beats a minute: kick on one, snare on two, kick again half a beat before
+     * four, snare on four, with a tick on every half beat. The drums come round every beat and a half as
+     * well, which once fooled the level maker into a beat at two thirds of the speed (116).
+     */
+    private fun song4(): FloatArray {
+        val out = FloatArray(50 * sr)
+        val beat = 60000.0 / 174.0
+        val tune = intArrayOf(0, 7, 3, 10, 5, 12, 8, 2)
+        var bar = 0
+        var t = 500.0
+        while (t + 4 * beat < 49000) {
+            thump(out, t, 0.8, bar)
+            pluck(out, t + beat, note(24), 0.6, 25.0, 150)
+            thump(out, t + 2.5 * beat, 0.7, bar + 1)
+            pluck(out, t + 3 * beat, note(24), 0.6, 25.0, 150)
+            for (h in 0 until 8) pluck(out, t + h * beat / 2, note(36 + h % 3), 0.15, 30.0, 80)
+            // A bass note under the bar and another a beat and a half in.
+            pluck(out, t, note(tune[bar % 8] - 12), 0.4, 3.0, 600)
+            pluck(out, t + 1.5 * beat, note(tune[(bar + 2) % 8] - 12), 0.35, 4.0, 400)
+            t += 4 * beat
+            bar++
+        }
+        return out
+    }
+
     private fun writeFloats(file: File, vararg arrays: FloatArray) {
         val buf = ByteBuffer.allocate(arrays.sumOf { it.size } * 4).order(ByteOrder.LITTLE_ENDIAN)
         for (a in arrays) for (v in a) buf.putFloat(v)
@@ -214,6 +241,9 @@ class ParityFixtureTest {
         val first = build(1, song1(), dir)
         build(2, song2(), dir)
         build(3, song3(), dir)
+        // The fourth song's beat must come out at its real speed, not at two thirds of it.
+        val fast = LevelGenerator.beats(build(4, song4(), dir))
+        assertEquals(60000f / 174f, (fast.last() - fast.first()) / (fast.size - 1), 5f)
         // What the analyzer heard in the first song, to check the web version's analyzer on its own:
         // a small text file with the sizes, and the numbers themselves (flux 0..2, bright 0..2, energy).
         File(dir, "song1.analysis.json").writeText(
