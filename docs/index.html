@@ -182,13 +182,7 @@
 
 <div id="pull" style="position:fixed;left:50%;top:0;z-index:15;transform:translate(-50%,-60px);background:#2ee66b;color:#06301a;font-weight:700;font-size:13px;border-radius:16px;padding:7px 14px;pointer-events:none;white-space:nowrap">Pull to refresh</div>
 
-<div id="leave" style="position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;padding:20px">
-  <div style="background:#131c17;border:1px solid #2c4034;border-radius:18px;padding:18px;width:100%;max-width:340px;text-align:center">
-    <b style="font-size:19px">Are you sure you want to leave?</b>
-    <div style="display:flex;gap:10px;margin-top:14px"><button class="line" id="leaveGo" style="margin:0;flex:1">Yes</button><button id="leaveStay" style="margin:0;flex:1">No</button></div>
-    <div class="dim" id="leaveNote" style="margin-top:8px"></div>
-  </div>
-</div>
+<div id="leave" style="position:fixed;left:50%;bottom:calc(40px + var(--safe-bottom, 0px));z-index:60;transform:translateX(-50%);display:none;background:#2ee66b;color:#06301a;font-weight:700;font-size:14px;border:2px solid #000;border-radius:14px;padding:9px 16px;white-space:nowrap;pointer-events:none">Press back again to leave</div>
 <div id="cheer"></div>
 <div id="zoom"></div>
 <div id="tip"></div>
@@ -379,7 +373,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 68;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 69;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2034,39 +2028,32 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
 // The phone's back button or back swipe. It never drops out of the app by surprise: it closes whatever window is
 // open, pauses a game, or goes back one page, and on the main page it asks first. (Going to the phone's home screen
 // or switching apps cannot be seen or stopped by a web app.)
-{ let trapped = !!(history.state && history.state.ck), leaving = false;     // after a refresh the trap is still in place
+{ let trapped = !!(history.state && history.state.ck), timer = 0;     // after a refresh the trap is still in place
   const trap = () => { try { history.pushState({ ck: 1 }, ''); trapped = true; } catch (e) {} };
-  const leave = on => { $('leave').style.display = on ? 'flex' : 'none'; $('leaveNote').textContent = ''; };
   const open = id => { const el = $(id); return !!el && getComputedStyle(el).display !== 'none'; };
-  $('leaveStay').onclick = () => leave(false);
-  $('leave').onclick = ev => { if (ev.target === $('leave')) leave(false); };
-  $('leaveGo').onclick = () => {
-    leaving = true;
-    try { window.close(); } catch (e) {}          // an installed app may close itself
-    try { history.back(); } catch (e) {}          // off the trap
-    setTimeout(() => { try { window.close(); } catch (e) {} }, 80);
-    // Still here: this phone does not let the app close itself. Only then is one more back press asked for.
-    setTimeout(() => { if (leaving) $('leaveNote').textContent = 'Your phone would not let the app close itself. Press back once to finish leaving.'; }, 700);
-  };
+  const stay = () => { clearTimeout(timer); $('leave').style.display = 'none'; if (!trapped) trap(); };
   addEventListener('popstate', () => {
-    if (leaving) { trapped = false; return; }
+    trapped = false;
+    const on = (document.querySelector('.screen.on') || {}).id;
+    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || open('adder') || open('prouds') || !['home', 'signin'].includes(on);
+    if (!inside) {
+      // The main page: the trap is left off for a moment, so a second back press right away leaves the app.
+      $('leave').style.display = 'block'; clearTimeout(timer); timer = setTimeout(stay, 2500); return;
+    }
     trap();                                        // stay inside the app
-    if (open('leave')) { leave(false); return; }
     if ($('zoom').classList.contains('on')) { $('zoom').className = ''; $('zoom').innerHTML = ''; return; }
     if ($('cheer').classList.contains('on')) { $('cheerOk').click(); return; }
     if (open('adder')) { $('addClose').click(); return; }
     if (open('prouds')) { $('proudClose').click(); return; }
-    const on = (document.querySelector('.screen.on') || {}).id;
     if (on === 'game') { if (play && !play.paused && !play.over && play.song.lesson == null) pause(); return; }
     if (on === 'sheet') { $('sheetBack').click(); return; }
     if (on === 'settings') { $('settingsBack').click(); return; }
     if (on === 'face') { $('faceBack').click(); return; }
     if (on === 'tap') { $('tapBack').click(); return; }
-    leave(true);                                   // the main page (or signing in): ask before leaving
   });
-  // The trap is set at the first touch: a browser only honours it once the page has been used.
-  addEventListener('pointerdown', () => { if (!trapped && !leaving) trap(); }, true);
-  addEventListener('pointerdown', () => { if (leaving && !open('leave')) { leaving = false; trap(); } }, true);
+  // The trap is set at the first touch: a browser only honours it once the page has been used. A touch also
+  // takes back a first press of back.
+  addEventListener('pointerdown', stay, true);
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 async function boot() {
