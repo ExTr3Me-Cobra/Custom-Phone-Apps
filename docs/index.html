@@ -203,7 +203,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 25;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 26;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1214,9 +1214,18 @@ function tapIntro() {
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   // The clicks start straight away where the phone lets a page make sound unasked; otherwise with the first touch.
   $('tapPad').textContent = 'Tap to hear the clicks'; $('tapNote').textContent = 'A quick check of how late your sound is, so the tiles line up. Use the earbuds or speaker you play with.';
-  const mine = ++tapTurn;
-  Promise.resolve(ctx.resume()).catch(() => {}); setTimeout(() => { if (mine === tapTurn && !test && ctx.state === 'running' && $('tap').classList.contains('on')) tapClicks(); }, 250);
+  ++tapTurn; tapWake();
 }
+/**
+ * Starts the clicks as soon as the phone lets the page make sound. A phone only allows that once a finger has been
+ * lifted off the screen (a touch going down does not count), so this is tried when the test opens and on every touch.
+ */
+function tapWake() {
+  if (!ctx || !$('tap').classList.contains('on') || test || $('tapPad').disabled) return;
+  const turn = tapTurn, go = () => { if (turn === tapTurn && !test && ctx.state === 'running' && $('tap').classList.contains('on') && !$('tapPad').disabled) tapClicks(); };
+  Promise.resolve(ctx.resume()).then(go, () => {}); setTimeout(go, 250);
+}
+for (const k of ['pointerup', 'touchend', 'click']) addEventListener(k, () => { if (ctx && ctx.state !== 'running' && !play) Promise.resolve(ctx.resume()).catch(() => {}); tapWake(); }, true);
 /** Opens the tap test once every time the app is opened afresh. Says whether it did. */
 function firstTest() {
   if (sessionStorage.tested) return false;
@@ -1228,7 +1237,7 @@ $('tapBack').onclick = tapLeave; $('tapDone').onclick = tapLeave;
 $('tapPad').onpointerdown = ev => {
   ev.preventDefault();
   if ($('tapPad').disabled) return;
-  if (!test) { ctx.resume(); tapClicks(); return; }
+  if (!test) { tapWake(); return; }      // the clicks start once the phone allows sound; counting starts with the next tap
   const lag = Math.max(0, Math.min(100, performance.now() - ev.timeStamp));
   test.taps.push((ctx.currentTime - test.first) * 1000 - lag);
   $('tapCount').textContent = test.taps.length + '/' + TEST_TAPS;
