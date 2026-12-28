@@ -188,6 +188,8 @@
   #tip { position: fixed; z-index: 45; display: none; transform: translate(-50%, -100%); background: #2ee66b; color: #06301a; font-weight: 700; font-size: 13px; padding: 5px 10px; border-radius: 10px; white-space: nowrap; pointer-events: none; border: 2px solid #000; box-shadow: 0 2px 10px rgba(0,0,0,.6); margin-top: -3px; }
   #tip::before { content: ''; position: absolute; left: 50%; bottom: -9px; margin-left: -8px; border: 8px solid transparent; border-bottom: 0; border-top-color: #000; }
   #tip::after { content: ''; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top-color: #2ee66b; }
+  #ghostBtn { flex: none; width: 66px; height: 66px; margin: 0 16% 0 0; padding: 0; border-radius: 16px; border: 1px solid #2c4034; background: #131c17; color: #7f9488; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 700; line-height: 1; }
+  #ghostBtn.on { background: #2ee66b; border-color: #2ee66b; color: #06301a; box-shadow: 0 0 16px rgba(46,230,107,.45); }
   /* A small moving picture of the game in Settings: tiles fall through the perfect line, drawn as thick as the slider says. */
   #thickPrev { position: relative; height: 170px; flex: none; margin: 8px 0 4px; border-radius: 12px; overflow: hidden; background: linear-gradient(#0c2f2a, #04100e); border: 1px solid #2c4034; }
   #thickPrev .ln { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.19); } #thickPrev .ln:nth-child(1) { left: 25%; } #thickPrev .ln:nth-child(2) { left: 50%; } #thickPrev .ln:nth-child(3) { left: 75%; }
@@ -372,9 +374,10 @@
   <div class="top"><button class="plain" id="sheetBack">Back</button><button class="plain" id="remove">Delete</button></div>
   <div id="sheetArt"></div>
   <h1 id="sheetTitle"></h1>
-  <div class="dim" id="sheetArtist"></div>
-  <div class="dim" id="sheetGenre" style="margin-top:6px"></div>
+  <div style="display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0"><div class="dim" id="sheetArtist"></div>
+  <div class="dim" id="sheetGenre" style="margin-top:6px"></div></div><button id="ghostBtn" title="Play against a ghost"></button></div>
   <button class="line" id="rate" style="margin-top:10px"></button>
+  <div class="dim" id="ghostNote" style="display:none;margin-top:8px;line-height:1.45;font-size:13px"></div>
   <div id="diffs" style="margin-top:10px"></div>
   <div id="sources"></div>
   <div class="dim" id="sheetNote" style="margin-top:12px"></div>
@@ -645,7 +648,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 121;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 122;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -730,7 +733,7 @@ async function flushPlays(t) {
 async function wipe(id) {
   if (!OK_ID.test(id)) return;
   for (let turn = 0; turn < 4; turn++) {
-    const t = await tree(), mine = Object.keys(t).filter(path => path.startsWith('songs/' + id + '/') || path.startsWith('scores/' + id + '/'));
+    const t = await tree(), mine = Object.keys(t).filter(path => path.startsWith('songs/' + id + '/') || path.startsWith('scores/' + id + '/') || path.startsWith('ghosts/' + id + '/'));
     if (!mine.length) return;
     // Everyone's best scores on the song are kept for lifetime stats before they go: plays/<player>/deleted-<song>.json.
     // If one cannot be kept, the song is not deleted.
@@ -1213,6 +1216,7 @@ async function sync() {
     try { await duelsRead(t); } catch (e) {}
     pushKeep(t).catch(() => {});
     try { await flushPlays(t); } catch (e) {}
+    try { await ghostFlush(t); } catch (e) {}
     try { await genres(t); } catch (e) {}
     const list = [];
     for (const path in t) {
@@ -1516,6 +1520,7 @@ class Engine {
     // Gold: a bar that passes once, halfway. A jerk of the phone as it crosses the line doubles all points for ten seconds.
     this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(650 * stretch);      // a wide, forgiving window either side of the bar
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
+    this.run = [];      // every change of the score, [song time in ms, score] after one another: what a ghost is made of
     this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false];
   }
   get finished() { return this.resolved >= this.tiles.length; }
@@ -1530,7 +1535,12 @@ class Engine {
     if (this.goldAt == null || this.goldState !== 0 || Math.abs(now - this.goldAt) > this.goldWithin) return false;
     this.goldState = 1; this.goldFrom = now; this.goldUntil = now + this.boostMs; return true;
   }
-  add(points) { this.score += Math.round(points * this.times(this.clock) * this.worth); }
+  add(points) { this.score += Math.round(points * this.times(this.clock) * this.worth); this.note(this.clock); }
+  note(now) {
+    const r = this.run, n = r.length, at = Math.max(Math.round(now), n ? r[n - 2] : -1e5);
+    if (n && r[n - 1] === this.score) return;
+    if (n && r[n - 2] === at) r[n - 1] = this.score; else r.push(at, this.score);
+  }
   /**
    * Counts a perfect hit. 25 of them start x2 for ten seconds. 25 more while x2 is still running raise it to x4, with
    * a fresh ten seconds in place of what x2 had left. x4 cannot be made longer: it ends when its ten seconds are up.
@@ -1662,7 +1672,7 @@ class Engine {
     if (heldMs >= tile.hold - 150) this.add(50);
   }
   miss(lane, now, cost) {
-    this.misses++; this.score = Math.max(0, this.score - cost); this.combo = 0; this.cleanHits = 0;
+    this.misses++; this.score = Math.max(0, this.score - cost); this.note(now); this.combo = 0; this.cleanHits = 0;
     this.life = Math.max(0, this.life - (cost >= 60 ? 24 : 16));      // a missed tile costs 24, a wrong tap 16
     if (now < this.boostUntil) this.boostUntil = now;
     this.mult = 1;
@@ -1675,6 +1685,75 @@ const FIRST_TILE_MS = 2000, LEAD_MS = 1200, COUNT_MS = 3000;
 let ctx = null;          // the sound output, made on the first tap (phones only allow sound after a touch)
 let play = null;
 const canvas = $('c'), g = canvas.getContext('2d');
+
+// ---------------------------------------------------------------- ghosts
+// A finished run is kept with its score at every moment, as ghosts/<song>/<player>/<difficulty>.json in the library
+// (each player's best one). With the ghost on, a song is played against the run of whoever is one place above.
+const ghostOn = () => localStorage.ghost === '1';
+const ghostPath = (id, who, key) => 'ghosts/' + id + '/' + who + '/' + key.replace('@1.5', '-fast') + '.json';
+const ghostRuns = new Map();      // fingerprint of a ghost's file -> the run in it, or null when it is no good
+let ghostOut = stored('ghostOut', {});      // runs still to be sent to the library
+/** Puts a finished run in line for the library. */
+function ghostKeep(p) {
+  const e = p.engine, id = p.song.id, levels = p.song.levelsHash;
+  if (!levels || isAcc(id) || !localStorage.who || !(e.score > 0) || e.run.length < 4) return;
+  const path = ghostPath(id, me(), p.scoreKey), had = ghostOut[path];
+  if (had && had.levels === levels && had.score >= e.score) return;
+  const run = []; for (let i = 0; i < e.run.length; i += 2) run.push(e.run[i] - (i ? e.run[i - 2] : 0), e.run[i + 1] - (i ? e.run[i - 1] : 0));      // written as steps, which is much shorter
+  ghostOut[path] = { levels, score: e.score, key: p.scoreKey, stats: duelStats(p), run, at: Date.now() };
+  const all = Object.keys(ghostOut).sort((a, b) => ghostOut[a].at - ghostOut[b].at); while (all.length > 12) delete ghostOut[all.shift()];
+  keep('ghostOut', ghostOut);
+}
+/** Sends the runs in line, each only when it beats the run that is there. */
+async function ghostFlush(t) {
+  for (const path of Object.keys(ghostOut)) try {
+    const doc = ghostOut[path], [, id, who] = path.split('/'), now = t['songs/' + id + '/levels.json'], done = () => { if (ghostOut[path] === doc) delete ghostOut[path]; keep('ghostOut', ghostOut); };
+    if (who !== me() || now !== doc.levels) { done(); continue; }      // the song is gone, or its levels were made afresh
+    if (t[path]) { const old = await ghostRead(t[path], path); if (old && old.levels === doc.levels && old.score >= doc.score) { done(); continue; } }
+    if (await putFile(path, textBytes(JSON.stringify(doc)), t[path])) done();
+  } catch (e) {}
+}
+async function ghostRead(sha, path) {
+  if (ghostRuns.has(sha)) return ghostRuns.get(sha);
+  const doc = await (await gh('/contents/' + path, { raw: true })).json(); let out = null;
+  if (doc && Array.isArray(doc.run) && doc.run.length >= 4 && doc.run.length % 2 === 0 && doc.run.length < 60000 && doc.run.every(Number.isFinite) && doc.score > 0 && doc.score <= 5e7) {
+    const run = [], stats = {}; let at = 0, sc = 0; for (let i = 0; i < doc.run.length; i += 2) { at += doc.run[i]; sc += doc.run[i + 1]; run.push(at, sc); }
+    for (const k in doc.stats || {}) if (/^[a-z]{1,12}$/.test(k) && Number.isFinite(doc.stats[k])) stats[k] = doc.stats[k];
+    out = { levels: String(doc.levels), score: +doc.score, stats: { ...stats, score: +doc.score }, run };
+  }
+  ghostRuns.set(sha, out); return out;
+}
+/** Who is one place above this player on a song and difficulty: { who, name, score }, or null for no one. */
+function ghostAbove(song, key) {
+  const all = ((board[song.id] || {})[key] || []), own = all.find(o => o.who === me());
+  const mine = Math.max(((song.best || {})[key] || {}).score || 0, own ? own.score : 0);
+  return all.filter(o => o.who !== me() && o.score > mine).sort((a, b) => a.score - b.score)[0] || null;
+}
+/** The run to play against: that player's kept run. null when no one is above, { foe } alone when there is no run of theirs that is still ahead. */
+async function ghostFor(song, key) {
+  const foe = ghostAbove(song, key); if (!foe || isAcc(song)) return null;
+  const path = ghostPath(song.id, foe.who, key), t = await tree(), own = ((song.best || {})[key] || {}).score || 0;
+  const run = t[path] ? await ghostRead(t[path], path) : null;
+  return run && run.levels === t['songs/' + song.id + '/levels.json'] && run.levels === song.levelsHash && run.score > own ? { foe, run } : { foe };
+}
+const ghostSvg = (px, on) => `<svg viewBox="0 0 32 34" width="${px}" height="${px}" aria-hidden="true"><path d="M16 2C8.8 2 4 7.4 4 14.4V31l4.2-3.2L12 31l4-3.2L20 31l3.8-3.2L28 31V14.4C28 7.4 23.2 2 16 2z" fill="${on ? '#06301a' : 'none'}" stroke="${on ? '#06301a' : '#7f9488'}" stroke-width="2.4" stroke-linejoin="round"/><circle cx="11.6" cy="14.6" r="2.4" fill="${on ? '#2ee66b' : '#7f9488'}"/><circle cx="20.4" cy="14.6" r="2.4" fill="${on ? '#2ee66b' : '#7f9488'}"/></svg>`;
+/** The ghost button on a song's page, and a line on who the ghosts are. */
+let ghostTurn = 0;
+async function ghostShow(song) {
+  const on = ghostOn(), b = $('ghostBtn'), note = $('ghostNote'), turn = ++ghostTurn;
+  b.style.display = isAcc(song) ? 'none' : ''; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.innerHTML = ghostSvg(30, on) + '<span>' + (on ? 'On' : 'Off') + '</span>';
+  note.style.display = on && !isAcc(song) ? '' : 'none'; if (!on || isAcc(song)) return;
+  const keys = DIFFS.filter(d => ((song.levels.levels || {})[d] || []).length >= 4), say = {};
+  const paint = () => { if (turn === ghostTurn) note.innerHTML = keys.map(d => `<div><b>${LABEL[d]}</b> ${say[d] || 'Looking'}</div>`).join(''); };
+  for (const d of keys) if (!ghostAbove(song, d + (prefs.fast ? '@1.5' : ''))) say[d] = 'No one is above you';
+  paint();
+  for (const d of keys) if (!say[d]) { let got = null, failed = false; try { got = await ghostFor(song, d + (prefs.fast ? '@1.5' : '')); } catch (e) { failed = true; }
+    if (turn !== ghostTurn) return;
+    say[d] = failed ? 'No connection, so no ghost' : !got ? 'No one is above you' : got.run ? 'Ghost of ' + esc(got.foe.name) + ', ' + got.run.score.toLocaleString() : esc(got.foe.name) + ' is above you, but has no recorded run yet'; paint(); }
+}
+$('ghostBtn').onclick = () => { localStorage.ghost = ghostOn() ? '0' : '1'; if (current) ghostShow(current); };
+/** Moves the ghost on to where it was at this moment of the song. */
+function ghostStep(p, now) { const G = p.ghost, r = G.run; while (G.at + 2 <= r.length && r[G.at] <= now) { G.them.score = r[G.at + 1]; G.at += 2; } }
 
 async function startPlay(song, diff) {
   hush(); if (!queue.length) queueNotes = [];
@@ -1698,6 +1777,8 @@ async function startPlay(song, diff) {
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
   if (song.lesson == null && song.fresh) { delete song.fresh; await patchSong(song.id, cur => { const { fresh, ...rest } = cur; return rest; }); }
   const rate = song.lesson == null && prefs.fast && !duel ? 1.5 : 1;
+  let ghost = null;      // no answer within a few seconds, or no connection: the song is played without
+  if (song.lesson == null && !duel && ghostOn()) try { ghost = await Promise.race([ghostFor(song, diff + (rate === 1 ? '' : '@1.5')), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
   if (rate !== 1 && !song.fast) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>');
     await new Promise(ok => setTimeout(ok, 30));
@@ -1720,6 +1801,8 @@ async function startPlay(song, diff) {
     play.beats.forEach((b, i) => { if (((i - off) % n + n) % n === 0 && b > ts[0].t && b < ts[ts.length - 1].t && (at == null || Math.abs(b - mid) < Math.abs(at - mid))) at = b; });
     play.engine.goldAt = Math.round(at == null ? mid : at);
   }
+  if (ghost && ghost.run) { const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
+    play.ghost = { opp: ghost.foe.who, oppName: ghost.foe.name, run: ghost.run.run, final: ghost.run.stats, at: 0, live: true, lean: 0, them: { score: 0 }, imgMe: img(me()), imgThem: img(ghost.foe.who) }; }
   if (duel) { play.duel = duel; if (!(await duelLineUp(play))) return; }      // both phones start the song together
   shade(null);
   begin(0);
@@ -1883,7 +1966,7 @@ function runFailed() {
     <g transform="rotate(-7 50 88) translate(-3 0)"><path d="M50 88C20 64 4 46 4 28 4 13 15 4 27 4c9 0 17 5 23 14l-8 14 12 12-10 14 9 12z" fill="#ff4d4d"/></g>
     <g transform="rotate(7 50 88) translate(3 0)"><path d="M50 18c6-9 14-14 23-14 12 0 23 9 23 24 0 18-16 36-46 60l3-18-9-12 10-14-12-12z" fill="#d93636"/></g></svg>`;
   shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>
-    <div class="big">${far}%</div><div class="dim">of the song before your life ran out</div>
+    <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? '. The ghost of ' + esc(p.ghost.oppName) + ' wins' : ''}</div>
     <button id="again">Try again</button><button class="line" id="quit">Back to songs</button>`);
   $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
@@ -1894,6 +1977,7 @@ function runFailed() {
 async function finish() {
   const p = play, e = p.engine; p.over = true; stopSound();
   if (p.song.lesson != null) { lessonDone(p.song.lesson, e); return; }
+  ghostKeep(p);
   const old = (p.song.best || {})[p.scoreKey];
   const isBest = !old || e.score > old.score;
   // The log of every game. A best from before this log existed is written into it at the moment it is beaten.
@@ -1911,12 +1995,12 @@ async function finish() {
   if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => ({ ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } })); } catch (err) {} sync(); }
   if (p.duel) { duelMine('done'); return; }
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
-  shade(`<h2>Song complete</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div><div class="stars">${stars}</div>
+  shade(`${p.ghost ? '<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
-    <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>
+    <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>`}
     <div class="dim" id="lean"></div><button class="line" id="fix" hidden></button>
-    <button id="again">Play again</button><button class="line" id="quit">Back to songs</button>`);
+    <button id="again">Play again</button><button class="line" id="quit">Back to songs</button>${p.ghost ? '</div>' : ''}`); $('shade').scrollTop = 0;
   $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
   // How the taps sat against the music over the whole song: if they lean one way, the sound timing is off by that much.
@@ -1928,6 +2012,11 @@ async function finish() {
     $('lean').textContent += Math.abs(lean) < 15 ? 'Your taps sat right on the music (' + (lean >= 0 ? '+' : '') + lean + ' ms).' :
       'Your taps were typically ' + Math.abs(lean) + ' ms ' + (lean > 0 ? 'late' : 'early') + '.';
   }
+}
+function ghostResult(p, isBest) {
+  const G = p.ghost, a = duelStats(p), b = G.final, won = a.score === b.score ? 'draw' : a.score > b.score;
+  return `<h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You beat the ghost' : won === false ? 'The ghost wins' : 'Draw'}</h2>${isBest ? '<div class="gold">New best score</div>' : ''}
+    ${versus(a, b, won, G)}`;
 }
 const NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 /** The celebration over the results: for moving up the leaderboard (place and who was passed), or for a new best of one's own. */
@@ -2011,7 +2100,7 @@ function frame() {
   const p = play; if (!p || p.paused || p.over) return;
   const now = songNow(), e = p.engine;
   keepPace(p, performance.now());
-  e.update(now);
+  e.update(now); if (p.ghost) ghostStep(p, now);
   // A short buzz on a mistake: a tile that slipped past, or a wrong tap.
   const bad = e.missedTiles + e.wrongTaps;
   if (bad > (p.bad || 0)) { p.bad = bad; if (prefs.buzz && navigator.vibrate) navigator.vibrate(35); if (prefs.duck) stumble(p); }
@@ -2222,8 +2311,8 @@ function draw(p, now) {
       g.fillStyle = '#ff3b5c'; g.beginPath(); g.moveTo(0, 10); g.bezierCurveTo(-13, 1, -11, -10, -5, -10); g.bezierCurveTo(-2, -10, 0, -8, 0, -6); g.bezierCurveTo(0, -8, 2, -10, 5, -10); g.bezierCurveTo(11, -10, 13, 1, 0, 10); g.fill(); g.restore(); }
     if (low) { const edge = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.75); edge.addColorStop(0, 'rgba(255,0,0,0)'); edge.addColorStop(1, `rgba(255,0,0,${(0.3 - life) * (0.7 + 0.3 * Math.sin(clock * 0.015))})`); g.fillStyle = edge; g.fillRect(0, 0, W, H); }
   }
-  if (p.duel) {      // 1v1: a bar with a marker that leans toward whoever is ahead. Right is the opponent.
-    const d = p.duel, mine = e.score, theirs = d.them.score || 0, by = 94, bx = 40, bw = W - 80, mid = W / 2;
+  if (p.duel || p.ghost) {      // 1v1, or a ghost: a bar with a marker that leans toward whoever is ahead. Right is the opponent.
+    const d = p.duel || p.ghost, mine = e.score, theirs = d.them.score || 0, by = 94, bx = 40, bw = W - 80, mid = W / 2;
     const want = Math.max(-1, Math.min(1, (theirs - mine) / Math.max(4000, 0.2 * Math.max(mine, theirs)))); d.lean += (want - d.lean) * 0.08;
     const mx = mid + d.lean * (bw / 2 - 6), col = d.lean > 0.01 ? '#ff5a3c' : '#2ee66b';
     g.fillStyle = 'rgba(0,0,0,.6)'; rr(8, y0 + by - 15, W - 16, 30, 15);
@@ -2233,8 +2322,8 @@ function draw(p, now) {
       g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(mid - 1, y0 + by - 7, 2, 14);
       g.shadowColor = col; g.shadowBlur = 10; g.fillStyle = '#fff'; g.beginPath(); g.arc(mx, y0 + by, 7, 0, 6.3); g.fill(); g.shadowBlur = 0;
     } else { g.fillStyle = '#a9b8b0'; g.font = '600 11px -apple-system,Roboto,sans-serif'; g.fillText('No live link: scores are compared at the end', mid, y0 + by + 4); }
-    [[d.imgMe, 23, '#2ee66b'], [d.imgThem, W - 23, '#ff5a3c']].forEach(([img, cx, ring]) => {
-      g.save(); g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.closePath(); g.fillStyle = '#0a0f0c'; g.fill(); g.clip();
+    [[d.imgMe, 23, '#2ee66b'], [d.imgThem, W - 23, p.ghost ? '#dfe9ff' : '#ff5a3c']].forEach(([img, cx, ring]) => {
+      g.save(); if (p.ghost && cx > mid) g.globalAlpha = 0.7; g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.closePath(); g.fillStyle = '#0a0f0c'; g.fill(); g.clip();
       try { if (img && img.complete && img.naturalWidth) g.drawImage(img, cx - 11, y0 + by - 11, 22, 22); } catch (x) {}
       g.restore(); g.strokeStyle = ring; g.lineWidth = 2; g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.stroke(); });
   }
@@ -2574,7 +2663,7 @@ function showSheet(s) {
     b.onclick = () => startPlay(s, d);
     $('diffs').appendChild(b);
   }
-  $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal');
+  $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal'); ghostShow(s);
   $('sheetNote').textContent = 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
 }
 $('sheetBack').onclick = () => { if (backTo === 'find') { backTo = ''; show('find'); current = null; findNow(); } else showHome(); };
@@ -3041,6 +3130,14 @@ function duelAsk() {
   $('go').onclick = () => shade(null); $('quit').onclick = () => duelMine('left');
 }
 /** The match is over: both sides, side by side. */
+/** The two results side by side, the winner crowned in gold. */
+function versus(a, b, won, d) {
+  const rows = [['Score', 'score'], ['Accuracy', 'accuracy', '%'], ['Stars', 'stars'], ['Longest streak', 'streak'], ['Perfect', 'perfect'], ['Great', 'great'], ['Good', 'good'], ['Missed', 'missed', '', true], ['Wrong taps', 'wrong', '', true], ['Life left', 'life', '%'], ['Song played', 'far', '%']];
+  const N = (v, unit) => v == null || !Number.isFinite(+v) ? '·' : (+v).toLocaleString() + (unit || '');
+  return `<div class="versus"><div class="heads"><div class="${won === true ? 'win' : ''}"><em>${won === true ? 'WINNER' : ''}</em><img src="${faceOf(me())}" alt="">${esc(myName())}</div><div class="${won === false ? 'win' : ''}"><em>${won === false ? 'WINNER' : ''}</em><img src="${faceOf(d.opp)}" alt="">${esc(d.oppName)}</div></div>
+    ${rows.map(([label, k, unit, low]) => { const x = a[k], y = b[k], better = x == null || y == null || x === y ? 0 : (x > y) !== !!low ? 1 : 2;
+      return `<div class="line"><b class="${better === 1 ? 'up' : ''}">${N(x, unit)}</b><span>${label}</span><b class="${better === 2 ? 'up' : ''}">${N(y, unit)}</b></div>`; }).join('')}</div>`;
+}
 function duelEnd() {
   const p = play, d = p && p.duel; if (!d || d.ended) return; d.ended = true; clearTimeout(d.wait); clearInterval(d.beat); p.over = true; stopSound();
   if (d.cut && d.sent && d.them.state === 'playing' && d.me.state !== 'left') d.them.state = 'left';      // the link dropped and they never came back
@@ -3054,12 +3151,8 @@ function duelEnd() {
   setTimeout(() => { try { if (d.ch) d.ch.close(); } catch (e) {} try { if (d.pc) d.pc.close(); } catch (e) {} }, 1500);
   duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40));
   setTimeout(() => duelDrop(d.dir), d.live ? 500 : 25000);      // the 1v1 leaves both queues
-  const rows = [['Score', 'score'], ['Accuracy', 'accuracy', '%'], ['Stars', 'stars'], ['Longest streak', 'streak'], ['Perfect', 'perfect'], ['Great', 'great'], ['Good', 'good'], ['Missed', 'missed', '', true], ['Wrong taps', 'wrong', '', true], ['Life left', 'life', '%'], ['Song played', 'far', '%']];
-  const N = (v, unit) => v == null || !Number.isFinite(+v) ? '·' : (+v).toLocaleString() + (unit || '');
   shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${esc(keyName(d.key))}</div>
-    <div class="versus"><div class="heads"><div class="${won === true ? 'win' : ''}"><em>${won === true ? 'WINNER' : ''}</em><img src="${faceOf(me())}" alt="">${esc(myName())}</div><div class="${won === false ? 'win' : ''}"><em>${won === false ? 'WINNER' : ''}</em><img src="${faceOf(d.opp)}" alt="">${esc(d.oppName)}</div></div>
-    ${rows.map(([label, k, unit, low]) => { const x = a[k], y = b[k], better = x == null || y == null || x === y ? 0 : (x > y) !== !!low ? 1 : 2;
-      return `<div class="line"><b class="${better === 1 ? 'up' : ''}">${N(x, unit)}</b><span>${label}</span><b class="${better === 2 ? 'up' : ''}">${N(y, unit)}</b></div>`; }).join('')}</div>
+    ${versus(a, b, won, d)}
     <button id="quit" style="margin-top:14px">Back to 1v1</button></div>`);
   $('shade').scrollTop = 0;
   const btn = $('quit'); btn.disabled = true; btn.style.opacity = '.4'; setTimeout(() => { btn.disabled = false; btn.style.opacity = ''; }, 1000);
