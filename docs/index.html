@@ -90,7 +90,7 @@
 <body>
 
 <div id="home" class="screen on">
-  <div class="top" style="gap:8px"><h1 style="white-space:nowrap;font-size:20px;flex:none">Cobra Keys</h1><span style="flex:1"></span><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><select id="genre" title="Genre"></select><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
+  <div class="top" style="gap:8px"><h1 style="flex:none;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:112px;height:auto;display:block"></h1><span style="flex:1"></span><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><select id="genre" title="Genre"></select><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
   <input type="file" id="file" multiple hidden>
@@ -253,7 +253,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 45;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 46;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
