@@ -113,7 +113,7 @@
   <h1>Cobra Keys</h1>
   <div class="dim">Sign in with the invite you were given. Opening the invite link fills this in for you.</div>
   <label>Name</label><input id="nameIn" type="text" autocapitalize="off" autocomplete="off">
-  <label>Key</label><input id="keyIn" type="text" autocapitalize="off" autocomplete="off">
+  <label>Key (or paste the whole invite link)</label><input id="keyIn" type="text" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
   <input id="repoIn" type="hidden">
   <button id="signGo" style="margin-top:16px">Sign in</button>
   <div class="dim" id="signNote" style="margin-top:10px"></div>
@@ -203,7 +203,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 26;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 27;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -261,6 +261,13 @@ async function signIn(name, key, repoName) {
 }
 function showSignIn(note) {
   show('signin'); $('signNote').textContent = note || '';
+  // The whole invite link can be pasted into the Key box: the key is picked out of it.
+  $('keyIn').oninput = () => {
+    const at = $('keyIn').value.indexOf('#'); if (at < 0 || !/[#&]key=/.test($('keyIn').value)) return;
+    const inv = new URLSearchParams($('keyIn').value.slice(at + 1).trim());
+    $('keyIn').value = inv.get('key') || ''; $('repoIn').value = inv.get('repo') || '';
+    if (inv.get('name') && !$('nameIn').value) $('nameIn').value = inv.get('name');
+  };
   $('signGo').onclick = async () => {
     $('signGo').disabled = true; $('signNote').textContent = 'Checking';
     try { await signIn($('nameIn').value, $('keyIn').value, $('repoIn').value); boot(); }
