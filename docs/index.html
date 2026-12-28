@@ -200,6 +200,12 @@
   .badge::after { content: ''; position: absolute; top: -20%; bottom: -20%; width: 34%; left: -40%; transform: skewX(-20deg); background: linear-gradient(90deg, transparent, rgba(255,246,190,.55), transparent); animation: badgeShine 2.8s ease-in-out infinite; }
   .badge .medal { flex: none; width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #5a3d00;
     background: radial-gradient(circle at 35% 30%, #fff6be, #f5d547 45%, #b8860b); box-shadow: 0 0 12px rgba(245,213,71,.7); animation: medal 2.4s ease-in-out infinite; }
+  #modList .mrow { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #1c2a22; }
+  #modList .mrow.head { font-weight: 700; color: #d7e2dc; border-bottom: 1px solid #2c4034; } #modList .mrow > * { text-align: center; justify-self: center; }
+  #modList .tick { width: 34px; height: 34px; border-radius: 9px; border: 2px solid #2c4034; background: #131c17; padding: 0; margin: 0; display: flex; align-items: center; justify-content: center; color: #06301a; font-size: 20px; font-weight: 800; }
+  #modList .tick.on { background: #2ee66b; border-color: #2ee66b; }
+  #modList .who2 { width: 100%; height: auto; margin: 0; padding: 8px 6px; background: none; border: 0; color: #2ee66b; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #askBox input { width: 100%; box-sizing: border-box; margin-bottom: 12px; text-align: center; }
   .badge .medal.nth { font-size: 17px; font-weight: 800; letter-spacing: -.5px; }
   #askBox { display: none; position: fixed; inset: 0; z-index: 61; background: rgba(5,8,6,.82); align-items: center; justify-content: center; padding: 22px; box-sizing: border-box; }
   #askBox.on { display: flex; }
@@ -427,6 +433,12 @@
   <div class="set">
   <label style="margin-top:18px">Account</label>
   <div class="dim" id="whoNote"></div>
+  <div id="modSet" style="display:none;margin:0 0 18px">
+  <label>Names</label>
+  <div class="dim" style="margin-bottom:8px">Tick the name each player sees you by. Tap a player's name to change it for everyone, including them.</div>
+  <div id="modList"></div>
+  <div class="dim" id="modNote" style="margin-top:6px"></div>
+  </div>
   <button class="line" id="invite" style="margin-top:6px">Copy a sign-in link for my other device</button>
   <button class="line" id="inviteOther" style="margin-top:6px">Copy an invite link for someone else</button>
   <button class="line" id="signOut" style="margin-top:6px">Sign out</button>
@@ -619,7 +631,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 112;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 113;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -728,6 +740,17 @@ async function wipe(id) {
 // no longer count.
 const slugOf = name => (name || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'player';
 const me = () => slugOf(localStorage.who);
+// What Cobra, who looks after the game, has set about names. It is kept in the library as mod/names.json:
+//   seen:  player -> 'Cobra' for the players who see him by that name (everyone else sees 'Theron')
+//   names: player -> the name that player is shown by, to everyone and to themselves
+// A player is still told apart by the name they signed in with: only what is shown changes, so no score is lost.
+const BOSS = 'cobra', BOSS_NAMES = ['Cobra', 'Theron'];
+let mod = { seen: {}, names: {} };      // filled from what this phone kept, further down
+/** The name [viewer] sees player [who] by. [was] is the name the player's own files give. */
+const nameFor = (viewer, who, was) => who === BOSS ? (viewer === BOSS || (mod.seen || {})[viewer] === 'Cobra' ? 'Cobra' : 'Theron')
+  : String((mod.names || {})[who] || was || who.replace(/(^|-)([a-z])/g, (m, a, c) => (a ? ' ' : '') + c.toUpperCase())).slice(0, 24);
+const shownName = (who, was) => nameFor(me(), who, was);
+const myName = () => localStorage.who ? shownName(me(), localStorage.who) : '';
 const svg = text => 'data:image/svg+xml,' + encodeURIComponent(text);
 const FACE = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#22352b"/><circle cx="32" cy="25" r="11" fill="#6f8f7d"/><path d="M10 64c2-15 11-22 22-22s20 7 22 22z" fill="#6f8f7d"/></svg>');
 const CROWN = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 18"><path d="M3 16.5 1.5 4.5l6 5L12 1.5l4.5 8 6-5L21 16.5z" fill="#f5d547" stroke="#8a6d00" stroke-width="1.2" stroke-linejoin="round"/></svg>');
@@ -740,6 +763,7 @@ const LONG_MS = 120000;      // (once the shortest song whose games counted on t
 const songMs = x => x.durationMs || Math.max(0, ...Object.values((x.levels || {}).levels || {}).map(l => l.length ? l[l.length - 1][0] + (l[l.length - 1][2] || 0) : 0));
 let longSongs = {};
 let statsBy = stored('statsBy', {});      // player -> their game logs boiled down (see sumPlays)
+mod = stored('mod', mod);
 let cards = stored('cards', {});          // player -> their card: { name, proud: { id, key, title } }
 let gamesBy = stored('gamesBy', {});      // player -> finished games, as last read from the game logs
 let leaders = stored('leaders', {});      // song -> { NORMAL: { who, name, score }, ... }
@@ -758,6 +782,13 @@ function topOf(id) {
 const dataUrl = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
 /** Reads everyone's pictures and scores from the library, and adds this player's own best scores to it. */
 async function people(t) {
+  { const sha = t['mod/names.json'] || '';      // the names Cobra has set
+    if (sha !== (localStorage.modSha || '')) try {
+      const doc = sha ? await (await gh('/contents/mod/names.json', { raw: true })).json() : {}, clean = { seen: {}, names: {} };
+      for (const [k, v] of Object.entries((doc && doc.seen) || {})) if (/^[a-z0-9-]{1,24}$/.test(k) && v === 'Cobra') clean.seen[k] = 'Cobra';
+      for (const [k, v] of Object.entries((doc && doc.names) || {})) if (/^[a-z0-9-]{1,24}$/.test(k) && k !== BOSS && typeof v === 'string' && v.trim() && !BOSS_NAMES.some(n => same(n, v.trim()))) clean.names[k] = v.trim().slice(0, 9);
+      mod = clean; keep('mod', mod); localStorage.modSha = sha;
+    } catch (e) {} }
   // Pictures.
   let changed = false;
   for (const path in t) {
@@ -831,7 +862,7 @@ async function people(t) {
     const doc = files[id][who]; if (!doc || doc.levels !== t['songs/' + id + '/levels.json']) continue;
     for (const k in doc.best || {}) {
       const score = +doc.best[k]; if (!(score > 0) || (OLD_KEY.test(k) && !(doc.era >= ERA))) continue;
-      const at = lead[id] = lead[id] || {}, one = { who, name: String(doc.name || who).slice(0, 24), score };
+      const at = lead[id] = lead[id] || {}, one = { who, name: shownName(who, String(doc.name || who)), score };
       ((all[id] = all[id] || {})[k] = all[id][k] || []).push(one);
       if (!at[k] || score > at[k].score) at[k] = { ...one, second: at[k] ? { who: at[k].who, name: at[k].name, score: at[k].score } : null };      // and who is behind them
       else if (!at[k].second || score > at[k].second.score) at[k].second = one;
@@ -992,6 +1023,7 @@ async function signIn(name, key, repoName) {
   key = (key || '').trim(); name = (name || '').trim().slice(0, 9).trim();     // nine characters fit beside the logo on every phone
   if (!key) throw new Error('fill in the key');
   if (!name) throw new Error('choose a name. It is how your scores will be told apart from other players');
+  if (slugOf(name) === 'theron') throw new Error('that name is taken. Choose another');
   if (repoName && repoName.trim()) localStorage.repo = repoName.trim(); else localStorage.removeItem('repo');
   await gh('', { key });
   localStorage.libKey = key; localStorage.who = name;
@@ -2341,7 +2373,7 @@ function songRow(s, favs) {
 }
 async function listSongs() {
   await wipeOldExpert();
-  $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());
+  $('meName').textContent = myName() || 'Settings'; $('meFace').src = faceOf(me());
   { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
   const every = (await allSongs()).sort(byTitle);   // always in alphabetical order
   // The Sort button: All, Favorites, then every genre (whether or not it has songs yet).
@@ -2471,7 +2503,7 @@ function rankRows(i) {
   const players = {}, P = (who, name) => { const p = players[who] = players[who] || { who, name: '', n: 0 }; if (name && !p.name) p.name = name; return p; };
   for (const id in board) for (const k in board[id]) for (const o of board[id][k]) P(o.who, o.name);      // everyone who has a score,
   for (const who in faces) P(who); for (const who in gamesBy) P(who);                                     // a picture or a game on record
-  if (localStorage.who) P(me(), localStorage.who).name = localStorage.who;
+  if (localStorage.who) P(me(), localStorage.who);
   if (i === 0) { for (const id in board) for (const k in board[id]) if (!/^EASY/.test(k)) for (const o of board[id][k]) P(o.who).n += o.score; }
   else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier && !e.failed && !e.duel).length; }      // and this device's games not yet sent
   else if (i === 3) { for (const who in statsBy) P(who).n = statsBy[who].duelWon || 0; if (localStorage.who) P(me()).n += sumPlays(plays).duelWon || 0; }
@@ -2479,7 +2511,7 @@ function rankRows(i) {
     const top = topOf(id); if (top) P(top.who).n++;
     for (const k in board[id]) if (!/^EASY/.test(k)) { let best = null; for (const o of board[id][k]) if (!best || o.score > best.score) best = o; if (best) P(best.who).n++; }
   }
-  return Object.values(players).map(p => ({ ...p, name: p.name || p.who.replace(/(^|-)([a-z])/g, (m, a, c) => (a ? ' ' : '') + c.toUpperCase()) }))
+  return Object.values(players).map(p => ({ ...p, name: shownName(p.who, p.who === me() ? localStorage.who : p.name) }))
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
 }
 function showRanks(i) {
@@ -2525,7 +2557,7 @@ async function duelsRead(t) {
 const readyOn = new Map();          // 1v1 folder -> { ready: when, sha: this player's file }. Gone when the app closes.
 const duelTheirs = {};              // 1v1 folder -> the other player's file, as last read
 let duelRung = stored('duelRung', {}), duelSeen = stored('duelSeen', null), duelAlerts = [], duelShown = null;
-const oppOf = d => d.from === me() ? d.to : d.from, oppNameOf = d => d.from === me() ? d.invite.toName : d.invite.fromName;
+const oppOf = d => d.from === me() ? d.to : d.from, oppNameOf = d => shownName(oppOf(d), d.from === me() ? d.invite.toName : d.invite.fromName);
 function duelAlert(a) { duelAlerts = duelAlerts.filter(x => !(x.kind === a.kind && x.dir === a.dir)); duelAlerts.push(a); duelPop(); }
 async function duelNotice(t) {
   if (play && play.duel) return;
@@ -2603,7 +2635,7 @@ async function duelWatch(now) {
 }
 setInterval(() => duelWatch(), 10000);
 function duelsShow() {
-  const row = d => { const mine = d.from === me(), who = mine ? d.to : d.from, name = mine ? d.invite.toName : d.invite.fromName;
+  const row = d => { const mine = d.from === me(), who = mine ? d.to : d.from, name = oppNameOf(d);
     return `<div class="rank" data-dir="${esc(d.dir)}"><img src="${faceOf(who)}" alt="" draggable="false"><b>${esc(mine ? name : name + ' invited you to a 1v1')}<small>${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}${readyOn.has(d.dir) ? ' · You are ready' : ''}${(duelTheirs[d.dir] || {}).ready ? ' · ' + esc(name) + ' is ready' : ''}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
   const inc = duels.filter(d => d.to === me()), out = duels.filter(d => d.from === me());
   $('duelIn').innerHTML = inc.map(row).join('') || '<div class="dim">No one has invited you yet.</div>';
@@ -2715,7 +2747,7 @@ function duelSong(song) {
       if (out >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
       if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
       const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: localStorage.who, toName: them.name, song: song.id, title: song.title, key, at: Date.now() })));
+      await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, at: Date.now() })));
       await duelsRead(await tree()); note('Invite sent to ' + them.name + '. It is in your queue below.');
     } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
   });
@@ -2724,10 +2756,10 @@ function duelSong(song) {
 function showRoom(d) {
   const host = d.from === me();
   const held = readyOn.get(d.dir);      // ready from before: it stays while the app is open
-  room = { d, host, opp: host ? d.to : d.from, oppName: host ? d.invite.toName : d.invite.fromName, ready: !!held, mine: {}, mineSha: held && held.sha, theirs: duelTheirs[d.dir] || {}, theirsSha: null, pc: null, note: '' };
+  room = { d, host, opp: host ? d.to : d.from, oppName: oppNameOf(d), ready: !!held, mine: {}, mineSha: held && held.sha, theirs: duelTheirs[d.dir] || {}, theirsSha: null, pc: null, note: '' };
   duelAlerts = duelAlerts.filter(a => a.dir !== d.dir);
   show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
-  $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(localStorage.who)}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
+  $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
     <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · Traditional 1v1</div>
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
     <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">The match starts once you are both ready and both on this screen. You stay ready when you go elsewhere in Cobra Keys, and you are called back when the other player is ready. Leaving or closing the app takes your ready away.</div>`;
@@ -2901,7 +2933,7 @@ function duelEnd() {
   const rows = [['Score', 'score'], ['Accuracy', 'accuracy', '%'], ['Stars', 'stars'], ['Longest streak', 'streak'], ['Perfect', 'perfect'], ['Great', 'great'], ['Good', 'good'], ['Missed', 'missed', '', true], ['Wrong taps', 'wrong', '', true], ['Life left', 'life', '%'], ['Song played', 'far', '%']];
   const N = (v, unit) => v == null || !Number.isFinite(+v) ? '·' : (+v).toLocaleString() + (unit || '');
   shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${esc(keyName(d.key))}</div>
-    <div class="versus"><div class="heads"><div class="${won === true ? 'win' : ''}"><em>${won === true ? 'WINNER' : ''}</em><img src="${faceOf(me())}" alt="">${esc(localStorage.who)}</div><div class="${won === false ? 'win' : ''}"><em>${won === false ? 'WINNER' : ''}</em><img src="${faceOf(d.opp)}" alt="">${esc(d.oppName)}</div></div>
+    <div class="versus"><div class="heads"><div class="${won === true ? 'win' : ''}"><em>${won === true ? 'WINNER' : ''}</em><img src="${faceOf(me())}" alt="">${esc(myName())}</div><div class="${won === false ? 'win' : ''}"><em>${won === false ? 'WINNER' : ''}</em><img src="${faceOf(d.opp)}" alt="">${esc(d.oppName)}</div></div>
     ${rows.map(([label, k, unit, low]) => { const x = a[k], y = b[k], better = x == null || y == null || x === y ? 0 : (x > y) !== !!low ? 1 : 2;
       return `<div class="line"><b class="${better === 1 ? 'up' : ''}">${N(x, unit)}</b><span>${label}</span><b class="${better === 2 ? 'up' : ''}">${N(y, unit)}</b></div>`; }).join('')}</div>
     <button id="quit" style="margin-top:14px">Back to 1v1</button></div>`);
@@ -2916,6 +2948,47 @@ const MEDAL = '<svg viewBox="0 0 48 48" width="34" height="34"><path d="M15 9h18
 const proudPlace = (id, key, who, score) => 1 + ((board[id] || {})[key] || []).filter(o => o.who !== who && o.score > score).length;
 const nthMedal = n => `<div class="medal nth">${placeWord(n)}</div>`;
 /** A small question in the middle of the screen. Gives true for the first button. With no second button it is only a notice. */
+/** The same small window with a line to type in. Gives what was typed, or null when it was cancelled. */
+function askText(title, text, value, most) {
+  return new Promise(ok => { const box = $('askBox'), done = v => { box.classList.remove('on'); box.innerHTML = ''; box.onclick = null; ok(v); };
+    box.innerHTML = `<div class="card"><h3>${esc(title)}</h3><div class="dim" style="margin-bottom:12px;line-height:1.4">${esc(text)}</div><input id="askIn" maxlength="${most}" autocomplete="off" autocapitalize="words" spellcheck="false"><button id="askYes">Save</button><button class="line" id="askNo">Cancel</button></div>`;
+    $('askIn').value = value || ''; box.classList.add('on'); $('askYes').onclick = () => done($('askIn').value); $('askNo').onclick = () => done(null);
+    $('askIn').onkeydown = ev => { if (ev.key === 'Enter') done($('askIn').value); }; box.onclick = ev => { if (ev.target === box) done(null); }; });
+}
+/** Cobra's own setting: which name each player sees him by, and every player's shown name. */
+let modBusy = false;
+function modShow() {
+  $('modSet').style.display = boss() ? '' : 'none'; if (!boss()) return;
+  const others = rankRows(0).filter(p => p.who !== BOSS).sort((a, b) => a.name.localeCompare(b.name));
+  $('modList').innerHTML = '<div class="mrow head"><span>Cobra</span><span>Player</span><span>Theron</span></div>' + (others.length ? others.map(p => { const c = (mod.seen || {})[p.who] === 'Cobra';
+    return `<div class="mrow" data-who="${esc(p.who)}"><button class="tick${c ? ' on' : ''}" data-as="Cobra">${c ? '✓' : ''}</button><button class="who2">${esc(p.name)}</button><button class="tick${c ? '' : ' on'}" data-as="Theron">${c ? '' : '✓'}</button></div>`; }).join('')
+    : '<div class="dim" style="padding:10px 0">No other players yet.</div>');
+}
+/** Writes Cobra's names to the library. [change] alters a copy of them; nothing is kept here unless the library took it. */
+async function modSave(change) {
+  if (!boss() || modBusy) return; modBusy = true; $('modNote').textContent = 'Saving';
+  try {
+    const t = await tree(); try { await people(t); } catch (e) {}      // on top of what the library has now
+    const next = { seen: { ...(mod.seen || {}) }, names: { ...(mod.names || {}) } }; change(next);
+    const sha = await putFile('mod/names.json', textBytes(JSON.stringify({ ...next, at: Date.now() })), t['mod/names.json']);
+    if (!sha) throw new Error('the library changed meanwhile, try again');
+    mod = next; keep('mod', mod); localStorage.modSha = sha; $('modNote').textContent = '';
+    try { await people(await tree()); } catch (e) {}
+  } catch (e) { $('modNote').textContent = 'Could not save: ' + e.message + '.'; }
+  modBusy = false; modShow();
+}
+$('modList').onclick = async ev => {
+  const row = ev.target.closest('.mrow[data-who]'); if (!row || modBusy) return; const who = row.dataset.who;
+  const tick = ev.target.closest('.tick');
+  if (tick) { const as = tick.dataset.as; if (((mod.seen || {})[who] === 'Cobra') === (as === 'Cobra')) return;
+    return modSave(m => { if (as === 'Cobra') m.seen[who] = 'Cobra'; else delete m.seen[who]; }); }
+  if (!ev.target.closest('.who2')) return;
+  const was = row.querySelector('.who2').textContent, typed = await askText('Change this name', 'Everyone sees the new name, and so do they. Up to 9 characters. Leave it empty to give them back the name they chose.', was, 9);
+  if (typed == null) return; const name = typed.trim().slice(0, 9).trim();
+  if (name === was) return;
+  if (name && (BOSS_NAMES.some(n => same(n, name)) || rankRows(0).some(p => p.who !== who && same(p.name, name)))) { $('modNote').textContent = 'That name is already in use.'; return; }
+  modSave(m => { if (name) m.names[who] = name; else delete m.names[who]; });
+};
 function askBox(title, text, yes, no) {
   return new Promise(ok => { const box = $('askBox'), done = v => { box.classList.remove('on'); box.innerHTML = ''; box.onclick = null; ok(v); };
     box.innerHTML = `<div class="card"><h3>${esc(title)}</h3><div class="dim" style="margin-bottom:12px;line-height:1.4">${esc(text)}</div><button id="askYes">${esc(yes)}</button>${no ? `<button class="line" id="askNo">${esc(no)}</button>` : ''}</div>`;
@@ -3095,7 +3168,7 @@ $('openSettings').onclick = () => {
   motionPeak = 0; clearInterval(motionTimer); motionTimer = setInterval(motionShow, 120); setTimeout(motionShow, 0);
   showProud();
   $('rebuildAll').closest('.set').style.display = boss() ? '' : 'none';     // Cobra only
-  show('settings'); pushShow(''); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
+  show('settings'); pushShow(''); modShow(); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
   $('myFace').src = faceOf(me());
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {
