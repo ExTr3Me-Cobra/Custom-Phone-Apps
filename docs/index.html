@@ -25,6 +25,9 @@
   select { background: #131c17; color: #2ee66b; border: 1px solid #2c4034; border-radius: 10px; padding: 7px 2px; font-weight: 600; font-size: 12px; font-family: inherit; max-width: 96px; flex: none; }
   .dim { color: #9fb5a8; font-size: 14px; }
   #homeNote { white-space: pre-line; }
+  /* The strip under the phone's own clock and battery stays solid, so a list scrolling up never shows through them. Not in a game, which fills the screen. */
+  body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: var(--safe-top, env(safe-area-inset-top)); background: #0a0f0c; z-index: 6; pointer-events: none; }
+  body:has(#game.on)::before { display: none; }
   .ver { margin-top: auto; padding-top: 18px; text-align: center; color: #5d7366; font-size: 12px; }
   input[type=text], input[type=url] { font: inherit; color: #e9f3ec; background: #121b16; border: 1px solid #2c4034; border-radius: 12px; padding: 12px; width: 100%; box-sizing: border-box; }
   .row.far { opacity: .7; }
@@ -388,7 +391,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 80;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 81;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -646,6 +649,7 @@ const genreTried = new Set();
 const RENAMED = { 'Hip-Hop': 'Rap', 'Fonk': 'Phonk', 'Country & Folk': 'Country' };
 const named = g => RENAMED[g] || g;
 const shown = g => g === 'Other' ? 'Misc' : g;      // the catch-all genre is called Misc on screen
+const GENRES_AZ = GENRES.slice().sort((a, b) => shown(a).localeCompare(shown(b), undefined, { sensitivity: 'base' }));      // as listed on screen: alphabetical
 /** Gives every song on this device a genre: the library's if it has one, else looked up (a few at a time). */
 async function genres(t) {
   let asked = 0;
@@ -1745,7 +1749,7 @@ async function listSongs() {
   { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
   const every = (await allSongs()).sort(byTitle);   // always in alphabetical order
   // The Sort button: All, Favorites, then every genre (whether or not it has songs yet).
-  const have = GENRES, pick = localStorage.genre === 'Favorites' || have.includes(named(localStorage.genre)) ? named(localStorage.genre) : 'All';
+  const have = GENRES_AZ, pick = localStorage.genre === 'Favorites' || have.includes(named(localStorage.genre)) ? named(localStorage.genre) : 'All';
   const favs = stored('favs', []);      // the songs this player has put a heart on (hold a song), on this device
   $('genre').innerHTML = ['All', 'Favorites', ...have].map(g => `<option value="${esc(g)}"${g === pick ? ' selected' : ''}>${esc(shown(g))}</option>`).join('');
   $('genreBtn').style.background = pick === 'All' ? '#131c17' : '#2ee66b'; $('genreBtn').style.color = pick === 'All' ? '#2ee66b' : '#06301a';     // filled green while a genre is picked
@@ -1793,7 +1797,7 @@ function showSheet(s) {
   current = s; show('sheet');
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
   if (canDelete(s)) {       // the genre: Cobra may change any song's, everyone else only a song they added
-    $('sheetGenre').innerHTML = 'Genre: <select id="genreSet">' + GENRES.map(g => `<option value="${esc(g)}"${g === named(s.genre || 'Other') ? ' selected' : ''}>${esc(shown(g))}</option>`).join('') + '</select>';
+    $('sheetGenre').innerHTML = 'Genre: <select id="genreSet">' + GENRES_AZ.map(g => `<option value="${esc(g)}"${g === named(s.genre || 'Other') ? ' selected' : ''}>${esc(shown(g))}</option>`).join('') + '</select>';
     $('genreSet').onchange = async ev => { s.genre = ev.target.value; genreTried.add(s.id); await setGenre(s.id, s.genre, null, 'hand'); };
   } else $('sheetGenre').textContent = 'Genre: ' + shown(named(s.genre || 'Other'));
   $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() ? '' : 'none';
