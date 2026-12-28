@@ -184,8 +184,7 @@
 <div id="leave" style="position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;padding:20px">
   <div style="background:#131c17;border:1px solid #2c4034;border-radius:18px;padding:18px;width:100%;max-width:340px;text-align:center">
     <b style="font-size:19px">Are you sure you want to leave?</b>
-    <button id="leaveStay" style="margin-top:14px">Stay</button>
-    <button class="line" id="leaveGo">Leave</button>
+    <div style="display:flex;gap:10px;margin-top:14px"><button class="line" id="leaveGo" style="margin:0;flex:1">Yes</button><button id="leaveStay" style="margin:0;flex:1">No</button></div>
     <div class="dim" id="leaveNote" style="margin-top:8px"></div>
   </div>
 </div>
@@ -379,7 +378,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 65;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 66;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1954,21 +1953,26 @@ edges(); addEventListener('resize', edges); addEventListener('orientationchange'
 setTimeout(edges, 400); setTimeout(edges, 1500);
 // Pulling the main page down from its top reloads it: the newest version of the game and the newest library.
 { const NEED = 80; let from = null, far = 0;
-  const pill = y => { $('pull').style.transform = 'translate(-50%,' + y + 'px)'; };
+  // While a finger drags it the pill follows at once; let go short of a refresh and it springs back up off the screen.
+  const pill = (y, spring) => { const el = $('pull'); el.style.transition = spring ? 'transform .38s cubic-bezier(.5,-0.6,.6,1)' : 'none'; el.style.transform = 'translate(-50%,' + y + 'px)'; };
+  const away = () => pill(-70, true);
   $('home').addEventListener('touchstart', ev => { from = $('home').scrollTop <= 0 && ev.touches.length === 1 && $('adder').hidden ? ev.touches[0].clientY : null; far = 0; }, { passive: true });
   $('home').addEventListener('touchmove', ev => {
     if (from == null) return;
     far = ev.touches[0].clientY - from;
-    if (far <= 0 || $('home').scrollTop > 0) { far = 0; pill(-60); return; }
+    if (far <= 0 || $('home').scrollTop > 0) { far = 0; away(); return; }
     $('pull').textContent = busy ? 'Busy adding a song' : far >= NEED ? 'Let go to refresh' : 'Pull to refresh';
     pill(Math.min(far, NEED + 20) * 0.6 - 30 + safeTop);
   }, { passive: true });
-  const end = () => {
-    if (from == null) return; from = null;
-    if (far >= NEED && !busy) { $('pull').textContent = 'Refreshing'; setTimeout(() => location.reload(), 150); } else pill(-60);
-    far = 0;
+  // Every way a touch can end is listened for on the whole page, so the pill can never be left hanging.
+  const end = ev => {
+    if (ev && ev.touches && ev.touches.length) return;        // another finger is still down
+    const go = from != null && far >= NEED && !busy && ev && ev.type === 'touchend';
+    from = null; far = 0;
+    if (go) { $('pull').textContent = 'Refreshing'; setTimeout(() => location.reload(), 150); } else away();
   };
-  $('home').addEventListener('touchend', end); $('home').addEventListener('touchcancel', () => { from = null; far = 0; pill(-60); });
+  for (const k of ['touchend', 'touchcancel']) addEventListener(k, end, true);      // not the pointer kind: a phone cancels those the moment a drag begins
+  document.addEventListener('visibilitychange', () => { from = null; far = 0; away(); });
 }
 // Pictures. The phone's own hold menu (save, share, open) never shows. Holding an album cover or a player's picture
 // shows it large in the middle of the screen, a player's with their name above it, until a touch off the picture.
@@ -2030,9 +2034,12 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
   $('leaveStay').onclick = () => leave(false);
   $('leave').onclick = ev => { if (ev.target === $('leave')) leave(false); };
   $('leaveGo').onclick = () => {
-    leaving = true; $('leaveNote').textContent = 'Press back once more to leave.';
-    try { history.back(); } catch (e) {}          // off the trap, so the next back press leaves
-    setTimeout(() => { try { window.close(); } catch (e) {} }, 60);
+    leaving = true;
+    try { window.close(); } catch (e) {}          // an installed app may close itself
+    try { history.back(); } catch (e) {}          // off the trap
+    setTimeout(() => { try { window.close(); } catch (e) {} }, 80);
+    // Still here: this phone does not let the app close itself. Only then is one more back press asked for.
+    setTimeout(() => { if (leaving) $('leaveNote').textContent = 'Your phone would not let the app close itself. Press back once to finish leaving.'; }, 700);
   };
   addEventListener('popstate', () => {
     if (leaving) { trapped = false; return; }
