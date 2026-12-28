@@ -646,7 +646,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 128;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 129;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1547,9 +1547,9 @@ class Engine {
     this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
     this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = Math.floor(10000 * stretch); this.cleanHits = 0; this.mult = 1; this.clock = -1e9;
     // Gold: a bar that passes once, halfway. A jerk of the phone as it crosses the line doubles all points for ten seconds.
-    this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(650 * stretch);      // a wide, forgiving window either side of the bar
-    // Battle 1v1: bars that send an attack, caught like the gold bar but with a third less leeway; and the time in which tiles are tiny.
-    this.strikes = []; this.strikeWithin = Math.floor(this.goldWithin * 0.67); this.tinyFrom = this.tinyUntil = -1e9;
+    this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(435 * stretch);      // the time either side of the bar
+    // Battle 1v1: bars that send an attack, caught like the gold bar, with the same leeway; and the time in which tiles are tiny.
+    this.strikes = []; this.strikeWithin = this.goldWithin; this.tinyFrom = this.tinyUntil = -1e9;
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
     this.run = [];      // every change of the score, [song time in ms, score] after one another: what a ghost is made of
     this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false];
@@ -3212,7 +3212,7 @@ function botJoin(p, d, notes, spot) {
     if (now > end) { done = true; duelGot({ done: 1, r: stats() }); } else if (Date.now() - told > 200) { told = Date.now(); duelGot({ s: bot.e.score }); } }, 25);
   d.ch = { readyState: 'open', send: text => hear(JSON.parse(text)), close: () => clearInterval(timer) };
 }
-const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Violet bars come down with an attack on them. Jerk your phone as one crosses the line to send it. The timing is tighter than for the gold bar.</div>';
+const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Violet bars come down with an attack on them. Jerk your phone as one crosses the line to send it.</div>';
 // ---- Battle 1v1: bars come down that carry an attack. A jerk of the phone as one crosses the line sends it to the other player.
 const ATTACKS = {
   blackout: { name: 'Blackout', ms: 5000, icon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' },
