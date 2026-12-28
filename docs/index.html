@@ -670,7 +670,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 149;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 150;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1849,18 +1849,41 @@ function goldSpot(p) {
   p.beats.forEach((b, i) => { if (((i - off) % n + n) % n === 0 && b > ts[0].t && b < ts[ts.length - 1].t && (at == null || Math.abs(b - mid) < Math.abs(at - mid))) at = b; });
   return Math.round(at == null ? mid : at);
 }
+/** Is the sound clock really going? An iPhone can say its sound is running while the clock stands still, and then the whole game would. */
+async function clockMoves(ms) { const c = ctx, was = c.currentTime, end = performance.now() + ms; while (performance.now() < end) { await new Promise(ok => setTimeout(ok, 20)); if (c.state === 'running' && c.currentTime > was) return true; } return false; }
+/** The sound output made anew, in place of one that is stuck. */
+function newSound() { const old = ctx; ctx = new (window.AudioContext || window.webkitAudioContext)(); tick.gap = null; lagSeen.list = []; if (old) { old.onstatechange = null; Promise.resolve().then(() => old.close()).catch(() => {}); } }
+/** Gets the sound going, and only comes back once its clock moves: by waking it, by stopping and starting it, by making it anew, and at last
+ *  by asking for a tap. [gone]: says that it is no longer needed. Gives false then. */
+async function soundReady(gone) {
+  const wake = ms => Promise.race([Promise.resolve(ctx.resume()).catch(() => {}), new Promise(ok => setTimeout(ok, ms))]);
+  if (!ctx) newSound();
+  await wake(1500); if (await clockMoves(500)) return !gone();
+  if (gone()) return false;
+  if (ctx.state === 'running') { try { await Promise.race([ctx.suspend(), new Promise(ok => setTimeout(ok, 400))]); } catch (e) {} await wake(600); if (await clockMoves(400)) return !gone(); }
+  if (gone()) return false;
+  newSound(); await wake(600); if (await clockMoves(400)) return !gone();
+  if (gone()) return false;
+  const ask = '<h2>Tap to start the sound</h2><div class="dim">Your phone needs a tap before it plays the music</div><button id="wake">Tap to start</button>';
+  shade(ask); let fine = false, trying = false;
+  $('wake').onclick = async () => { if (trying) return; trying = true; newSound(); await wake(1500); if (await clockMoves(700)) fine = true; trying = false; };
+  while (!fine) { if (gone()) return false; if (!trying && ctx.state === 'running' && await clockMoves(150)) fine = true; else await new Promise(ok => setTimeout(ok, 80)); }
+  if (gone()) return false;
+  shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>'); return true;
+}
+/** The sound clock stopped in the middle of a game: it is set right, and the song goes on from where it stood. */
+async function soundMend(p) {
+  const at = songNow(); p.paused = true; p.engine.letGo(at); stopSound(); p.source = null;
+  if (!(await soundReady(() => play !== p || p.over)) || play !== p || p.over) return;
+  shade(null); p.paused = false; p.stood = null; begin(at <= 0 ? 0 : Math.max(0, at - 600)); requestAnimationFrame(frame);
+}
 async function startPlay(song, diff) {
   hush(); if (!queue.length) queueNotes = [];
   const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 has the speed its invite says
   show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-  await Promise.race([Promise.resolve(ctx.resume()).catch(() => {}), new Promise(ok => setTimeout(ok, 2500))]);
-  if (ctx.state !== 'running') {      // the phone wants a tap before it lets a page make sound
-    shade('<h2>Ready to play</h2><div class="dim">Your phone needs a tap to start the sound</div><button id="wake">Tap to start</button>');
-    await new Promise(ok => { const look = setInterval(() => { if (ctx.state === 'running' || (duel && duel.off)) { clearInterval(look); ok(); } }, 100); $('wake').onclick = () => Promise.resolve(ctx.resume()).catch(() => {}); });
-    if (!(duel && duel.off)) shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
-  }
+  if (!(await soundReady(() => duel && duel.off))) return;
   if (duel && duel.off) return;
   let buffer;
   try {
@@ -1887,6 +1910,7 @@ async function startPlay(song, diff) {
     song.fast = quicker(buffer, rate);
   }
   if (duel && duel.off) return;
+  if (duel && !(await soundReady(() => duel.off))) return;      // once more, right before this phone says it is ready
   const doc = song.levels;
   const notes = ((doc && doc.levels || {})[diff] || []).filter(n => n[0] >= FIRST_TILE_MS);
   if (duel && !duel.bot && !notes.length) return duelOff(duel, true, 'That song no longer has this difficulty on this phone.');
@@ -2107,7 +2131,7 @@ function pause() {
   p.engine.letGo(p.pausedAt);      // a tile being held ends here: it is not finished for you while the game is paused
   shade('<h2>Paused</h2><button id="go">Carry on</button><button class="line" id="again">Start again</button><button class="line" id="quit">Back to songs</button>');
   $('go').onclick = async () => {      // the sound may have been taken away by a call: it is woken first
-    $('go').disabled = true; await Promise.race([Promise.resolve(ctx.resume()).catch(() => {}), new Promise(ok => setTimeout(ok, 1500))]);
+    $('go').disabled = true; if (!(await soundReady(() => play !== p || !p.paused))) return;
     if (play !== p || !p.paused) return; shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); requestAnimationFrame(frame); };
   $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
@@ -2271,6 +2295,9 @@ function keepPace(p, clock) {
 }
 function frame() {
   const p = play; if (!p || p.paused || p.over) return;
+  // A clock that stands still for most of a second is stuck: the game would stay frozen.
+  const beat = performance.now(), own = ctx.currentTime; if (!p.stood || p.stood.own !== own || beat - p.stood.seen > 300) p.stood = { own, at: p.stood && p.stood.own === own ? p.stood.at + (beat - p.stood.seen) : beat, seen: beat }; else p.stood.seen = beat;
+  if (beat - p.stood.at > 800) { soundMend(p); return; }
   const now = songNow(), e = p.engine;
   keepPace(p, performance.now());
   e.update(now); if (p.ghost) ghostStep(p, now);
@@ -4151,7 +4178,7 @@ function firstTest() {
 const REOPEN_MS = 30 * 60000;
 let watchDevice = false, retest = false, tapWhy = '';
 /** How late this phone says its sound comes out, in ms, or null where the phone does not say. Earbuds and the speaker differ. */
-const told = () => { const v = ctx && ctx.state === 'running' ? Math.round(ctx.outputLatency * 1000) : 0; return v > 0 ? v : null; };
+const told = () => { const v = ctx && ctx.state === 'running' ? Math.round(ctx.outputLatency * 1000) : 0; return v > 0 && v < 3000 ? v : null; };
 const lastSeen = +localStorage.seen || 0;      // when the app was last in use before this open
 const seen = () => { localStorage.seen = Date.now(); };
 seen(); setInterval(seen, 20000); addEventListener('pagehide', seen); document.addEventListener('visibilitychange', seen);
@@ -4259,7 +4286,7 @@ function edges() {
   if (apple && alone) {
     const upright = innerHeight >= innerWidth, long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
     tall = Math.max(innerHeight, upright ? long : short);            // the whole screen, to the very bottom
-    if (upright && long >= 812) { top = Math.max(top, long >= 852 ? 59 : 47); bottom = Math.max(bottom, 34); }     // phones with a notch or an island
+    if (upright && long >= 812) { top = Math.max(top, long >= 852 ? 59 : 47); bottom = Math.max(bottom, 34, tall - innerHeight + 2); }     // phones with a notch or an island
     else if (upright) top = Math.max(top, 20);
   }
   const sum = top + ':' + bottom + ':' + tall; if (sum === edgesNow) return; edgesNow = sum;
