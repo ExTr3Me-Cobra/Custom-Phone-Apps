@@ -64,6 +64,8 @@
   #pickBar b { flex: 1; min-width: 0; font-size: 15px; line-height: 1.3; }
   #pickBar button { width: auto; flex: none; margin: 0; padding: 8px 14px; }
   #home.picking #pickBar { display: flex; }
+  #home.proudly #pickBar { border-color: #f5d547; background: #1d1806; }
+  #home.proudly #plus { display: none !important; }
   #home.picking #openDuel, #home.picking #openRanks, #home.picking #openSettings, #home.picking .row button { display: none !important; }
   @keyframes flameA { 0% { transform: scale(1, 1) skewX(-3deg); } 100% { transform: scale(.94, 1.1) skewX(4deg); } }
   @keyframes flameB { 0% { transform: scale(1, .9) skewX(4deg); opacity: .8; } 100% { transform: scale(.9, 1.12) skewX(-5deg); opacity: 1; } }
@@ -224,8 +226,6 @@
   @keyframes badgeGlow { 0%, 100% { box-shadow: 0 0 10px rgba(245,213,71,.25); } 50% { box-shadow: 0 0 28px rgba(245,213,71,.7); } }
   @keyframes badgeShine { 0% { left: -40%; } 55%, 100% { left: 120%; } }
   @keyframes medal { 0%, 100% { transform: rotate(-8deg) scale(1); } 50% { transform: rotate(8deg) scale(1.1); } }
-  .pickRow { display: flex; align-items: center; gap: 8px; padding: 10px 8px; border-radius: 10px; background: #0f1713; margin-bottom: 6px; }
-  .pickRow b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The celebrations after a song. Moving up the leaderboard is gold: spinning rays, fireworks, confetti, a crown that
      drops in. A new best of one's own is green: rings that pulse out, bars and arrows that rise, a card that climbs in. */
   #cheer { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.78); display: none; align-items: center; justify-content: center; padding: 24px; overflow: hidden; }
@@ -315,14 +315,6 @@
 <div id="cheer"></div>
 <div id="zoom"></div>
 <div id="tip"></div>
-
-<div id="prouds" style="position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:20px">
-  <div style="background:#131c17;border:1px solid #2c4034;border-radius:18px;padding:16px;width:100%;max-width:380px;max-height:80%;display:flex;flex-direction:column">
-    <b style="font-size:18px">Your proudest score</b>
-    <div id="proudList" style="overflow-y:auto;margin-top:10px;flex:1"></div>
-    <button class="plain" id="proudClose" style="width:100%;margin-top:6px">Cancel</button>
-  </div>
-</div>
 
 <div id="sorter" style="position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:20px">
   <div style="background:#131c17;border:1px solid #2c4034;border-radius:16px;padding:16px;width:100%;max-width:340px;max-height:78%;display:flex;flex-direction:column">
@@ -520,9 +512,10 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-let picking = null;      // set while the main page is used to pick the song for a 1v1: { them }
+let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, or for a proudest score { proud, slot, other }
 const show = id => { if (id !== 'home' && id !== 'find') { picking = null; if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
-  document.getElementById('home').classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = 'Pick the song for your ' + (picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
+  document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud));
+  document.getElementById('home').classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'proudest score' : 'Pick the song for your ' + (picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT'];      // Easy is only used by the tutorial
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert' };
 const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5 };
@@ -653,7 +646,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 127;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 128;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2631,7 +2624,7 @@ async function listSongs() {
   await wipeOldExpert();
   $('meName').textContent = myName() || 'Settings'; $('meFace').src = faceOf(me());
   { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
-  const every = (await allSongs()).filter(x => devOn() || !isAcc(x)).sort(byTitle);   // always in alphabetical order (the experiment's copies only while it is on)
+  const proud = !!(picking && picking.proud), every = (await allSongs()).filter(x => proud ? proudKeys(x).length : devOn() || !isAcc(x)).sort(byTitle);   // always in alphabetical order (the experiment's copies only while it is on)
   // The Sort button: All, Favorites, then every genre (whether or not it has songs yet).
   const have = GENRES_AZ, pick = localStorage.genre === 'Favorites' || have.includes(named(localStorage.genre)) ? named(localStorage.genre) : 'All';
   const favs = stored('favs', []);      // the songs this player has put a heart on (hold a song), on this device
@@ -2642,14 +2635,15 @@ async function listSongs() {
   if (!pending && !queue.length && pick === 'Favorites' && !songs.length) $('homeNote').textContent = 'No songs favorited. To favorite a song, hold your finger on it until a heart appears. Hold it again to take the heart off.';
   if (!pending && !queue.length && GENRES.includes(pick) && !songs.length && every.length) $('homeNote').textContent = 'No ' + shown(pick) + ' songs yet.';
   if (!pending && queueNotes.length) $('homeNote').textContent = queueNotes.join('\n');      // what went wrong with a queued song stays in view
+  if (proud) $('homeNote').textContent = songs.length ? '' : every.length ? 'None of your scores are in ' + shown(pick) + '.' : picking.other ? 'You have no other score to pick yet.' : 'Finish a song first, then come back to pick it.';
   $('songs').innerHTML = '';
-  for (const p of [...(pending && !pending.key ? [pending] : []), ...queue]) {      // what is being added just now: one row each
+  if (!proud) for (const p of [...(pending && !pending.key ? [pending] : []), ...queue]) {      // what is being added just now: one row each
     const row = document.createElement('div'); row.className = 'row proc';
     row.innerHTML = `<div class="swatch bars"><i></i><i></i><i></i><i></i></div><div class="grow"><b>${esc(p.title)}</b><span class="dim" ${p.key ? 'data-proc="' + p.key + '"' : 'id="procNote"'}>${esc(p.note || 'Working on it')}</span></div>`;
     $('songs').appendChild(row);
   }
   // Songs on their way from the library: a panel each, on top, whatever the sort.
-  for (const m of far) {
+  if (!proud) for (const m of far) {
     const stuck = failed.has(m.id) && farNow !== m.id;
     const row = document.createElement('div'); row.className = stuck ? 'row far' : 'row proc far';
     row.innerHTML = `<div class="swatch${artTag(m) ? '' : ' bars'}" style="background:#1c2a22">${artTag(m) || '<i></i><i></i><i></i><i></i>'}</div><div class="grow"><b>${esc(m.title)}</b><span class="dim" data-far="${esc(m.id)}">${esc(stuck ? 'Could not download. Tap to try again' : farNotes[m.id] || (farNow === m.id ? 'Downloading' : 'Waiting for its turn'))}</span></div>`;
@@ -2675,7 +2669,7 @@ async function listSongs() {
   }
 }
 function showSheet(s) {
-  if (picking) return duelSong(s);       // a song is being picked for a 1v1: its own page is not opened
+  if (picking) return picking.proud ? proudSong(s) : duelSong(s);       // a song is being picked: its own page is not opened
   current = s; show('sheet');
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
   if (canDelete(s)) {       // the genre: Cobra may change any song's, everyone else only a song they added
@@ -2736,11 +2730,11 @@ let backTo = '';
 const wordsOf = text => (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
 async function findNow() {
   const terms = wordsOf($('findIn').value), favs = stored('favs', []);
-  const found = (await allSongs()).filter(x => { const words = [...wordsOf(x.title), ...wordsOf(x.artist)], artist = wordsOf(x.artist).join(' ');
+  const found = (await allSongs()).filter(x => { if (picking && picking.proud && !proudKeys(x).length) return false; const words = [...wordsOf(x.title), ...wordsOf(x.artist)], artist = wordsOf(x.artist).join(' ');
     return terms.every(t => words.some(w => w.startsWith(t))) || (terms.length > 0 && artist.startsWith(terms.join(' '))); }).sort(byTitle);
   $('findList').innerHTML = '';
   for (const x of found) { const row = songRow(x, favs); row.classList.remove('fresh'); row.onclick = () => { backTo = 'find'; $('findIn').blur(); prefs.fast = false; showSheet(x); }; $('findList').appendChild(row); }
-  $('findNote').textContent = found.length ? '' : terms.length ? 'No songs found.' : 'No songs yet.';
+  $('findNote').textContent = found.length ? '' : terms.length ? (picking && picking.proud ? 'None of your scores match.' : 'No songs found.') : 'No songs yet.';
 }
 $('openFind').onclick = () => { show('find'); $('findIn').value = ''; findNow(); $('findIn').focus(); };
 $('findIn').oninput = findNow;
@@ -3050,7 +3044,7 @@ async function duelSetUp(battle) {
   pickFrom('Invite who?', [...others.map(p => [p.who, p.name]), ...Object.keys(BOTS).map(k => [k, starsOf(BOTS[k]) + '  ' + BOTS[k].name + ' (practice)'])], null, who => { if (full && !BOTS[who]) return tooMany();
     picking = { them: BOTS[who] ? { who, name: BOTS[who].name } : others.find(p => p.who === who), battle }; showHome(); });
 }
-$('pickStop').onclick = () => showDuels();
+$('pickStop').onclick = () => { if (picking && picking.proud) $('openSettings').click(); else showDuels(); };
 function duelSong(song) {
   const them = picking && picking.them, who = them && them.who, battle = !!(picking && picking.battle); if (!them) return;
   const note = text => { $('duelNote').textContent = text; };
@@ -3661,19 +3655,15 @@ async function showProud() {
 }
 $('proud').onclick = ev => { const b = ev.target.closest('button'); if (!b) return;
   if (b.dataset.drop != null) { proudKeep(proudPicks().filter((p, i) => i !== +b.dataset.drop)); showProud(); sync(); } else { proudSlot = +b.dataset.change; proudChoose(); } };
-const prouds = on => { $('prouds').style.display = on ? 'flex' : 'none'; };
-$('proudClose').onclick = () => prouds(false); $('prouds').onclick = ev => { if (ev.target === $('prouds')) prouds(false); };
-async function proudChoose() {
-  const list = $('proudList'), slot = proudSlot, other = proudPicks()[1 - slot]; list.innerHTML = '';
-  const rows = []; for (const x of (await allSongs()).sort(byTitle)) for (const k in x.best || {}) if (!/^EASY/.test(k) && x.best[k].score > 0 && !(other && other.id === x.id && other.key === k)) rows.push([x, k]);
-  if (!rows.length) list.innerHTML = '<div class="dim">' + (other ? 'You have no other score to pick yet.' : 'Finish a song first, then come back to pick it.') + '</div>';
-  for (const [x, k] of rows) {
-    const row = document.createElement('div'); row.className = 'pickRow';
-    row.innerHTML = `<b>${esc(x.title)}</b><span class="dim" style="flex:none">${esc(keyName(k))}</span><span style="flex:none;font-weight:700;color:#2ee66b;min-width:52px;text-align:right">${x.best[k].score}</span>`;
-    row.onclick = () => { const picks = proudPicks(); picks[Math.min(slot, picks.length)] = { id: x.id, key: k, title: x.title }; proudKeep(picks); prouds(false); showProud(); sync(); };
-    list.appendChild(row);
-  }
-  prouds(true);
+// Picking one uses the main page, with only the songs this player has a score on.
+/** The scores of a song that can be picked just now: the best ones first by difficulty, without the one already chosen. */
+const proudKeys = x => { const o = picking && picking.other; return isAcc(x) ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && !(o && o.id === x.id && o.key === k)).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
+function proudChoose() { picking = { proud: true, slot: proudSlot, other: proudPicks()[1 - proudSlot] }; showHome(); }
+function proudSong(song) {
+  const slot = picking.slot, keys = proudKeys(song); if (!keys.length) return;
+  pickFrom('Which score?', keys.map(k => [k, keyName(k) + ' · ' + song.best[k].score.toLocaleString()]), null, key => {
+    const picks = proudPicks(); picks[Math.min(slot, picks.length)] = { id: song.id, key, title: song.title }; proudKeep(picks); $('openSettings').click(); sync();
+  });
 }
 // Settings shows whether the motion sensor can be read (the gold bar needs it), with a live meter to try a jerk on.
 let motionTimer = 0;
@@ -3989,7 +3979,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
   addEventListener('popstate', () => {
     trapped = false;
     const on = (document.querySelector('.screen.on') || {}).id;
-    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || open('adder') || open('prouds') || !['home', 'signin'].includes(on);
+    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || open('adder') || !!picking || !['home', 'signin'].includes(on);
     if (!inside) {
       // The main page: the trap is left off for a moment, so a second back press right away leaves the app.
       $('leave').style.display = 'block'; clearTimeout(timer); timer = setTimeout(stay, 2500); return;
@@ -4000,7 +3990,6 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if (open('adder')) { $('addClose').click(); return; }
     if (open('sorter')) { $('sortClose').click(); return; }
     if ($('askBox').classList.contains('on')) { ($('askNo') || $('askYes')).click(); return; }
-    if (open('prouds')) { $('proudClose').click(); return; }
     if (on === 'game') { if (play && !play.paused && !play.over && play.song.lesson == null) pause(); return; }
     if (on === 'sheet') { $('sheetBack').click(); return; }
     if (on === 'settings') { $('settingsBack').click(); return; }
