@@ -60,12 +60,20 @@
   label { display: block; margin-top: 16px; font-weight: 600; }
   input[type=range] { width: 100%; accent-color: #2ee66b; }
   .gold { color: #f5d547; font-weight: 700; }
+  .who { position: relative; display: inline-block; width: 30px; height: 30px; flex: none; vertical-align: middle; }
+  .who img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; background: #1c2a22; }
+  .who i { position: absolute; left: 50%; top: -11px; width: 20px; height: 15px; margin-left: -10px; background: center / contain no-repeat; }
+  .done { color: #2ee66b; font-weight: 800; font-size: 20px; flex: none; }
+  .diff .who { margin: 0 6px 0 10px; }
+  .diff em { font-style: normal; font-weight: 800; }
+  #faceRing { width: 260px; height: 260px; border-radius: 50%; overflow: hidden; margin: 18px auto 8px; background: #131c17; border: 3px solid #2ee66b; touch-action: none; flex: none; }
+  #faceRing canvas { position: static; width: 100%; height: 100%; display: block; }
 </style>
 </head>
 <body>
 
 <div id="home" class="screen on">
-  <div class="top"><h1>Cobra Keys</h1><button class="plain" id="openSettings">Settings</button></div>
+  <div class="top"><h1>Cobra Keys</h1><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:8px;max-width:60%"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px"><img id="meFace" alt=""></span></button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
   <button id="addLink">Add from a Spotify or YouTube link</button>
@@ -108,8 +116,22 @@
   <button class="line" id="invite" style="margin-top:6px">Copy a sign-in link for my other device</button>
   <button class="line" id="inviteOther" style="margin-top:6px">Copy an invite link for someone else</button>
   <button class="line" id="signOut" style="margin-top:6px">Sign out</button>
+  <label style="margin-top:18px">Profile picture</label>
+  <div style="display:flex;align-items:center;gap:12px;margin-top:6px"><span class="who" style="width:52px;height:52px"><img id="myFace" alt=""></span><button class="line" id="faceChange" style="margin:0;flex:1">Change profile picture</button></div>
   <label style="margin-top:18px">Tutorial</label>
   <button class="line" id="tutorial" style="margin-top:6px">Play the tutorial again</button>
+</div>
+
+<div id="face" class="screen">
+  <div class="top"><button class="plain" id="faceBack">Skip</button></div>
+  <h1>Profile picture</h1>
+  <div class="dim">Choose a photo. Drag it to move it and use the slider to zoom. It is shown next to your best scores for everyone who plays.</div>
+  <div id="faceRing"><canvas id="faceC" width="520" height="520"></canvas></div>
+  <input type="range" id="faceZoom" min="100" max="400" step="1" value="100">
+  <input type="file" id="facePick" accept="image/*" hidden>
+  <button id="faceChoose" style="margin-top:12px">Choose a photo</button>
+  <button id="faceSave" hidden>Use this picture</button>
+  <div class="dim" id="faceNote" style="margin-top:10px"></div>
 </div>
 
 <div id="signin" class="screen">
@@ -141,7 +163,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const show = id => { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); };
-const DIFFS = ['EASY', 'NORMAL', 'HARD', 'EXPERT'];
+const DIFFS = ['NORMAL', 'HARD', 'EXPERT'];      // Easy is only used by the tutorial
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert' };
 const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5 };
 /**
@@ -207,7 +229,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 34;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 35;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -242,12 +264,80 @@ async function putFile(path, bytes, sha) {
 async function wipe(id) {
   if (!OK_ID.test(id)) return;
   for (let turn = 0; turn < 4; turn++) {
-    const t = await tree(), mine = Object.keys(t).filter(path => path.startsWith('songs/' + id + '/'));
+    const t = await tree(), mine = Object.keys(t).filter(path => path.startsWith('songs/' + id + '/') || path.startsWith('scores/' + id + '/'));
     if (!mine.length) return;
     for (const path of mine) await gh('/contents/' + path, { method: 'DELETE', ok: [404, 409, 422], body: JSON.stringify({ message: 'Cobra Keys: delete ' + path, branch: 'main', sha: t[path] }) });
   }
   throw new Error('the library is busy, try again');
 }
+// ---------------------------------------------------------------- people: profile pictures and best scores
+// Kept in the library so every device sees them:
+//   people/<name>.jpg              a player's picture
+//   scores/<song>/<name>.json      { name, levels, best: { NORMAL: 1234, 'HARD@1.5': 99 } }
+// "levels" is the fingerprint of the song's levels the scores were made on: once the levels are rebuilt, old scores
+// no longer count.
+const slugOf = name => (name || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'player';
+const me = () => slugOf(localStorage.who);
+const svg = text => 'data:image/svg+xml,' + encodeURIComponent(text);
+const FACE = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#22352b"/><circle cx="32" cy="25" r="11" fill="#6f8f7d"/><path d="M10 64c2-15 11-22 22-22s20 7 22 22z" fill="#6f8f7d"/></svg>');
+const CROWN = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 18"><path d="M3 16.5 1.5 4.5l6 5L12 1.5l4.5 8 6-5L21 16.5z" fill="#f5d547" stroke="#8a6d00" stroke-width="1.2" stroke-linejoin="round"/></svg>');
+const stored = (k, fallback) => { try { return JSON.parse(localStorage[k] || '') || fallback; } catch (e) { return fallback; } };
+const keep = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) {} };
+let faces = stored('faces', {});          // name -> { sha, url }
+let leaders = stored('leaders', {});      // song -> { NORMAL: { who, name, score }, ... }
+let scoreDocs = stored('scoreDocs', {});  // fingerprint of a scores file -> what it says
+const faceOf = who => (faces[who] && faces[who].url) || FACE;
+/** A player's picture with a crown on it. */
+const crowned = (lead, size) => `<span class="who" title="${esc(lead.name || lead.who)}"${size ? ` style="width:${size}px;height:${size}px"` : ''}><img src="${faceOf(lead.who)}" alt=""><i style="background-image:url(&quot;${CROWN}&quot;)"></i></span>`;
+/** Who leads a song: the highest score on any of its difficulties. */
+function topOf(id) {
+  let top = null; const of = leaders[id] || {};
+  for (const k in of) if (!/^EASY/.test(k) && (!top || of[k].score > top.score)) top = of[k];
+  return top;
+}
+const dataUrl = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+/** Reads everyone's pictures and scores from the library, and adds this player's own best scores to it. */
+async function people(t) {
+  // Pictures.
+  let changed = false;
+  for (const path in t) {
+    const m = /^people\/([a-z0-9-]{1,24})\.jpg$/.exec(path); if (!m || (faces[m[1]] && faces[m[1]].sha === t[path])) continue;
+    try { faces[m[1]] = { sha: t[path], url: await dataUrl(new Blob([await (await gh('/contents/' + path, { raw: true })).arrayBuffer()], { type: 'image/jpeg' })) }; changed = true; } catch (e) {}
+  }
+  if (changed) keep('faces', faces);
+  // Scores.
+  const docs = {}, files = {};
+  for (const path in t) {
+    const m = /^scores\/([A-Za-z0-9_-]{4,64})\/([a-z0-9-]{1,24})\.json$/.exec(path); if (!m) continue;
+    try { docs[t[path]] = scoreDocs[t[path]] || await (await gh('/contents/' + path, { raw: true })).json(); } catch (e) { continue; }
+    (files[m[1]] = files[m[1]] || {})[m[2]] = docs[t[path]];
+  }
+  // This player's own scores: the best of what this device and the library know, written to both.
+  for (const x of await allSongs()) {
+    const now = t['songs/' + x.id + '/levels.json']; if (!now || now !== x.levelsHash) continue;
+    const theirs = (files[x.id] || {})[me()], far = theirs && theirs.levels === now ? theirs.best || {} : {};
+    const best = Object.assign({}, x.best); let learnt = false, news = false;
+    for (const k in far) if (!best[k] || far[k] > best[k].score) { best[k] = { score: far[k], accuracy: (best[k] || {}).accuracy || 0, stars: (best[k] || {}).stars || 0 }; learnt = true; }
+    for (const k in best) if (!(far[k] >= best[k].score)) news = true;
+    if (learnt) await putSong({ ...x, best });
+    if (news) try {
+      const doc = { name: localStorage.who || '', levels: now, best: Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.score])), at: Date.now() };
+      const path = 'scores/' + x.id + '/' + me() + '.json', sha = await putFile(path, textBytes(JSON.stringify(doc)), t[path]);
+      (files[x.id] = files[x.id] || {})[me()] = doc; if (sha) docs[sha] = doc;
+    } catch (e) {}
+  }
+  scoreDocs = docs; keep('scoreDocs', docs);
+  const lead = {};
+  for (const id in files) for (const who in files[id]) {
+    const doc = files[id][who]; if (!doc || doc.levels !== t['songs/' + id + '/levels.json']) continue;
+    for (const k in doc.best || {}) {
+      const score = +doc.best[k]; if (!(score > 0)) continue;
+      const at = lead[id] = lead[id] || {}; if (!at[k] || score > at[k].score) at[k] = { who, name: doc.name || who, score };
+    }
+  }
+  leaders = lead; keep('leaders', lead);
+}
+
 /** Every file in the library and its fingerprint: { 'songs/<id>/levels.json': sha, ... } */
 async function tree() {
   const doc = await (await gh('/git/trees/main?recursive=1')).json(), out = {};
@@ -263,6 +353,49 @@ async function signIn(name, key, repoName) {
   await gh('', { key });
   localStorage.libKey = key; localStorage.who = name;
 }
+// ---------------------------------------------------------------- choosing a profile picture
+const pic = { img: null, zoom: 1, x: 0, y: 0, first: false, drag: null };
+function drawFace() {
+  const c = $('faceC'), k = c.getContext('2d'), n = c.width; k.fillStyle = '#131c17'; k.fillRect(0, 0, n, n);
+  if (!pic.img) { const i = new Image(); i.onload = () => { if (!pic.img) k.drawImage(i, 0, 0, n, n); }; i.src = faceOf(me()); return; }
+  const fit = n / Math.min(pic.img.width, pic.img.height) * pic.zoom, w = pic.img.width * fit, h = pic.img.height * fit;
+  pic.x = Math.max(-(w - n) / 2, Math.min((w - n) / 2, pic.x)); pic.y = Math.max(-(h - n) / 2, Math.min((h - n) / 2, pic.y));     // the circle stays filled
+  k.drawImage(pic.img, (n - w) / 2 + pic.x, (n - h) / 2 + pic.y, w, h);
+}
+function showFace(first) {
+  pic.img = null; pic.zoom = 1; pic.x = pic.y = 0; pic.first = !!first;
+  show('face'); $('faceBack').textContent = first ? 'Skip' : 'Back'; $('faceZoom').value = 100; $('faceSave').hidden = true; $('faceNote').textContent = ''; $('faceChoose').textContent = 'Choose a photo';
+  drawFace();
+}
+const faceLeave = () => { localStorage.removeItem('faceAsk'); if (pic.first) boot(); else $('openSettings').onclick(); };
+$('faceBack').onclick = faceLeave;
+$('faceChoose').onclick = () => $('facePick').click();
+$('facePick').onchange = ev => {
+  const file = ev.target.files[0]; ev.target.value = ''; if (!file) return;
+  const i = new Image(), url = URL.createObjectURL(file);
+  i.onload = () => { URL.revokeObjectURL(url); pic.img = i; pic.zoom = 1; pic.x = pic.y = 0; $('faceZoom').value = 100; $('faceSave').hidden = false; $('faceChoose').textContent = 'Choose another photo'; drawFace(); };
+  i.onerror = () => { URL.revokeObjectURL(url); $('faceNote').textContent = 'That photo would not open. Try another one.'; };
+  i.src = url;
+};
+$('faceZoom').oninput = ev => { pic.zoom = +ev.target.value / 100; drawFace(); };
+$('faceRing').onpointerdown = ev => { if (!pic.img) return; ev.preventDefault(); $('faceRing').setPointerCapture(ev.pointerId); pic.drag = { x: ev.clientX, y: ev.clientY }; };
+$('faceRing').onpointermove = ev => {
+  if (!pic.drag) return; const k = $('faceC').width / $('faceRing').clientWidth;
+  pic.x += (ev.clientX - pic.drag.x) * k; pic.y += (ev.clientY - pic.drag.y) * k; pic.drag = { x: ev.clientX, y: ev.clientY }; drawFace();
+};
+$('faceRing').onpointerup = $('faceRing').onpointercancel = () => { pic.drag = null; };
+$('faceSave').onclick = async () => {
+  if (!pic.img) return;
+  $('faceSave').disabled = true; $('faceNote').textContent = 'Saving';
+  try {
+    const small = document.createElement('canvas'); small.width = small.height = 192; small.getContext('2d').drawImage($('faceC'), 0, 0, 192, 192);
+    const blob = await new Promise(ok => small.toBlob(ok, 'image/jpeg', 0.85)), path = 'people/' + me() + '.jpg';
+    const sha = await putFile(path, new Uint8Array(await blob.arrayBuffer()), (await tree())[path]);
+    faces[me()] = { sha: sha || '', url: await dataUrl(blob) }; keep('faces', faces);
+    $('faceSave').disabled = false; faceLeave();
+  } catch (e) { $('faceSave').disabled = false; $('faceNote').textContent = 'Could not save it: ' + e.message + '.'; }
+};
+
 function showSignIn(note) {
   show('signin'); $('signNote').textContent = note || '';
   // The whole invite link can be pasted into the Key box: the key is picked out of it.
@@ -274,7 +407,7 @@ function showSignIn(note) {
   };
   $('signGo').onclick = async () => {
     $('signGo').disabled = true; $('signNote').textContent = 'Checking';
-    try { await signIn($('nameIn').value, $('keyIn').value, $('repoIn').value); boot(); }
+    try { await signIn($('nameIn').value, $('keyIn').value, $('repoIn').value); localStorage.faceAsk = '1'; boot(); }
     catch (e) { $('signNote').textContent = 'Could not sign in: ' + e.message + '.'; }
     $('signGo').disabled = false;
   };
@@ -337,6 +470,7 @@ async function sync() {
         }
       } catch (e) {}
     }
+    try { await people(t); } catch (e) {}
     const list = [];
     for (const path in t) {
       const m = /^songs\/([A-Za-z0-9_-]{4,64})\/audio\.m4a$/.exec(path); if (!m || mine.has(m[1])) continue;
@@ -347,13 +481,15 @@ async function sync() {
     far = list.sort((a, b) => (b.added || 0) - (a.added || 0));
     if ($('home').classList.contains('on') && !busy) await listSongs();
     // Every song in the library is downloaded by itself, newest first: whatever anyone adds lands on every device.
+    let got = false;
     for (const m of far.slice()) {
       if (busy || play || failed.has(m.id)) continue;
       busy = true;
-      try { await getFar(m); far = far.filter(x => x.id !== m.id); } catch (e) { failed.add(m.id); }
+      try { await getFar(m); far = far.filter(x => x.id !== m.id); got = true; } catch (e) { failed.add(m.id); }
       busy = false;
       if ($('home').classList.contains('on')) { await listSongs(); say(''); }
     }
+    if (got) { try { await people(t); } catch (e) {} if ($('home').classList.contains('on') && !busy) await listSongs(); }     // this player's own scores on the songs that just came
   } catch (e) {} finally { syncing = false; }
 }
 /** Gets a song from the library onto this device. One with no levels yet (fresh from the PC) gets them made here. */
@@ -756,7 +892,7 @@ async function finish() {
   if (p.song.lesson != null) { lessonDone(p.song.lesson, e); return; }
   const old = (p.song.best || {})[p.scoreKey];
   const isBest = !old || e.score > old.score;
-  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars } }); const { decoded, fast, ...keep } = p.song; await putSong(keep); }
+  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars } }); const { decoded, fast, ...rest } = p.song; await putSong(rest); sync(); }
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
   shade(`<h2>Song complete</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div><div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
@@ -1069,14 +1205,15 @@ function lessonDone(i, e) {
 let current = null, busy = false;
 async function showHome() { show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); }
 async function listSongs() {
+  $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());     // the way into Settings
   const songs = (await allSongs()).sort((a, b) => (b.added || 0) - (a.added || 0) || a.title.localeCompare(b.title));   // newest first
   $('homeNote').textContent = songs.length || far.length ? '' : 'No songs yet. Add a music file from this device, or paste a Spotify or YouTube link.';
   $('songs').innerHTML = '';
   for (const s of songs) {
-    const best = Math.max(0, ...Object.values(s.best || {}).map(b => b.stars || 0));
+    const top = topOf(s.id), played = Object.keys(s.best || {}).some(k => !/^EASY/.test(k));
     const row = document.createElement('div'); row.className = 'row';
     const th = s.levels.theme || [141, 150];
-    row.innerHTML = `<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}</div><div class="grow"><b>${esc(s.title)}</b><span class="dim">${esc(s.artist)}</span></div><span class="gold">${'★'.repeat(best)}</span>`;
+    row.innerHTML = `<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}</div><div class="grow"><b>${esc(s.title)}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}${played ? '<span class="done">✓</span>' : ''}`;
     row.onclick = () => showSheet(s);
     $('songs').appendChild(row);
   }
@@ -1126,7 +1263,8 @@ function showSheet(s) {
   for (const d of DIFFS) {
     const notes = s.levels.levels[d]; if (!notes || notes.length < 4) continue;
     const b = document.createElement('button'); b.className = 'diff'; const best = (s.best || {})[d + (prefs.fast ? '@1.5' : '')];
-    b.innerHTML = `<span>${LABEL[d]}</span><small>${best ? 'Best ' + best.score + ' · ' + best.accuracy + '%' : notes.length + ' tiles'}</small>`;
+    const lead = (leaders[s.id] || {})[d + (prefs.fast ? '@1.5' : '')];
+    b.innerHTML = `<span>${LABEL[d]}${lead ? crowned(lead, 26) + '<em>' + lead.score + '</em>' : ''}</span><small>${best ? 'Best ' + best.score + ' · ' + best.accuracy + '%' : notes.length + ' tiles'}</small>`;
     b.onclick = () => startPlay(s, d);
     $('diffs').appendChild(b);
   }
@@ -1186,6 +1324,7 @@ $('rebuildAll').onclick = async () => {
 $('openSettings').onclick = () => {
   for (let e = $('rebuildAll'), n = 0; e && n < 3; e = e.previousElementSibling, n++) e.style.display = boss() ? '' : 'none';     // Cobra only
   show('settings'); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
+  $('myFace').src = faceOf(me());
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {
     $('lineV').textContent = prefs.line; $('thickV').textContent = prefs.thick; $('thickShow').style.height = prefs.thick + 'px';
@@ -1196,6 +1335,7 @@ $('openSettings').onclick = () => {
 };
 $('settingsBack').onclick = showHome;
 $('tutorial').onclick = () => showLesson(0);
+$('faceChange').onclick = () => showFace(false);
 if (!navigator.vibrate) $('buzzRow').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
 
@@ -1340,6 +1480,7 @@ async function boot() {
     try { await signIn(name, inv.get('key'), inv.get('repo')); } catch (e) { return showSignIn('Could not sign in: ' + e.message + '.'); }
   }
   if (!signedIn()) return showSignIn();
+  if (localStorage.faceAsk) return showFace(true);       // right after choosing a name: a profile picture
   const q0 = new URLSearchParams(location.search);
   if (!(q0.get('url') || q0.get('text') || q0.get('title')) && firstTest()) return;     // every fresh open starts with the tap test
   if (!localStorage.tutorialDone) return showLesson(0);   // the first visit goes on to the tutorial
