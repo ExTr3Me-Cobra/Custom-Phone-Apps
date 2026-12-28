@@ -631,7 +631,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 113;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 114;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -743,9 +743,10 @@ const me = () => slugOf(localStorage.who);
 // What Cobra, who looks after the game, has set about names. It is kept in the library as mod/names.json:
 //   seen:  player -> 'Cobra' for the players who see him by that name (everyone else sees 'Theron')
 //   names: player -> the name that player is shown by, to everyone and to themselves
+//   was:   player -> the names they were shown by before, oldest first: [{ name, at }]
 // A player is still told apart by the name they signed in with: only what is shown changes, so no score is lost.
 const BOSS = 'cobra', BOSS_NAMES = ['Cobra', 'Theron'];
-let mod = { seen: {}, names: {} };      // filled from what this phone kept, further down
+let mod = { seen: {}, names: {}, was: {} };      // filled from what this phone kept, further down
 /** The name [viewer] sees player [who] by. [was] is the name the player's own files give. */
 const nameFor = (viewer, who, was) => who === BOSS ? (viewer === BOSS || (mod.seen || {})[viewer] === 'Cobra' ? 'Cobra' : 'Theron')
   : String((mod.names || {})[who] || was || who.replace(/(^|-)([a-z])/g, (m, a, c) => (a ? ' ' : '') + c.toUpperCase())).slice(0, 24);
@@ -784,9 +785,10 @@ const dataUrl = blob => new Promise((ok, no) => { const r = new FileReader(); r.
 async function people(t) {
   { const sha = t['mod/names.json'] || '';      // the names Cobra has set
     if (sha !== (localStorage.modSha || '')) try {
-      const doc = sha ? await (await gh('/contents/mod/names.json', { raw: true })).json() : {}, clean = { seen: {}, names: {} };
+      const doc = sha ? await (await gh('/contents/mod/names.json', { raw: true })).json() : {}, clean = { seen: {}, names: {}, was: {} };
       for (const [k, v] of Object.entries((doc && doc.seen) || {})) if (/^[a-z0-9-]{1,24}$/.test(k) && v === 'Cobra') clean.seen[k] = 'Cobra';
       for (const [k, v] of Object.entries((doc && doc.names) || {})) if (/^[a-z0-9-]{1,24}$/.test(k) && k !== BOSS && typeof v === 'string' && v.trim() && !BOSS_NAMES.some(n => same(n, v.trim()))) clean.names[k] = v.trim().slice(0, 9);
+      for (const [k, v] of Object.entries((doc && doc.was) || {})) if (/^[a-z0-9-]{1,24}$/.test(k) && Array.isArray(v)) clean.was[k] = v.filter(o => o && typeof o.name === 'string' && o.name.trim()).slice(-30).map(o => ({ name: o.name.trim().slice(0, 24), at: +o.at || 0 }));
       mod = clean; keep('mod', mod); localStorage.modSha = sha;
     } catch (e) {} }
   // Pictures.
@@ -2949,10 +2951,14 @@ const proudPlace = (id, key, who, score) => 1 + ((board[id] || {})[key] || []).f
 const nthMedal = n => `<div class="medal nth">${placeWord(n)}</div>`;
 /** A small question in the middle of the screen. Gives true for the first button. With no second button it is only a notice. */
 /** The same small window with a line to type in. Gives what was typed, or null when it was cancelled. */
-function askText(title, text, value, most) {
+function askText(title, text, value, most, past) {
   return new Promise(ok => { const box = $('askBox'), done = v => { box.classList.remove('on'); box.innerHTML = ''; box.onclick = null; ok(v); };
-    box.innerHTML = `<div class="card"><h3>${esc(title)}</h3><div class="dim" style="margin-bottom:12px;line-height:1.4">${esc(text)}</div><input id="askIn" maxlength="${most}" autocomplete="off" autocapitalize="words" spellcheck="false"><button id="askYes">Save</button><button class="line" id="askNo">Cancel</button></div>`;
-    $('askIn').value = value || ''; box.classList.add('on'); $('askYes').onclick = () => done($('askIn').value); $('askNo').onclick = () => done(null);
+    box.innerHTML = `<div class="card"><h3>${esc(title)}</h3><div class="dim" style="margin-bottom:12px;line-height:1.4">${esc(text)}</div><input id="askIn" maxlength="${most}" autocomplete="off" autocapitalize="words" spellcheck="false"><button id="askYes">Save</button>${past ? '<button class="line" id="askPast">History</button><div id="askPastList" style="display:none;text-align:left;max-height:180px;overflow-y:auto;margin:4px 0 8px"></div>' : ''}<button class="line" id="askNo">Cancel</button></div>`;
+    $('askIn').value = value || ''; box.classList.add('on');
+    if (past) $('askPast').onclick = () => { const list = $('askPastList'); if (list.style.display !== 'none') { list.style.display = 'none'; return; }
+      // Names they were shown by before, newest first. A tap on one puts it on the line above, ready to save.
+      list.innerHTML = past.length ? past.map(o => `<button class="plain" data-name="${esc(o.name)}" style="width:100%;display:flex;justify-content:space-between;gap:10px;margin:0;padding:9px 6px;border-bottom:1px solid #1c2a22;border-radius:0"><b>${esc(o.name)}</b><span class="dim">${esc(o.note)}</span></button>`).join('') : '<div class="dim" style="padding:8px 0;text-align:center">No earlier names.</div>';
+      list.style.display = ''; list.onclick = ev => { const b = ev.target.closest('[data-name]'); if (b) { $('askIn').value = b.dataset.name.slice(0, most); list.style.display = 'none'; } }; }; $('askYes').onclick = () => done($('askIn').value); $('askNo').onclick = () => done(null);
     $('askIn').onkeydown = ev => { if (ev.key === 'Enter') done($('askIn').value); }; box.onclick = ev => { if (ev.target === box) done(null); }; });
 }
 /** Cobra's own setting: which name each player sees him by, and every player's shown name. */
@@ -2969,7 +2975,7 @@ async function modSave(change) {
   if (!boss() || modBusy) return; modBusy = true; $('modNote').textContent = 'Saving';
   try {
     const t = await tree(); try { await people(t); } catch (e) {}      // on top of what the library has now
-    const next = { seen: { ...(mod.seen || {}) }, names: { ...(mod.names || {}) } }; change(next);
+    const next = { seen: { ...(mod.seen || {}) }, names: { ...(mod.names || {}) }, was: { ...(mod.was || {}) } }; change(next);
     const sha = await putFile('mod/names.json', textBytes(JSON.stringify({ ...next, at: Date.now() })), t['mod/names.json']);
     if (!sha) throw new Error('the library changed meanwhile, try again');
     mod = next; keep('mod', mod); localStorage.modSha = sha; $('modNote').textContent = '';
@@ -2983,11 +2989,13 @@ $('modList').onclick = async ev => {
   if (tick) { const as = tick.dataset.as; if (((mod.seen || {})[who] === 'Cobra') === (as === 'Cobra')) return;
     return modSave(m => { if (as === 'Cobra') m.seen[who] = 'Cobra'; else delete m.seen[who]; }); }
   if (!ev.target.closest('.who2')) return;
-  const was = row.querySelector('.who2').textContent, typed = await askText('Change this name', 'Everyone sees the new name, and so do they. Up to 9 characters. Leave it empty to give them back the name they chose.', was, 9);
+  const day = at => at ? new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const past = ((mod.was || {})[who] || []).slice().reverse().map(o => ({ name: o.name, note: 'until ' + day(o.at) }));
+  const was = row.querySelector('.who2').textContent, typed = await askText('Change this name', 'Everyone sees the new name, and so do they. Up to 9 characters. Leave it empty to give them back the name they chose.', was, 9, past);
   if (typed == null) return; const name = typed.trim().slice(0, 9).trim();
   if (name === was) return;
   if (name && (BOSS_NAMES.some(n => same(n, name)) || rankRows(0).some(p => p.who !== who && same(p.name, name)))) { $('modNote').textContent = 'That name is already in use.'; return; }
-  modSave(m => { if (name) m.names[who] = name; else delete m.names[who]; });
+  modSave(m => { m.was[who] = [...(m.was[who] || []), { name: was, at: Date.now() }].slice(-30); if (name) m.names[who] = name; else delete m.names[who]; });      // the name they had goes into their history
 };
 function askBox(title, text, yes, no) {
   return new Promise(ok => { const box = $('askBox'), done = v => { box.classList.remove('on'); box.innerHTML = ''; box.onclick = null; ok(v); };
