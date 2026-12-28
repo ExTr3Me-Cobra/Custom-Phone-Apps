@@ -66,6 +66,21 @@
   label { display: block; margin-top: 16px; font-weight: 600; }
   input[type=range] { width: 100%; accent-color: #2ee66b; }
   .gold { color: #f5d547; font-weight: 700; }
+  /* Settings: each setting sits in its own outlined box. */
+  .set { flex: none; border: 1px solid #2c4034; border-radius: 14px; padding: 12px; margin-top: 12px; background: #0e1612; }
+  .set > :first-child { margin-top: 0 !important; } .set > :last-child { margin-bottom: 0 !important; }
+  img { -webkit-user-drag: none; -webkit-touch-callout: none; }
+  /* A picture held down: shown large in the middle of the screen until a touch anywhere off it. */
+  #zoom { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.8); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; }
+  #zoom.on { display: flex; }
+  #zoom b { font-size: 24px; color: #2ee66b; }
+  #zoom img { max-width: min(86vw, 420px); max-height: 60vh; object-fit: cover; background: #1c2a22; animation: zoomIn .18s ease-out both; box-shadow: 0 10px 50px rgba(0,0,0,.7); }
+  #zoom.face img { width: min(72vw, 320px); height: min(72vw, 320px); border-radius: 50%; border: 3px solid #2ee66b; }
+  #zoom.art img { width: min(86vw, 420px); border-radius: 18px; }
+  @keyframes zoomIn { from { transform: scale(.5); opacity: 0; } }
+  /* A profile picture tapped: its owner's name in a small bubble above it. */
+  #tip { position: fixed; z-index: 45; display: none; transform: translate(-50%, -100%); background: #2ee66b; color: #06301a; font-weight: 700; font-size: 13px; padding: 5px 10px; border-radius: 10px; white-space: nowrap; pointer-events: none; }
+  #tip::after { content: ''; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top-color: #2ee66b; }
   /* A small moving picture of the game in Settings: tiles fall through the perfect line, drawn as thick as the slider says. */
   #thickPrev { position: relative; height: 170px; flex: none; margin: 8px 0 4px; border-radius: 12px; overflow: hidden; background: linear-gradient(#0c2f2a, #04100e); border: 1px solid #2c4034; }
   #thickPrev .ln { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.19); } #thickPrev .ln:nth-child(1) { left: 25%; } #thickPrev .ln:nth-child(2) { left: 50%; } #thickPrev .ln:nth-child(3) { left: 75%; }
@@ -167,6 +182,8 @@
 <div id="pull" style="position:fixed;left:50%;top:0;z-index:15;transform:translate(-50%,-60px);background:#2ee66b;color:#06301a;font-weight:700;font-size:13px;border-radius:16px;padding:7px 14px;pointer-events:none;white-space:nowrap">Pull to refresh</div>
 
 <div id="cheer"></div>
+<div id="zoom"></div>
+<div id="tip"></div>
 
 <div id="prouds" style="position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:20px">
   <div style="background:#131c17;border:1px solid #2c4034;border-radius:18px;padding:16px;width:100%;max-width:380px;max-height:80%;display:flex;flex-direction:column">
@@ -201,32 +218,50 @@
 <div id="settings" class="screen">
   <div class="top"><button class="plain" id="settingsBack">Back</button></div>
   <h1>Settings</h1>
+  <div class="set">
   <label>Profile picture</label>
   <div style="display:flex;align-items:center;gap:12px;margin:6px 0 18px"><span class="who" style="width:52px;height:52px"><img id="myFace" alt=""></span><button class="line" id="faceChange" style="margin:0;flex:1">Change profile picture</button></div>
+  </div>
+  <div class="set">
   <label>Proudest score</label>
   <div id="proud"></div>
   <button class="line" id="proudPick" style="margin:8px 0 18px">Choose your proudest score</button>
+  </div>
+  <div class="set">
   <label>Perfect line: <span id="lineV"></span>% of the way down</label>
   <input type="range" id="line" min="50" max="90" step="1">
   <button class="line" id="moveLine" style="margin-top:6px">Move the perfect line on the screen</button>
+  </div>
+  <div class="set">
   <label style="margin-top:18px">Perfect line thickness: <span id="thickV"></span></label>
   <input type="range" id="thick" min="1" max="12" step="1">
   <div id="thickPrev"><i class="ln"></i><i class="ln"></i><i class="ln"></i><b style="left:1%;animation-delay:0s"></b><b style="left:26%;animation-delay:-.9s"></b><b style="left:51%;animation-delay:-.45s"></b><b style="left:76%;animation-delay:-1.35s"></b><div id="thickShow"></div></div>
+  </div>
+  <div class="set">
   <label>Sound timing: <span id="offsetV"></span></label>
   <input type="range" id="offset" min="-300" max="400" step="5">
   <div class="dim">If tiles reach the line before you hear the note (common with Bluetooth earbuds), slide right. If they arrive after it, slide left.</div>
   <button class="line" id="tapTest" style="margin-top:10px">Set it with a tap test</button>
+  </div>
+  <div class="set">
   <label id="buzzRow" style="margin-top:18px"><input type="checkbox" id="buzz" style="width:auto;margin-right:8px">Buzz on a mistake</label>
+  </div>
+  <div class="set">
   <label style="margin-top:18px">Levels</label>
   <div class="dim">Levels are saved and never change by themselves. After an update that changes how levels are made, this makes every song's levels afresh and clears all best scores.</div>
   <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
+  </div>
+  <div class="set">
   <label style="margin-top:18px">Account</label>
   <div class="dim" id="whoNote"></div>
   <button class="line" id="invite" style="margin-top:6px">Copy a sign-in link for my other device</button>
   <button class="line" id="inviteOther" style="margin-top:6px">Copy an invite link for someone else</button>
   <button class="line" id="signOut" style="margin-top:6px">Sign out</button>
+  </div>
+  <div class="set">
   <label style="margin-top:18px">Tutorial</label>
   <button class="line" id="tutorial" style="margin-top:6px">Play the tutorial again</button>
+  </div>
 </div>
 
 <div id="face" class="screen">
@@ -336,7 +371,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 63;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 64;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1738,7 +1773,7 @@ $('proudPick').onclick = async () => {
 };
 $('openSettings').onclick = () => {
   showProud();
-  for (let e = $('rebuildAll'), n = 0; e && n < 3; e = e.previousElementSibling, n++) e.style.display = boss() ? '' : 'none';     // Cobra only
+  $('rebuildAll').closest('.set').style.display = boss() ? '' : 'none';     // Cobra only
   show('settings'); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
   $('myFace').src = faceOf(me());
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
@@ -1752,7 +1787,7 @@ $('openSettings').onclick = () => {
 $('settingsBack').onclick = showHome;
 $('tutorial').onclick = () => showLesson(0);
 $('faceChange').onclick = () => showFace(false);
-if (!navigator.vibrate) $('buzzRow').style.display = 'none';
+if (!navigator.vibrate) $('buzzRow').closest('.set').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
@@ -1926,6 +1961,56 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     far = 0;
   };
   $('home').addEventListener('touchend', end); $('home').addEventListener('touchcancel', () => { from = null; far = 0; pill(-60); });
+}
+// Pictures. The phone's own hold menu (save, share, open) never shows. Holding an album cover or a player's picture
+// shows it large in the middle of the screen, a player's with their name above it, until a touch off the picture.
+// A tap on a player's picture shows their name in a bubble above it, and does nothing else: it opens no song.
+{ const HOLD_MS = 450;
+  addEventListener('contextmenu', ev => { if (!(ev.target.closest && ev.target.closest('input, textarea'))) ev.preventDefault(); });
+  addEventListener('dragstart', ev => { if (ev.target.tagName === 'IMG') ev.preventDefault(); });
+  /** What a touch landed on: a player's picture ({ face, name, src }) or a cover ({ src }), or null. */
+  const pictureAt = el => {
+    if (!el || !el.closest || el.closest('#openSettings, #settings, #face, #cheer, #zoom')) return null;
+    const who = el.closest('.who'), mini = el.closest('img.mini');
+    if (who) { const img = who.querySelector('img'); return img ? { face: true, name: who.title || '', src: img.src, el: who } : null; }
+    if (mini) return { face: true, name: mini.title || '', src: mini.src, el: mini };
+    const cover = el.closest('.swatch, #sheetArt'), img = cover && cover.querySelector('img');
+    return img && img.naturalWidth ? { src: img.src, el: cover } : null;
+  };
+  const zoom = $('zoom'), tip = $('tip');
+  let timer = 0, at = null, held = false, tipTimer = 0;
+  const showZoom = pic => {
+    zoom.className = 'on ' + (pic.face ? 'face' : 'art');
+    zoom.innerHTML = (pic.face && pic.name ? '<b>' + esc(pic.name) + '</b>' : '') + '<img src="' + pic.src + '" alt="" draggable="false">';
+    tip.style.display = 'none';
+  };
+  const hideZoom = () => { zoom.className = ''; zoom.innerHTML = ''; };
+  const showTip = pic => {
+    if (!pic.name) return;
+    const r = pic.el.getBoundingClientRect(); tip.textContent = pic.name; tip.style.display = 'block';
+    const half = tip.offsetWidth / 2; tip.style.left = Math.max(half + 6, Math.min(innerWidth - half - 6, r.left + r.width / 2)) + 'px'; tip.style.top = (r.top - 8) + 'px';
+    clearTimeout(tipTimer); tipTimer = setTimeout(() => { tip.style.display = 'none'; }, 1800);
+  };
+  addEventListener('pointerdown', ev => {
+    held = false; clearTimeout(timer); tip.style.display = 'none';
+    const pic = pictureAt(ev.target); if (!pic) { at = null; return; }
+    at = { x: ev.clientX, y: ev.clientY };
+    timer = setTimeout(() => { held = true; showZoom(pic); try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {} }, HOLD_MS);
+  }, true);
+  addEventListener('pointermove', ev => { if (at && Math.hypot(ev.clientX - at.x, ev.clientY - at.y) > 10) { clearTimeout(timer); at = null; } }, true);      // a scroll, not a hold
+  for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => { clearTimeout(timer); if (held) setTimeout(() => { held = false; }, 80); }, true);     // a phone may send no click after a hold
+  // The touch that follows: after a hold it does nothing; on a player's picture it only shows the name.
+  addEventListener('click', ev => {
+    if (zoom.classList.contains('on')) {
+      ev.stopPropagation(); ev.preventDefault();
+      if (held) { held = false; return; }             // the finger lifting after the hold
+      if (ev.target.tagName !== 'IMG' || !zoom.contains(ev.target)) hideZoom();
+      return;
+    }
+    const pic = pictureAt(ev.target);
+    if (pic && pic.face) { ev.stopPropagation(); ev.preventDefault(); showTip(pic); }
+  }, true);
+  addEventListener('scroll', () => { tip.style.display = 'none'; }, true);
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 async function boot() {
