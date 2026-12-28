@@ -393,6 +393,10 @@
   <div class="dim">A missed tile or a wrong tap makes the music dip and go dull for a moment, with a soft thud.</div>
   </div>
   <div class="set">
+  <label>This phone</label>
+  <div class="dim" id="phoneNote" style="line-height:1.5">Not measured yet.</div>
+  </div>
+  <div class="set">
   <label>Notifications</label>
   <div class="dim">This phone is told when someone invites you to a 1v1, and when the other player is ready and waiting for you.</div>
   <button class="line" id="pushSet" style="margin-top:8px">Turn on notifications</button>
@@ -512,7 +516,7 @@ async function store(mode, fn) {
   const d = await db();
   return new Promise((ok, no) => {
     const tx = d.transaction('songs', mode); const out = fn(tx.objectStore('songs'));
-    tx.oncomplete = () => ok(out && out.result); tx.onerror = () => no(tx.error);
+    tx.oncomplete = () => ok(out && out.result); tx.onerror = () => no(tx.error); tx.onabort = () => no(tx.error || new Error('this phone is out of room'));
   });
 }
 const allSongs = () => store('readonly', s => s.getAll());
@@ -540,13 +544,14 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 106;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 107;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
   let r;
   try {
     r = await fetch('https://api.github.com/repos/' + repo() + path, { method: opt.method, body: opt.body, cache: 'no-store', keepalive: !!opt.keepalive,
+      signal: !opt.keepalive && window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(opt.raw || opt.body ? 180000 : 30000) : undefined,
       headers: { Authorization: 'Bearer ' + (opt.key || localStorage.libKey), Accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json' } });
   } catch (e) { throw new Error('there is no connection'); }
   if (!r.ok && !(opt.ok || []).includes(r.status)) {
@@ -587,10 +592,10 @@ function sumPlays(list) {
     if (e.duel) { S.duels = (S.duels || 0) + 1; if (e.won === true) S.duelWon = (S.duelWon || 0) + 1; else if (e.won === false) S.duelLost = (S.duelLost || 0) + 1; continue; }      // a 1v1's outcome, apart from the game itself
     if (e.failed) { S.failed++; continue; }
     if (e.ms != null) S.sure += e.ms >= LONG_MS ? 1 : 0; else S.by[e.song] = (S.by[e.song] || 0) + 1;
-    S.n++; S.perfect += e.perfect || 0; S.great += e.great || 0; S.good += e.good || 0; S.missed += e.missed || 0; S.wrong += e.wrong || 0;
-    S.streak = Math.max(S.streak, e.streak || 0); S.ms += e.ms || 0; if (e.stars >= 5) S.fives++;
-    const at = S.songs[e.song] = S.songs[e.song] || [0, e.title || '']; at[0]++;
-    if (e.key) S.keys[e.key] = (S.keys[e.key] || 0) + 1;
+    S.n++; S.perfect += +e.perfect || 0; S.great += +e.great || 0; S.good += +e.good || 0; S.missed += +e.missed || 0; S.wrong += +e.wrong || 0;
+    S.streak = Math.max(S.streak, +e.streak || 0); S.ms += +e.ms || 0; if (e.stars >= 5) S.fives++;
+    const id = String(e.song).slice(0, 80), at = S.songs[id] = S.songs[id] || [0, String(e.title || '').slice(0, 120)]; at[0]++;
+    if (e.key) { const k = String(e.key).slice(0, 20); S.keys[k] = (S.keys[k] || 0) + 1; }
   }
   return S;
 }
@@ -683,19 +688,20 @@ async function people(t) {
   }
   if (changed) keep('faces', faces);
   // Scores.
-  const docs = {}, files = {};
+  const docs = {}, files = {}; let unread = false;
   for (const path in t) {
     const m = /^scores\/([A-Za-z0-9_-]{4,64})\/([a-z0-9-]{1,24})\.json$/.exec(path); if (!m) continue;
-    try { docs[t[path]] = scoreDocs[t[path]] || await (await gh('/contents/' + path, { raw: true })).json(); } catch (e) { continue; }
+    try { docs[t[path]] = scoreDocs[t[path]] || await (await gh('/contents/' + path, { raw: true })).json(); } catch (e) { unread = true; continue; }
     (files[m[1]] = files[m[1]] || {})[m[2]] = docs[t[path]];
   }
-  await liftFast(files);
+  if (!unread) await liftFast(files);      // decided only on a pass in which every score file could be read
   // This player's own scores: the best of what this device and the library know, written to both.
   for (const x of await allSongs()) {
     const now = t['songs/' + x.id + '/levels.json']; if (!now || now !== x.levelsHash) continue;
     const theirs = (files[x.id] || {})[me()], marked = theirs && theirs.era >= ERA;
     const far = theirs && theirs.levels === now ? Object.fromEntries(Object.entries(theirs.best || {}).filter(([k]) => marked || !OLD_KEY.test(k))) : {};
     const best = Object.assign({}, x.best); let learnt = false, news = !!theirs && !marked && theirs.levels === now;      // a file from before the mark is written again, with it
+    for (const k in far) if (!Number.isFinite(far[k]) || far[k] < 0 || far[k] > 5e7) delete far[k];
     for (const k in far) if (!best[k] || far[k] > best[k].score) { best[k] = { score: far[k], accuracy: (best[k] || {}).accuracy || 0, stars: (best[k] || {}).stars || 0 }; learnt = true; }
     for (const k in best) if (!(far[k] >= best[k].score)) news = true;
     if (learnt) await putSong({ ...x, best });
@@ -747,7 +753,7 @@ async function people(t) {
     const doc = files[id][who]; if (!doc || doc.levels !== t['songs/' + id + '/levels.json']) continue;
     for (const k in doc.best || {}) {
       const score = +doc.best[k]; if (!(score > 0) || (OLD_KEY.test(k) && !(doc.era >= ERA))) continue;
-      const at = lead[id] = lead[id] || {}, one = { who, name: doc.name || who, score };
+      const at = lead[id] = lead[id] || {}, one = { who, name: String(doc.name || who).slice(0, 24), score };
       ((all[id] = all[id] || {})[k] = all[id][k] || []).push(one);
       if (!at[k] || score > at[k].score) at[k] = { ...one, second: at[k] ? { who: at[k].who, name: at[k].name, score: at[k].score } : null };      // and who is behind them
       else if (!at[k].second || score > at[k].second.score) at[k].second = one;
@@ -889,11 +895,20 @@ async function genres(t) {
 }
 
 /** Every file in the library and its fingerprint: { 'songs/<id>/levels.json': sha, ... } */
+let treeWas = null;      // the last listing: { of: which library and key, tag, files }
 async function tree() {
-  const doc = await (await gh('/git/trees/main?recursive=1')).json(), out = {};
+  const of = repo() + '|' + localStorage.libKey; let tag = '', at = 'main';
+  try {
+    const r = await fetch('https://api.github.com/repos/' + repo() + '/git/ref/heads/main', { cache: 'no-store', signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
+      headers: { Authorization: 'Bearer ' + localStorage.libKey, Accept: 'application/vnd.github+json', 'If-None-Match': treeWas && treeWas.of === of ? treeWas.tag : '"-"' } });
+    if (r.status === 304 && treeWas && treeWas.of === of) return { ...treeWas.files };
+    if (r.ok) { const sha = ((await r.json()).object || {}).sha; if (/^[0-9a-f]{40,64}$/.test(sha || '')) { at = sha; tag = r.headers.get('etag') || ''; } }
+  } catch (e) {}
+  const doc = await (await gh('/git/trees/' + at + '?recursive=1')).json(), out = {};
   if (doc.truncated || !Array.isArray(doc.tree)) throw new Error('the library could not be read whole');
   for (const f of doc.tree) if (f.type === 'blob') out[f.path] = f.sha;
-  return out;
+  treeWas = tag ? { of, tag, files: out } : null;
+  return { ...out };
 }
 async function signIn(name, key, repoName) {
   key = (key || '').trim(); name = (name || '').trim().slice(0, 9).trim();     // nine characters fit beside the logo on every phone
@@ -965,7 +980,7 @@ function showSignIn(note) {
 const OK_ID = /^[A-Za-z0-9_-]{4,64}$/, TOO_BIG = 40e6, OK_VIDEO = /^[A-Za-z0-9_-]{11}$/;
 /** A song's picture: its cover when the PC found one, else the picture of the YouTube video its sound came from. */
 const artOf = x => /^https:\/\/[a-z0-9.-]+\.(scdn\.co|spotifycdn\.com)\//i.test(x.cover || '') ? x.cover : OK_VIDEO.test(x.video || '') ? 'https://i.ytimg.com/vi/' + x.video + '/mqdefault.jpg' : '';
-const artTag = x => { const u = artOf(x); return u ? `<img src="${u}" alt="" loading="lazy" onerror="this.remove()">` : ''; };
+const artTag = x => { const u = artOf(x); return u ? `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()">` : ''; };
 /** The owner's name: only Cobra can rebuild levels, and delete songs other people added. */
 const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
 const boss = () => same(localStorage.who, 'Cobra');
@@ -1056,7 +1071,8 @@ async function sync() {
       const m = /^songs\/([A-Za-z0-9_-]{4,64})\/audio\.m4a$/.exec(path); if (!m || mine.has(m[1])) continue;
       const metaSha = t['songs/' + m[1] + '/meta.json']; if (!metaSha) continue;
       if (!metaCache.has(metaSha)) try { metaCache.set(metaSha, await (await gh('/contents/songs/' + m[1] + '/meta.json', { raw: true })).json()); } catch (e) { continue; }
-      list.push({ ...metaCache.get(metaSha), id: m[1], levelsHash: t['songs/' + m[1] + '/levels.json'] || null });
+      const meta = metaCache.get(metaSha); if (!meta || typeof meta !== 'object') continue;      // not a song's details
+      list.push({ ...meta, title: String(meta.title || 'Song').slice(0, 200), artist: String(meta.artist || '').slice(0, 200), id: m[1], levelsHash: t['songs/' + m[1] + '/levels.json'] || null });
     }
     far = list.sort((a, b) => (b.added || 0) - (a.added || 0));
     if ($('home').classList.contains('on') && !busy) await listSongs();
@@ -1075,11 +1091,13 @@ async function sync() {
 }
 /** Gets a song from the library onto this device. One with no levels yet (fresh from the PC) gets them made here. */
 async function getFar(m, quiet) {
+  m = { ...m, title: String(m.title || 'Song').slice(0, 200), artist: String(m.artist || '').slice(0, 200) };
   say('Getting ' + m.title + ' from your library');
   const audio = await (await gh('/contents/songs/' + m.id + '/audio.m4a', { raw: true })).arrayBuffer();
   const extra = { by: m.by || undefined, genre: named(m.genre) || undefined, video: m.video || undefined, cover: m.cover || undefined, sources: m.sources || undefined };
   if (m.levelsHash) {
     const levels = await (await gh('/contents/songs/' + m.id + '/levels.json', { raw: true })).json();
+    if (!levels || typeof levels !== 'object' || !levels.levels || typeof levels.levels !== 'object') throw new Error('its levels could not be read');
     await putSong({ id: m.id, title: m.title, artist: m.artist || '', durationMs: m.durationMs || 0, levels, audio, audioType: m.audioType || 'audio/mp4',
       best: {}, added: Date.now(), pushed: true, levelsHash: m.levelsHash, ...extra, fresh: marking || undefined });
   } else await addSound(audio, m.audioType || 'audio/mp4', { title: m.title, artist: m.artist || '' }, m.id, extra);
@@ -1102,11 +1120,13 @@ async function askPc(doc, carry, item) {
   tell('Asking your PC for it');
   const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   await putFile('requests/' + id + '.json', textBytes(JSON.stringify({ by: localStorage.who || '', ...doc, at: Date.now() })));
-  let st = null; const from = Date.now();
+  let st = null, seenSha = null; const from = Date.now();
   for (;;) {
     await new Promise(ok => setTimeout(ok, 3000));
-    const r = await gh('/contents/status/' + id + '.json', { raw: true, ok: [404] });
-    if (r.ok) { st = await r.json(); pcSeen = Date.now(); if (st.state !== 'working') break; tell(st.message || 'Your PC is working on it'); }
+    let sha = null; try { sha = (await tree())['status/' + id + '.json'] || null; } catch (e) { if (e.status === 401) throw e; }
+    const r = sha && sha !== seenSha ? await gh('/contents/status/' + id + '.json', { raw: true, ok: [404] }) : { ok: false };
+    if (sha && sha === seenSha) { pcSeen = Date.now(); }
+    else if (r.ok) { seenSha = sha; st = await r.json(); pcSeen = Date.now(); if (st.state !== 'working') break; tell(st.message || 'Your PC is working on it'); }
     else if (pcSeen > from && Date.now() - pcSeen < 60000) tell('Waiting in line on your PC');      // the PC is busy with the songs before this one
     else if (Date.now() - Math.max(from, pcSeen) > 60000) return 'Your PC has not answered. Is it switched on? The request is kept, and the song will show up here once the PC has fetched it.';
     if (Date.now() - from > 30 * 60000) return 'This is taking very long. The song will show up here once the PC has fetched it.';
@@ -1354,6 +1374,14 @@ class Engine {
     return false;
   }
   wrongTap(lane, now) { this.wrongTaps++; this.miss(lane, now, 30); }
+  /** Every finger is taken to be lifted (the game was paused). */
+  letGo(now) {
+    for (let i = this.first; i < this.tiles.length; i++) {
+      const tile = this.tiles[i];
+      if (tile.t - this.early > now) break;
+      if (tile.state === HOLDING) this.release(tile.pointer, now);
+    }
+  }
   release(pointer, now) {
     this.clock = now;
     for (let i = this.first; i < this.tiles.length; i++) {
@@ -1441,6 +1469,7 @@ const canvas = $('c'), g = canvas.getContext('2d');
 
 async function startPlay(song, diff) {
   hush(); if (!queue.length) queueNotes = [];
+  const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 is always at normal speed
   show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1450,14 +1479,13 @@ async function startPlay(song, diff) {
     buffer = song.decoded || await new Promise((ok, no) => ctx.decodeAudioData(song.audio.slice(0), ok, no));
   } catch (e) {
     shade('<h2>This song would not open</h2><div class="dim">This browser could not read its sound.</div><button id="x">Back</button>');
-    $('x').onclick = () => { show('sheet'); };
+    $('x').onclick = () => { if (duel) showDuels(); else show('sheet'); };
     return;
   }
   song.decoded = buffer;
   if (!song.vol) song.vol = evenOut(buffer);      // every song plays at about the same loudness
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
   if (song.lesson == null && song.fresh) { delete song.fresh; const x = (await allSongs()).find(x => x.id === song.id); if (x) { const { fresh, ...rest } = x; await putSong(rest); } }
-  const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 is always at normal speed
   const rate = song.lesson == null && prefs.fast && !duel ? 1.5 : 1;
   if (rate !== 1 && !song.fast) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>');
@@ -1606,6 +1634,7 @@ function pause() {
   const p = play; if (!p || p.paused || p.over) return;
   if (p.duel) { duelAsk(); return; }      // a 1v1 cannot be paused, only left
   p.paused = true; p.pausedAt = songNow(); stopSound();
+  p.engine.letGo(p.pausedAt);      // a tile being held ends here: it is not finished for you while the game is paused
   shade('<h2>Paused</h2><button id="go">Carry on</button><button class="line" id="again">Start again</button><button class="line" id="quit">Back to songs</button>');
   $('go').onclick = () => { shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); requestAnimationFrame(frame); };
   $('again').onclick = () => startPlay(p.song, p.diff);
@@ -1655,7 +1684,7 @@ async function finish() {
   const passed = others.filter(o => o.score < e.score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score);
   if (p.duel) {} else if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
   else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
-  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true } }); const { decoded, fast, ...rest } = p.song; await putSong(rest); sync(); }
+  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true } }); const { decoded, fast, ...rest } = p.song; try { await putSong(rest); } catch (err) {} sync(); }
   if (p.duel) { duelMine('done'); return; }
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
   shade(`<h2>Song complete</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div><div class="stars">${stars}</div>
@@ -2312,7 +2341,8 @@ async function duelsRead(t) {
     const m = DUEL_DIR.exec(path); if (!m || (m[2] !== me() && m[3] !== me())) continue;
     if (stored('duelDone', []).includes('duels/' + m[1])) { duelDrop('duels/' + m[1]); continue; }      // played already: its files were still there
     try { if (!duelDocs.has(t[path])) duelDocs.set(t[path], await (await gh('/contents/' + path, { raw: true })).json()); } catch (e) { continue; }
-    list.push({ dir: 'duels/' + m[1], from: m[2], to: m[3], invite: duelDocs.get(t[path]) });
+    const inv = duelDocs.get(t[path]); if (!inv || typeof inv !== 'object' || typeof inv.key !== 'string' || typeof inv.song !== 'string') continue;      // not an invite
+    list.push({ dir: 'duels/' + m[1], from: m[2], to: m[3], invite: inv });
   }
   list.sort((a, b) => (b.invite.at || 0) - (a.invite.at || 0));
   duels = list; keep('duels', list); duelBadge();
@@ -2613,7 +2643,7 @@ async function roomStart(r, live) {
   if (!song) { roomClose(r); return showDuels('That song is not on this phone.'); }
   const d = duelNext = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key,
     me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(r.opp) };
-  if (live) { d.ch.onmessage = ev => { try { duelGot(JSON.parse(ev.data)); } catch (e) {} }; d.ch.onclose = () => duelGot({ left: 1 }); }
+  if (live) { d.ch.onmessage = ev => { try { duelGot(JSON.parse(ev.data)); } catch (e) {} }; d.ch.onclose = () => duelCut(); }
   else roomClose(r);
   startPlay(song, r.d.invite.key.split('@')[0]);
 }
@@ -2626,7 +2656,15 @@ function duelSend(m) {
   if (!m.r) return;      // without a direct link only the ending goes across, through the library
   (async () => { try { let sha = d.mineSha; for (let turn = 0; turn < 3; turn++) {
     const res = await gh('/contents/' + duelPath(d, me()), { method: 'PUT', keepalive: !!m.left, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify({ result: m }))), sha }) });
-    if (res.ok) { d.mineSha = (await res.json()).content.sha; return; } sha = (await tree())[duelPath(d, me())]; } } catch (e) {} })();
+    if (res.ok) { d.mineSha = (await res.json()).content.sha; d.sent = true; return; } sha = (await tree())[duelPath(d, me())]; } } catch (e) {} })();
+}
+/** The direct link went quiet. That is not a win: both results now go through the library. A player who cannot
+ *  be reached there either (their phone is off or has no connection) is taken to have left, but only by a phone
+ *  that could itself reach the library. */
+function duelCut() {
+  const p = play, d = p && p.duel; if (!d || d.ended || !d.live) return;
+  d.live = false; d.cut = true; d.lastAt = Date.now();
+  if (d.me.state !== 'playing') { duelSend({ [d.me.state]: 1, r: d.me.stats }); clearTimeout(d.wait); d.wait = setTimeout(duelEnd, 25000); }
 }
 /** Before the song starts: each phone says when it has the song ready, and they start together. Says whether the match is still on. */
 async function duelLineUp(p) {
@@ -2634,7 +2672,7 @@ async function duelLineUp(p) {
   // The beat of the match: this player's score goes across four times a second; a link gone quiet means they left.
   d.beat = setInterval(() => { if (d.ended) return;
     if (d.live) { if (d.me.state === 'playing' && d.begun) duelSend({ s: p.engine.score }); else duelSend({ k: 1 });
-      if (d.them.state === 'playing' && Date.now() - d.lastAt > 8000) duelGot({ left: 1 }); }
+      if (d.them.state === 'playing' && Date.now() - d.lastAt > 8000) duelCut(); }
     else if (!d.looking && Date.now() - (d.lookedAt || 0) > 4000) { d.looking = true;
       (async () => { try { const t = await tree(), sha = t[duelPath(d, d.opp)]; if (sha && sha !== d.theirsSha) { d.theirsSha = sha; const doc = await (await gh('/contents/' + duelPath(d, d.opp), { raw: true })).json(); if (doc.result) duelGot(doc.result); } } catch (e) {} d.looking = false; d.lookedAt = Date.now(); })(); }
   }, 250);
@@ -2652,9 +2690,9 @@ function duelGot(m) {
   const p = play, d = p && p.duel; if (!d || d.ended) return;
   d.lastAt = Date.now();
   if (m.loaded) d.themLoaded = true; if (m.go) d.go = true;
-  if (m.s != null && d.them.state === 'playing') d.them.score = m.s;
+  if (m.s != null && d.them.state === 'playing') d.them.score = +m.s || 0;
   const state = m.dead ? 'dead' : m.left ? 'left' : m.done ? 'done' : m.end ? 'won' : null;
-  if (m.r && (state || !d.them.stats)) { d.them.stats = m.r; d.them.score = m.r.score; }
+  if (m.r && typeof m.r === 'object' && (state || !d.them.stats)) { const r = {}; for (const k of ['score', 'accuracy', 'stars', 'streak', 'perfect', 'great', 'good', 'missed', 'wrong', 'life', 'far']) if (Number.isFinite(+m.r[k])) r[k] = +m.r[k]; d.them.stats = r; d.them.score = r.score || 0; }
   if (!state || d.them.state !== 'playing') return;
   d.them.state = state;
   if ((state === 'dead' || state === 'left') && d.me.state === 'playing') {      // they are out: this player's game stops here, won
@@ -2669,7 +2707,7 @@ function duelMine(state) {
   d.me.state = state; d.me.stats = duelStats(p); duelSend({ [state]: 1, r: d.me.stats });
   if (state === 'left' || d.them.state !== 'playing') return duelEnd();
   if (state === 'dead') { shade('<h2 style="color:#ff6b6b">You died</h2><div class="dim">Getting the result</div>'); d.wait = setTimeout(duelEnd, d.live ? 3000 : 15000); }
-  else { shade(`<h2>Song complete</h2><div class="dim">Waiting for ${esc(d.oppName)} to finish</div>`); d.wait = setTimeout(duelEnd, 45000); }
+  else { shade(`<h2>Song complete</h2><div class="dim">Waiting for ${esc(d.oppName)} to finish</div>`); d.wait = setTimeout(duelEnd, d.cut ? 25000 : 45000); }
 }
 function duelAsk() {
   if ($('shade').classList.contains('on')) return;
@@ -2679,6 +2717,7 @@ function duelAsk() {
 /** The match is over: both sides, side by side. */
 function duelEnd() {
   const p = play, d = p && p.duel; if (!d || d.ended) return; d.ended = true; clearTimeout(d.wait); clearInterval(d.beat); p.over = true; stopSound();
+  if (d.cut && d.sent && d.them.state === 'playing' && d.me.state !== 'left') d.them.state = 'left';      // the link dropped and they never came back
   const a = d.me.stats || duelStats(p), b = d.them.stats || { score: d.them.score || 0 }, out = s => s === 'dead' || s === 'left';
   const won = out(d.me.state) ? false : out(d.them.state) ? true : d.them.state === 'playing' ? null : a.score === b.score ? 'draw' : a.score > b.score;
   const why = d.me.state === 'left' ? 'You left the match' : d.me.state === 'dead' ? 'Your life ran out' : d.them.state === 'left' ? esc(d.oppName) + ' left the match' : d.them.state === 'dead' ? esc(d.oppName) + ' ran out of life'
@@ -2690,7 +2729,7 @@ function duelEnd() {
   duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40));
   setTimeout(() => duelDrop(d.dir), d.live ? 500 : 25000);      // the 1v1 leaves both queues
   const rows = [['Score', 'score'], ['Accuracy', 'accuracy', '%'], ['Stars', 'stars'], ['Longest streak', 'streak'], ['Perfect', 'perfect'], ['Great', 'great'], ['Good', 'good'], ['Missed', 'missed', '', true], ['Wrong taps', 'wrong', '', true], ['Life left', 'life', '%'], ['Song played', 'far', '%']];
-  const N = (v, unit) => v == null ? '·' : v.toLocaleString() + (unit || '');
+  const N = (v, unit) => v == null || !Number.isFinite(+v) ? '·' : (+v).toLocaleString() + (unit || '');
   shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${esc(keyName(d.key))}</div>
     <div class="versus"><div class="heads"><div class="${won === true ? 'win' : ''}"><em>${won === true ? 'WINNER' : ''}</em><img src="${faceOf(me())}" alt="">${esc(localStorage.who)}</div><div class="${won === false ? 'win' : ''}"><em>${won === false ? 'WINNER' : ''}</em><img src="${faceOf(d.opp)}" alt="">${esc(d.oppName)}</div></div>
     ${rows.map(([label, k, unit, low]) => { const x = a[k], y = b[k], better = x == null || y == null || x === y ? 0 : (x > y) !== !!low ? 1 : 2;
@@ -2706,7 +2745,7 @@ const MEDAL = '<svg viewBox="0 0 48 48" width="34" height="34"><path d="M15 9h18
 const placeWord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const spanOf = ms => { const min = Math.round(ms / 60000); return min >= 60 ? Math.floor(min / 60) + ' h ' + (min % 60) + ' min' : min + ' min'; };
 async function showProfile(who) {
-  const N = n => (n || 0).toLocaleString(), songs = await allSongs(), mine = who === me();
+  const N = n => (+n || 0).toLocaleString(), songs = await allSongs(), mine = who === me();
   const rows = [0, 1, 2, 3].map(rankRows), at = rows.map(r => r.find(p => p.who === who) || { n: 0, name: who }), place = rows.map(r => 1 + r.findIndex(p => p.who === who));
   // Proudest score: their pick, with the score as the library has it (their own device knows its own best first).
   const pick = mine ? stored('proud', null) || (cards[who] || {}).proud : (cards[who] || {}).proud; let badge = '<div class="dim">No proudest score chosen yet.</div>';
@@ -2825,7 +2864,7 @@ $('rebuildAll').onclick = async () => {
   say((songs.length - failed) + ' rebuilt.' + (failed ? ' ' + failed + ' could not be.' : ''));
 };
 /** A score's name for people: "Hard", or "Hard 1.5x". */
-const keyName = k => { const [d, r] = k.split('@'); return (LABEL[d] || d) + (r ? ' ' + r + 'x' : ''); };
+const keyName = k => { const [d, r] = String(k).split('@'); return (LABEL[d] || d) + (r ? ' ' + r + 'x' : ''); };
 /** The proudest score: the song and difficulty this player picked, shown in Settings as a shining badge. */
 async function showProud() {
   const pick = stored('proud', null), song = pick && (await allSongs()).find(x => x.id === pick.id), best = song && (song.best || {})[pick.key];
@@ -2866,7 +2905,7 @@ $('openSettings').onclick = () => {
   motionPeak = 0; clearInterval(motionTimer); motionTimer = setInterval(motionShow, 120); setTimeout(motionShow, 0);
   showProud();
   $('rebuildAll').closest('.set').style.display = boss() ? '' : 'none';     // Cobra only
-  show('settings'); pushShow(''); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
+  show('settings'); pushShow(''); if (!play) learnPhone(); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
   $('myFace').src = faceOf(me());
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {
@@ -3198,13 +3237,13 @@ async function boot() {
 // Updates by themselves: the page looks for a newer version of itself when it is opened, when it comes back to the
 // front, and every few minutes, and reloads once nothing is going on (never in the middle of a song or an import).
 const mineIs = document.currentScript.textContent; let newer = null;
-const pageNow = () => fetch('index.html', { cache: 'no-store' }).then(r => r.ok ? r.text() : null).catch(() => null);
+const pageNow = () => fetch('index.html', { cache: 'no-cache' }).then(r => r.ok ? r.text() : null).catch(() => null);
 async function lookForUpdate() {
   const text = await pageNow(); if (!text) return;
   const theirs = text.slice(text.lastIndexOf('<scr' + 'ipt>') + 8, text.lastIndexOf('</scr' + 'ipt>'));
   if (theirs && theirs !== mineIs) newer = String(text.length) + ':' + theirs.length;
   // Reload once per new version only, so a copy that will not refresh can never make the page reload over and over.
-  if (newer && sessionStorage.triedFor !== newer && !play && !busy && !test && !lining && !$('signin').classList.contains('on')) { sessionStorage.triedFor = newer; location.reload(); }
+  if (newer && sessionStorage.triedFor !== newer && !play && !busy && !test && !lining && !room && !duelNext && !picking && !readyOn.size && !['signin', 'perm', 'game', 'face'].some(id => $(id) && $(id).classList.contains('on'))) { sessionStorage.triedFor = newer; location.reload(); }
 }
 addEventListener('visibilitychange', () => { if (!document.hidden) lookForUpdate(); });
 // The song list looks at the library again every 20 seconds while it is open, and when the app comes back to the front.
@@ -3212,6 +3251,36 @@ const lookAtLibrary = () => { if (!document.hidden && $('home').classList.contai
 setInterval(lookAtLibrary, 20000); addEventListener('visibilitychange', lookAtLibrary);
 setInterval(lookForUpdate, 3 * 60000);
 addEventListener('hashchange', () => { if (/[#&]key=/.test(location.hash)) boot(); });   // a sign-in link opened while the app is open
+// ---- What this phone is: its model and system as far as the browser tells, its screen, and how many times a
+// second the screen is redrawn (measured: the browser does not say). The highest rate ever measured is kept as
+// the screen's likely top rate, since a phone saving power or sitting still often runs slower than it can.
+const RATES = [30, 48, 60, 72, 75, 90, 100, 120, 144, 165, 240];
+let phone = stored('phone', {});
+function measureRate(ms = 1200) {
+  return new Promise(ok => { const gaps = []; let last = 0, start = 0;
+    const step = t => { if (!start) start = t; else gaps.push(t - last); last = t;
+      if (t - start < ms && !document.hidden) return requestAnimationFrame(step);
+      if (gaps.length < 20 || document.hidden) return ok(0);
+      gaps.sort((a, b) => a - b); const mid = gaps[gaps.length >> 1], hz = 1000 / mid;      // the middle gap: a few slow frames do not matter
+      ok(RATES.reduce((best, r) => Math.abs(r - hz) < Math.abs(best - hz) ? r : best, RATES[0])); };
+    requestAnimationFrame(step); });
+}
+async function learnPhone() {
+  const out = { ...phone }, ua = navigator.userAgent;
+  try { const d = navigator.userAgentData && await navigator.userAgentData.getHighEntropyValues(['model', 'platform', 'platformVersion']);
+    if (d) { if (d.model) out.model = d.model; if (d.platform) out.system = d.platform + (d.platformVersion ? ' ' + String(d.platformVersion).split('.')[0] : ''); } } catch (e) {}
+  if (!out.model) { const m = /Android [\d.]+; ([^;)]+?)(?: Build|\)|;)/.exec(ua); out.model = m && m[1] !== 'K' ? m[1] : /iPhone/.test(ua) ? 'iPhone' : /iPad|Macintosh/.test(ua) && navigator.maxTouchPoints > 1 ? 'iPad' : out.model || ''; }
+  if (!out.system) { const m = /Android ([\d]+)/.exec(ua) || /OS (\d+)[_\d]* like Mac/.exec(ua); out.system = m ? (/Android/.test(ua) ? 'Android ' : 'iOS ') + m[1] : ''; }
+  out.screen = Math.round(screen.width * (devicePixelRatio || 1)) + ' x ' + Math.round(screen.height * (devicePixelRatio || 1)); out.cores = navigator.hardwareConcurrency || 0; out.memory = navigator.deviceMemory || 0;
+  const hz = await measureRate(); if (hz) { out.hz = hz; out.hzMax = Math.max(hz, out.hzMax || 0); }
+  phone = out; keep('phone', phone); phoneShow();
+}
+function phoneShow() {
+  const p = phone, parts = [[p.model, p.system].filter(Boolean).join(' · '), p.screen ? 'Screen ' + p.screen : '', p.cores ? p.cores + ' processor cores' + (p.memory ? ', about ' + p.memory + ' GB memory' : '') : '',
+    p.hz ? 'Redraws ' + p.hz + ' times a second right now' + (p.hzMax > p.hz ? ', ' + p.hzMax + ' at its fastest so far' : p.hzMax ? ' (the fastest seen)' : '') : ''].filter(Boolean);
+  $('phoneNote').innerHTML = parts.map(esc).join('<br>') || 'Not measured yet.';
+}
+phoneShow(); setTimeout(() => { if (!play && !document.hidden) learnPhone(); }, 2500);
 for (const id of ['home', 'settings', 'signin', 'sheet']) { const v = document.createElement('div'); v.className = 'ver'; v.textContent = 'Version ' + VERSION; $(id).appendChild(v); }
 boot();
 lookForUpdate();
