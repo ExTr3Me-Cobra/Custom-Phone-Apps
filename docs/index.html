@@ -381,7 +381,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 74;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 75;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1013,6 +1013,8 @@ class Engine {
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
     this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
     this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = Math.floor(10000 * stretch); this.cleanHits = 0; this.mult = 1; this.clock = -1e9;
+    // Gold: a bar that passes once, halfway. A jerk of the phone as it crosses the line doubles all points for ten seconds.
+    this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(400 * stretch);
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
     this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false];
   }
@@ -1020,8 +1022,14 @@ class Engine {
   get accuracy() { return this.tiles.length ? Math.floor((this.perfect + this.great * 0.75 + this.good * 0.5) / this.tiles.length * 100) : 0; }
   get stars() { const a = this.accuracy; return a >= 95 ? 5 : a >= 88 ? 4 : a >= 78 ? 3 : a >= 65 ? 2 : a >= 50 ? 1 : 0; }
   boosted(now) { return now < this.boostUntil; }
-  /** How much points are worth now: 1, 2 or 4. */
-  times(now) { return now < this.boostUntil ? this.mult : 1; }
+  golden(now) { return now < this.goldUntil; }
+  /** How much points are worth now: 1, 2 or 4 from perfect hits, and twice that while gold runs. Each has its own ten seconds. */
+  times(now) { return (now < this.boostUntil ? this.mult : 1) * (now < this.goldUntil ? 2 : 1); }
+  /** The phone was jerked. Counts once, and only while the gold bar is at the line. Gold is not ended by mistakes. */
+  jerk(now) {
+    if (this.goldAt == null || this.goldState !== 0 || Math.abs(now - this.goldAt) > this.goldWithin) return false;
+    this.goldState = 1; this.goldFrom = now; this.goldUntil = now + this.boostMs; return true;
+  }
   add(points) { this.score += points * this.times(this.clock); }
   /**
    * Counts a perfect hit. 25 of them start x2 for ten seconds. 25 more while x2 is still running raise it to x4 with
@@ -1037,6 +1045,7 @@ class Engine {
   streakPoints(base) { return Math.floor(base * (100 + Math.min(this.combo, 100)) / 100); }
   update(now) {
     this.clock = now;
+    if (this.goldAt != null && this.goldState === 0 && now > this.goldAt + this.goldWithin) this.goldState = 2;      // it went by
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
@@ -1189,10 +1198,39 @@ async function startPlay(song, diff) {
     approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset,
     hint: song.hint || '', totalMs: Math.round(buffer.duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
   };
+  // The gold bar passes halfway through the tiles, on phones whose motion sensor can be read (in the tutorial, only in its own lesson).
+  const ts = play.engine.tiles;
+  if (motionOk && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = Math.round((ts[0].t + ts[ts.length - 1].t) / 2);
   shade(null);
   begin(0);
   resize(); requestAnimationFrame(frame);
 }
+// ---------------------------------------------------------------- the phone's motion sensor (for the gold bar)
+// Android gives it freely. An iPhone asks its owner once, and only from a tap: so the first tap after opening the
+// game asks (the tap on "Sign in" for a new player). Once answered, the iPhone does not show its question again.
+let motionOk = false, motionAsked = false, calm = [0, 0, 0], lastJerk = 0;
+const JERK = 11;      // metres per second squared, with gravity left out: far more than a tap on the glass gives
+function onMotion(ev) {
+  let a = ev.acceleration, v = null;
+  if (a && a.x != null) v = [a.x, a.y, a.z];
+  else if ((a = ev.accelerationIncludingGravity) && a.x != null) {      // no gravity-free reading: gravity is what stays the same
+    v = [a.x - calm[0], a.y - calm[1], a.z - calm[2]];
+    calm = motionOk ? calm.map((c, i) => c + 0.1 * ([a.x, a.y, a.z][i] - c)) : [a.x, a.y, a.z];
+    if (!motionOk) v = [0, 0, 0];
+  }
+  if (!v) return;
+  motionOk = true;
+  if (Math.hypot(v[0], v[1], v[2]) < JERK) return;
+  const t = performance.now(); if (t - lastJerk < 250) return; lastJerk = t;
+  if (play && !play.paused && !play.over && play.engine.jerk(songNow()) && navigator.vibrate) navigator.vibrate(60);
+}
+window.addEventListener('devicemotion', onMotion);
+document.addEventListener('click', ev => {
+  if (motionAsked || !(signedIn() || (ev.target && ev.target.id === 'signGo'))) return;
+  motionAsked = true;
+  const D = window.DeviceMotionEvent;
+  if (D && typeof D.requestPermission === 'function') D.requestPermission().then(r => { if (r === 'granted') window.addEventListener('devicemotion', onMotion); }).catch(() => { motionAsked = false; });
+}, true);
 /**
  * The same sound played [rate] times as fast at the same pitch: short overlapping pieces of it are laid closer
  * together, each nudged by a few ms to where it joins on most smoothly.
@@ -1396,11 +1434,24 @@ function draw(p, now) {
 
   const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, hsv(bgHue, 0.6, 0.2)); bg.addColorStop(1, hsv(bgHue, 0.65, 0.05));
   g.fillStyle = bg; g.fillRect(0, 0, W, H);
-  if (boost && e.mult >= 4) {       // x4: the background becomes a rainbow that keeps rolling down the screen
+  if (boost && e.mult >= 4 && !e.golden(now)) {       // x4 (gold, when it runs, is shown in its place): the background becomes a rainbow that keeps rolling down the screen
     const rb = g.createLinearGradient(0, 0, 0, H), roll = clock * 0.09;
     for (let k = 0; k <= 6; k++) rb.addColorStop(k / 6, hsv(((roll - k * 60) % 360 + 360) % 360, 0.85, 0.42));
     const fade = Math.min(1, (now - e.boostFrom) / 400);
     g.globalAlpha = 0.85 * (fade < 0 ? 1 : fade); g.fillStyle = rb; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+  }
+  const gold = e.golden(now);
+  if (gold) {       // gold: the background becomes rolling gold, with glints rising through it
+    const gb = g.createLinearGradient(0, 0, 0, H), roll = (clock * 0.0006) % 1, shades = ['#5a3d00', '#c8940a', '#ffe27a', '#c8940a', '#5a3d00'];
+    for (let k = 0; k <= 8; k++) { const at = k / 8 + roll - 1; if (at >= 0 && at <= 1) gb.addColorStop(at, shades[k % 4]); }
+    gb.addColorStop(0, shades[Math.floor((1 - roll) * 8) % 4]); gb.addColorStop(1, shades[Math.floor((2 - roll) * 8) % 4]);
+    const fade = Math.min(1, Math.max(0, (now - e.goldFrom) / 400)), end = Math.min(1, (e.goldUntil - now) / 600);
+    g.globalAlpha = 0.8 * fade * end; g.fillStyle = gb; g.fillRect(0, 0, W, H);
+    for (let k = 0; k < 26; k++) {
+      const sx = (k * 97.3 + 13) % W, sy = H - ((clock * (0.05 + (k % 5) * 0.02) + k * 131) % (H + 40)), tw = 0.5 + 0.5 * Math.sin(clock * 0.008 + k);
+      g.globalAlpha = 0.85 * tw * fade * end; g.fillStyle = '#fff6c8'; g.beginPath(); g.arc(sx, sy, 1.5 + (k % 3), 0, 6.3); g.fill();
+    }
+    g.globalAlpha = 1;
   }
   g.fillStyle = 'rgba(0,0,0,.14)'; for (let l = 1; l < LANES; l += 2) g.fillRect(l * laneW, 0, laneW, H);
   for (let l = 0; l < LANES; l++) {
@@ -1417,6 +1468,20 @@ function draw(p, now) {
     if (y < 0 || y > H) continue;
     const barStart = ((i - p.bar[1]) % p.bar[0] + p.bar[0]) % p.bar[0] === 0;
     g.fillStyle = WHITE(barStart ? 0.3 : 0.12); g.fillRect(0, y - (barStart ? 1 : 0.5), W, barStart ? 2 : 1);
+  }
+
+  // The gold bar: once, halfway. Jerk the phone as it reaches the line.
+  if (e.goldAt != null && e.goldState !== 1) {
+    const y = hitY - (e.goldAt - now) * pxPerMs;
+    if (y > -60 && y < H + 60) {
+      const fadeOut = e.goldState === 2 ? Math.max(0, 1 - (now - e.goldAt - e.goldWithin) / 300) : 1, pulse = 0.75 + 0.25 * Math.sin(clock * 0.012);
+      g.globalAlpha = fadeOut; g.shadowColor = '#ffd23c'; g.shadowBlur = 24 * pulse;
+      const bar = g.createLinearGradient(0, 0, W, 0), sh = (clock * 0.0012) % 1;
+      bar.addColorStop(0, '#b8860b'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#e6b422'); bar.addColorStop(sh, '#fff3b0'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#e6b422'); bar.addColorStop(1, '#b8860b');
+      g.fillStyle = bar; g.fillRect(0, y - 11, W, 22); g.shadowBlur = 0;
+      g.fillStyle = '#3a2a00'; g.font = '800 14px -apple-system,Roboto,sans-serif'; g.textAlign = 'center'; g.fillText('JERK YOUR PHONE', W / 2, y + 5);
+      g.globalAlpha = 1;
+    }
   }
 
   // Tiles.
@@ -1503,12 +1568,14 @@ function draw(p, now) {
   g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '800 34px -apple-system,Roboto,sans-serif';
   g.fillText(String(e.score), W / 2, y0 + 46);
   if (e.combo >= 3) { g.font = '700 16px -apple-system,Roboto,sans-serif'; g.fillStyle = GOLD(); g.fillText(e.combo + ' in a row', W / 2, y0 + 68); }
-  if (boost) {
-    const left = Math.max(0, Math.min(1, (e.boostUntil - now) / e.boostMs)), shadeC = boostColor(clock, 0, false);
-    g.fillStyle = shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x' + e.mult, W / 2 + 96, y0 + 46);
-    g.fillRect(W / 2 - 60 * left, y0 + 76, 120 * left, 4);
-    const age = now - e.boostFrom;
-    if (age >= 0 && age <= 900) { g.globalAlpha = (1 - age / 900) * 0.9; g.font = `800 ${70 + 60 * age / 900}px -apple-system,Roboto,sans-serif`; g.fillText('x' + e.mult, W / 2, H * 0.34); g.globalAlpha = 1; }
+  if (boost || gold) {      // what points are worth now, and a ten-second bar for each bonus that is running
+    const shadeC = boostColor(clock, 0, false), GOLDC = '#ffd23c';
+    g.fillStyle = gold ? GOLDC : shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x' + e.times(now), W / 2 + 96, y0 + 46);
+    if (boost) { const left = Math.max(0, Math.min(1, (e.boostUntil - now) / e.boostMs)); g.fillStyle = shadeC; g.fillRect(W / 2 - 60 * left, y0 + 76, 120 * left, 4); }
+    if (gold) { const left = Math.max(0, Math.min(1, (e.goldUntil - now) / e.boostMs)); g.fillStyle = GOLDC; g.fillRect(W / 2 - 60 * left, y0 + (boost ? 83 : 76), 120 * left, 4); }
+    const age = now - e.boostFrom, gage = now - e.goldFrom;
+    if (gage >= 0 && gage <= 900) { g.fillStyle = GOLDC; g.globalAlpha = (1 - gage / 900) * 0.95; g.font = `800 ${60 + 50 * gage / 900}px -apple-system,Roboto,sans-serif`; g.fillText('GOLD x2', W / 2, H * 0.34); g.globalAlpha = 1; }
+    else if (boost && age >= 0 && age <= 900) { g.fillStyle = shadeC; g.globalAlpha = (1 - age / 900) * 0.9; g.font = `800 ${70 + 60 * age / 900}px -apple-system,Roboto,sans-serif`; g.fillText('x' + e.mult, W / 2, H * 0.34); g.globalAlpha = 1; }
   }
   g.fillStyle = WHITE(0.8); g.fillRect(W - 34, y0 + 26, 5, 20); g.fillRect(W - 24, y0 + 26, 5, 20);
 
@@ -1582,7 +1649,7 @@ for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) c
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 // ---------------------------------------------------------------- the tutorial
-// Four short lessons on a little made-up piano tune: taps, holds, wobbling a hold, and slides.
+// Short lessons on a little made-up piano tune: taps, holds, wobbling a hold, and slides.
 const C4 = 261.63, E4 = 329.63, G4 = 392, C5 = 523.25, LANE_NOTE = [C4, E4, G4, C5];
 const TAPS = [0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 3, 2, 1, 0, 1, 2].map((lane, k) => [2000 + 500 * k, lane, 0]);
 const HOLDS = [1, 2, 0, 3, 1].map((lane, k) => [2000 + 2000 * k, lane, 1200]);
@@ -1596,7 +1663,11 @@ const LESSONS = [
     text: 'While holding, wobble your finger fast from side to side for extra points.' },
   { title: 'Slide along the line', notes: SLIDES, hint: 'Slide your finger along this line',
     text: 'Press where a slanted tile starts and slide along the Perfect line to where it ends.' },
+  { title: 'The gold bar', notes: TAPS.slice(0, 12), gold: true, hint: 'Jerk your phone as the gold bar gets here',
+    text: 'Halfway through every song a gold bar comes down once. Give your phone one quick jerk as it crosses the Perfect line: everything turns gold and all points count double for ten seconds, even through mistakes. Keep tapping the tiles too.' },
 ];
+/** The lessons this phone can do: the gold bar one needs a motion sensor that can be read. */
+const lessons = () => LESSONS.filter(L => !L.gold || motionOk);
 /** A plain piano-like tune for a lesson: one note for every tile, a rising run for every slide. */
 function lessonSound(notes) {
   const sr = ctx.sampleRate, last = notes[notes.length - 1], n = Math.ceil((last[0] + last[2] + 2200) / 1000 * sr);
@@ -1618,24 +1689,28 @@ function lessonSound(notes) {
   return buf;
 }
 function showLesson(i) {
-  const L = LESSONS[i]; show('game'); g.clearRect(0, 0, canvas.width, canvas.height);
+  const L = lessons()[i]; show('game'); g.clearRect(0, 0, canvas.width, canvas.height);
   const again = !!localStorage.tutorialDone;
-  shade(`<div class="dim">Tutorial · ${i + 1} of ${LESSONS.length}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">${L.text}</div>
+  shade(`<div class="dim">Tutorial · ${i + 1} of ${lessons().length}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">${L.text}</div>
     <button id="go">Start</button>${again ? '<button class="line" id="quit">Back to songs</button>' : ''}`);
   $('go').onclick = () => {
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
     const last = L.notes[L.notes.length - 1], beats = []; for (let t = 0; t < last[0] + 2500; t += 500) beats.push(t);
-    startPlay({ lesson: i, hint: L.hint, title: L.title, artist: '', best: {}, decoded: lessonSound(L.notes),
+    startPlay({ lesson: i, gold: L.gold, hint: L.hint, title: L.title, artist: '', best: {}, decoded: lessonSound(L.notes),
       levels: { levels: { EASY: L.notes }, beats, bar: [4, 0], theme: [141, 150] } }, 'EASY');
   };
   if (again) $('quit').onclick = showHome;
 }
 function lessonDone(i, e) {
-  const L = LESSONS[i], total = L.notes.length, hit = total - e.missedTiles, lastOne = i === LESSONS.length - 1;
+  const L = lessons()[i], total = L.notes.length, hit = total - e.missedTiles, lastOne = i === lessons().length - 1;
   const good = hit >= Math.ceil(total * 0.6) && (i !== 2 || (e.wiggles || 0) >= 6);
   const line = i === 2 ? `You hit ${hit} of ${total} and wobbled ${e.wiggles || 0} times.` : `You hit ${hit} of ${total}.`;
   const tip = good ? 'Nicely done.' : i === 2 ? 'Try again and shake your finger side to side while holding.' : 'Have another go, or move on.';
-  shade(`<div class="dim">Tutorial · ${i + 1} of ${LESSONS.length}</div><h2>${L.title}</h2><div class="big">${e.score}</div><div class="dim">${line} ${tip}</div>
+  if (L.gold && e.goldState !== 1) {      // the gold bar has to be caught before the tutorial goes on
+    shade(`<div class="dim">Tutorial · ${i + 1} of ${lessons().length}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">The gold bar got past you. Give the phone one quick, firm jerk just as the bar reaches the line.</div><button id="again">Try again</button>`);
+    $('again').onclick = () => showLesson(i); return;
+  }
+  shade(`<div class="dim">Tutorial · ${i + 1} of ${lessons().length}</div><h2>${L.title}</h2><div class="big">${e.score}</div><div class="dim">${line} ${tip}</div>
     <button id="next">${lastOne ? 'Finish the tutorial' : 'Next lesson'}</button><button class="line" id="again">Try again</button>`);
   $('again').onclick = () => showLesson(i);
   $('next').onclick = () => { play = null; if (lastOne) { localStorage.tutorialDone = '1'; firstTest() || showHome(); } else showLesson(i + 1); };
