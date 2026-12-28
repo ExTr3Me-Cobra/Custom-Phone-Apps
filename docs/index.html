@@ -18,8 +18,8 @@
   html, body { margin: 0; height: 100%; background: #0a0f0c; color: #e8f2ec; overflow: hidden;
     font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
-  .screen { position: fixed; inset: 0; display: none; flex-direction: column;
-    padding: calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 14px); overflow-y: auto; }
+  .screen { position: fixed; top: 0; left: 0; right: 0; height: var(--tall, 100%); display: none; flex-direction: column;
+    padding: calc(var(--safe-top, env(safe-area-inset-top)) + 14px) 16px calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 14px); overflow-y: auto; }
   .screen.on { display: flex; }
   h1 { font-size: 26px; margin: 4px 0 2px; }
   .dim { color: #9fb5a8; font-size: 14px; }
@@ -130,7 +130,7 @@
 
 <div id="game" class="screen">
   <canvas id="c"></canvas>
-  <button id="lineDone" hidden style="position:absolute;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:3">Done</button>
+  <button id="lineDone" hidden style="position:absolute;left:16px;right:16px;bottom:calc(16px + var(--safe-bottom, env(safe-area-inset-bottom)));z-index:3">Done</button>
   <div id="shade"></div>
 </div>
 
@@ -203,7 +203,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 28;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 29;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1292,8 +1292,30 @@ canvas.addEventListener('pointerdown', dragLine); canvas.addEventListener('point
 $('moveLine').onclick = lineScreen;
 $('lineDone').onclick = () => { lining = false; $('lineDone').hidden = true; $('openSettings').onclick(); };
 
-// The notch: how far down the top band has to start.
-(() => { const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top);width:0'; document.body.appendChild(probe); safeTop = probe.offsetHeight || 0; })();
+// The edges of the screen: how far down the top band has to start (the notch or island and the clock), how much the
+// bar at the bottom takes, and how tall the screen really is. An iPhone app opened from the home screen often reports
+// no notch and a page that stops short of the bottom, so there the phone's own screen size is used instead.
+const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+document.body.appendChild(probe);
+let edgesNow = '';
+function edges() {
+  const cs = getComputedStyle(probe); let top = parseFloat(cs.paddingTop) || 0, bottom = parseFloat(cs.paddingBottom) || 0, tall = innerHeight;
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const alone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (apple && alone) {
+    const upright = innerHeight >= innerWidth, long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
+    tall = Math.max(innerHeight, upright ? long : short);            // the whole screen, to the very bottom
+    if (upright && long >= 812) { top = Math.max(top, long >= 852 ? 59 : 47); bottom = Math.max(bottom, 34); }     // phones with a notch or an island
+    else if (upright) top = Math.max(top, 20);
+  }
+  const sum = top + ':' + bottom + ':' + tall; if (sum === edgesNow) return; edgesNow = sum;
+  safeTop = top;
+  const root = document.documentElement.style;
+  root.setProperty('--tall', tall + 'px'); root.setProperty('--safe-top', top + 'px'); root.setProperty('--safe-bottom', bottom + 'px');
+  resize();
+}
+edges(); addEventListener('resize', edges); addEventListener('orientationchange', () => setTimeout(edges, 300)); addEventListener('pageshow', edges);
+setTimeout(edges, 400); setTimeout(edges, 1500);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}     // asks the phone to keep the sign-in and the songs
