@@ -201,6 +201,8 @@
 <div id="settings" class="screen">
   <div class="top"><button class="plain" id="settingsBack">Back</button></div>
   <h1>Settings</h1>
+  <label>Profile picture</label>
+  <div style="display:flex;align-items:center;gap:12px;margin:6px 0 18px"><span class="who" style="width:52px;height:52px"><img id="myFace" alt=""></span><button class="line" id="faceChange" style="margin:0;flex:1">Change profile picture</button></div>
   <label>Proudest score</label>
   <div id="proud"></div>
   <button class="line" id="proudPick" style="margin:8px 0 18px">Choose your proudest score</button>
@@ -223,8 +225,6 @@
   <button class="line" id="invite" style="margin-top:6px">Copy a sign-in link for my other device</button>
   <button class="line" id="inviteOther" style="margin-top:6px">Copy an invite link for someone else</button>
   <button class="line" id="signOut" style="margin-top:6px">Sign out</button>
-  <label style="margin-top:18px">Profile picture</label>
-  <div style="display:flex;align-items:center;gap:12px;margin-top:6px"><span class="who" style="width:52px;height:52px"><img id="myFace" alt=""></span><button class="line" id="faceChange" style="margin:0;flex:1">Change profile picture</button></div>
   <label style="margin-top:18px">Tutorial</label>
   <button class="line" id="tutorial" style="margin-top:6px">Play the tutorial again</button>
 </div>
@@ -336,7 +336,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 62;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 63;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
