@@ -190,6 +190,11 @@
   .badge::after { content: ''; position: absolute; top: -20%; bottom: -20%; width: 34%; left: -40%; transform: skewX(-20deg); background: linear-gradient(90deg, transparent, rgba(255,246,190,.55), transparent); animation: badgeShine 2.8s ease-in-out infinite; }
   .badge .medal { flex: none; width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #5a3d00;
     background: radial-gradient(circle at 35% 30%, #fff6be, #f5d547 45%, #b8860b); box-shadow: 0 0 12px rgba(245,213,71,.7); animation: medal 2.4s ease-in-out infinite; }
+  .badge .medal.nth { font-size: 17px; font-weight: 800; letter-spacing: -.5px; }
+  #askBox { display: none; position: fixed; inset: 0; z-index: 61; background: rgba(5,8,6,.82); align-items: center; justify-content: center; padding: 22px; box-sizing: border-box; }
+  #askBox.on { display: flex; }
+  #askBox .card { width: 100%; max-width: 340px; background: #131c17; border: 1px solid #f5d547; border-radius: 18px; padding: 18px 18px 14px; box-sizing: border-box; text-align: center; box-shadow: 0 0 26px rgba(245,213,71,.3); }
+  #askBox h3 { margin: 0 0 6px; font-size: 19px; line-height: 1.25; }
   .badge b { display: block; color: #fff6be; font-size: 16px; } .badge .sub { color: #e6cf7a; font-size: 13px; }
   .badge .pts { margin-left: auto; flex: none; font-size: 22px; font-weight: 800; color: #f5d547; font-variant-numeric: tabular-nums; }
   @keyframes badgeGlow { 0%, 100% { box-shadow: 0 0 10px rgba(245,213,71,.25); } 50% { box-shadow: 0 0 28px rgba(245,213,71,.7); } }
@@ -467,6 +472,7 @@
 </div>
 
 <div id="duelPop"></div>
+<div id="askBox"></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -603,7 +609,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 109;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 110;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2846,6 +2852,15 @@ function duelEnd() {
 $('openRanks').onclick = () => { show('ranks'); showRanks(0); sync(); };
 // A player's profile, opened by touching them on a leaderboard: picture, name, proudest score, then all their numbers.
 const MEDAL = '<svg viewBox="0 0 48 48" width="34" height="34"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#5a3d00"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#5a3d00" stroke-width="2.6"/><rect x="22" y="26" width="4" height="6" fill="#5a3d00"/><rect x="16" y="32" width="16" height="4" rx="1.5" fill="#5a3d00"/></svg>';
+/** Where a score stands on its song and difficulty: 1 for the best, counted from everyone's best scores as last read. */
+const proudPlace = (id, key, who, score) => 1 + ((board[id] || {})[key] || []).filter(o => o.who !== who && o.score > score).length;
+const nthMedal = n => `<div class="medal nth">${placeWord(n)}</div>`;
+/** A small question in the middle of the screen. Gives true for the first button. With no second button it is only a notice. */
+function askBox(title, text, yes, no) {
+  return new Promise(ok => { const box = $('askBox'), done = v => { box.classList.remove('on'); box.innerHTML = ''; box.onclick = null; ok(v); };
+    box.innerHTML = `<div class="card"><h3>${esc(title)}</h3><div class="dim" style="margin-bottom:12px;line-height:1.4">${esc(text)}</div><button id="askYes">${esc(yes)}</button>${no ? `<button class="line" id="askNo">${esc(no)}</button>` : ''}</div>`;
+    box.classList.add('on'); $('askYes').onclick = () => done(true); if (no) $('askNo').onclick = () => done(false); box.onclick = ev => { if (ev.target === box) done(false); }; });
+}
 const placeWord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const spanOf = ms => { const min = Math.round(ms / 60000); return min >= 60 ? Math.floor(min / 60) + ' h ' + (min % 60) + ' min' : min + ' min'; };
 async function showProfile(who) {
@@ -2856,7 +2871,7 @@ async function showProfile(who) {
   if (pick) {
     const song = songs.find(x => x.id === pick.id), on = ((board[pick.id] || {})[pick.key] || []).find(o => o.who === who);
     const score = mine && song && (song.best || {})[pick.key] ? song.best[pick.key].score : on ? on.score : null, title = song ? song.title : pick.title;
-    if (title && score != null) badge = `<div class="badge"><div class="medal">${MEDAL}</div><div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</b><span class="sub">${esc(keyName(pick.key))}</span></div><div class="pts">${N(score)}</div></div>`;
+    if (title && score != null) badge = `<div class="badge" id="proudBadge"${mine ? '' : ' style="cursor:pointer"'}>${nthMedal(proudPlace(pick.id, pick.key, who, score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</b><span class="sub">${esc(keyName(pick.key))}</span></div><div class="pts">${N(score)}</div></div>`;
   }
   // Scores, from everyone's best scores.
   let played = 0, top = null;
@@ -2875,6 +2890,17 @@ async function showProfile(who) {
     <h3>1v1</h3><div>${stat('Matches played', N(S.duels))}${stat('Won', ranked(S.duelWon || 0, place[3]))}${stat('Lost', N(S.duelLost))}</div>
     <h3>Tiles</h3><div>${stat('Tiles hit', N(hits))}${stat('Perfect', N(S.perfect) + (hits ? ' · ' + Math.round(100 * S.perfect / hits) + '%' : ''))}${stat('Great', N(S.great))}${stat('Good', N(S.good))}${stat('Tiles missed', N(S.missed))}${stat('Wrong taps', N(S.wrong))}${stat('Hit rate', hits + S.missed ? Math.round(1000 * hits / (hits + S.missed)) / 10 + '%' : '0%')}</div>
     <div class="dim" style="margin-top:12px">Failed runs are counted on their own line and add to nothing else.</div>`;
+  // Someone else's proudest score can be challenged: the same song, on the same difficulty and speed.
+  const tag = $('proudBadge');
+  if (tag && !mine && pick) tag.onclick = async () => {
+    const name = at[0].name, song = songs.find(x => x.id === pick.id), diff = String(pick.key).split('@')[0], fast = /@1\.5$/.test(pick.key);
+    if (!song || !(((song.levels || {}).levels || {})[diff] || []).length) return askBox('Not on this phone yet', 'That song has not been downloaded to this phone yet. Try again once it shows in your list.', 'OK');
+    if (busy) return askBox('One moment', 'A song is being fetched right now. Try again when it is done.', 'OK');
+    const change = fast !== prefs.fast ? ' Your speed setting changes to ' + (fast ? '1.5x' : 'normal') + ' to match.' : '';
+    if (!(await askBox('Challenge ' + name + '\'s proudest score?', song.title + ' · ' + keyName(pick.key) + '.' + change, 'Yes', 'No'))) return;
+    if (play || !$('profile').classList.contains('on')) return;
+    prefs.fast = fast; showSheet(song); startPlay(song, diff);
+  };
   show('profile'); $('profile').scrollTo(0, 0);
 }
 $('rankList').onclick = ev => { const row = ev.target.closest('.rank[data-who]'); if (row) showProfile(row.dataset.who); };
@@ -2973,7 +2999,7 @@ const keyName = k => { const [d, r] = String(k).split('@'); return (LABEL[d] || 
 async function showProud() {
   const pick = stored('proud', null), song = pick && (await allSongs()).find(x => x.id === pick.id), best = song && (song.best || {})[pick.key];
   const tiles = best && (((song.levels || {}).levels || {})[pick.key.split('@')[0]] || []).length;
-  $('proud').innerHTML = best ? `<div class="badge"><div class="medal">${MEDAL}</div><div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}${best.accuracy ? ' · ' + best.accuracy + '%' : ''}${tiles ? ' · ' + tiles + ' tiles' : ''}</span></div><div class="pts">${best.score}</div></div>`
+  $('proud').innerHTML = best ? `<div class="badge">${nthMedal(proudPlace(pick.id, pick.key, me(), best.score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}${best.accuracy ? ' · ' + best.accuracy + '%' : ''}${tiles ? ' · ' + tiles + ' tiles' : ''}</span></div><div class="pts">${best.score}</div></div>`
     : '<div class="dim">Pick the song and difficulty you are most proud of. It shines here as your badge.</div>';
   $('proudPick').textContent = best ? 'Change your proudest score' : 'Choose your proudest score';
 }
@@ -3295,6 +3321,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if ($('cheer').classList.contains('on')) { $('cheerOk').click(); return; }
     if (open('adder')) { $('addClose').click(); return; }
     if (open('sorter')) { $('sortClose').click(); return; }
+    if ($('askBox').classList.contains('on')) { ($('askNo') || $('askYes')).click(); return; }
     if (open('prouds')) { $('proudClose').click(); return; }
     if (on === 'game') { if (play && !play.paused && !play.over && play.song.lesson == null) pause(); return; }
     if (on === 'sheet') { $('sheetBack').click(); return; }
