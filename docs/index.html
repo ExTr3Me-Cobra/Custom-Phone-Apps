@@ -330,7 +330,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 56;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 57;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -361,12 +361,39 @@ async function putFile(path, bytes, sha) {
     return r.status === 422 ? null : (await r.json()).content.sha;
   }
 }
+// Every finished game is written down for good, for lifetime stats later: plays/<player>/<year-month>.json in the
+// library, one list a month. Games wait on this device until the library takes them, so none is lost offline. A best
+// score that gets beaten stays in this log even though scores/ only ever holds the newest best, and deleting a song
+// leaves its games here.
+function logPlay(entry) { plays.push(entry); if (plays.length > 2000) plays = plays.slice(-2000); keep('plays', plays); }
+async function flushPlays(t) {
+  if (!plays.length || !localStorage.who) return;
+  const months = {}; for (const e of plays) (months[new Date(e.at).toISOString().slice(0, 7)] = months[new Date(e.at).toISOString().slice(0, 7)] || []).push(e);
+  for (const month in months) try {
+    const path = 'plays/' + me() + '/' + month + '.json';
+    const had = t[path] ? await (await gh('/contents/' + path, { raw: true })).json() : [];
+    const known = new Set(had.map(e => e.at + '|' + e.score + '|' + (e.earlier ? 1 : 0))), add = months[month].filter(e => !known.has(e.at + '|' + e.score + '|' + (e.earlier ? 1 : 0)));
+    if (add.length && !(await putFile(path, textBytes(JSON.stringify(had.concat(add))), t[path]))) continue;      // not taken this time: tried again at the next sync
+    const done = new Set(months[month]); plays = plays.filter(e => !done.has(e)); keep('plays', plays);
+  } catch (e) {}
+}
 /** Deletes a song from the library: its sound, its levels and every other record of it, for everyone. */
 async function wipe(id) {
   if (!OK_ID.test(id)) return;
   for (let turn = 0; turn < 4; turn++) {
     const t = await tree(), mine = Object.keys(t).filter(path => path.startsWith('songs/' + id + '/') || path.startsWith('scores/' + id + '/'));
     if (!mine.length) return;
+    // Everyone's best scores on the song are kept for lifetime stats before they go: plays/<player>/deleted-<song>.json.
+    // If one cannot be kept, the song is not deleted.
+    if (turn === 0) {
+      let about = {}; try { about = await (await gh('/contents/songs/' + id + '/meta.json', { raw: true })).json(); } catch (e) {}
+      for (const path of mine) {
+        const m = /^scores\/[^/]+\/([a-z0-9-]{1,24})\.json$/.exec(path); if (!m) continue;
+        const doc = await (await gh('/contents/' + path, { raw: true })).json(), keepAt = 'plays/' + m[1] + '/deleted-' + id + '.json';
+        const sha = await putFile(keepAt, textBytes(JSON.stringify({ song: id, title: about.title || '', artist: about.artist || '', name: doc.name || m[1], best: doc.best || {}, levels: doc.levels || '', deleted: Date.now() })), t[keepAt]);
+        if (!sha) throw new Error('its scores could not be kept, try again');
+      }
+    }
     for (const path of mine) await gh('/contents/' + path, { method: 'DELETE', ok: [404, 409, 422], body: JSON.stringify({ message: 'Cobra Keys: delete ' + path, branch: 'main', sha: t[path] }) });
   }
   throw new Error('the library is busy, try again');
@@ -383,6 +410,7 @@ const svg = text => 'data:image/svg+xml,' + encodeURIComponent(text);
 const FACE = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#22352b"/><circle cx="32" cy="25" r="11" fill="#6f8f7d"/><path d="M10 64c2-15 11-22 22-22s20 7 22 22z" fill="#6f8f7d"/></svg>');
 const CROWN = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 18"><path d="M3 16.5 1.5 4.5l6 5L12 1.5l4.5 8 6-5L21 16.5z" fill="#f5d547" stroke="#8a6d00" stroke-width="1.2" stroke-linejoin="round"/></svg>');
 const stored = (k, fallback) => { try { return JSON.parse(localStorage[k] || '') || fallback; } catch (e) { return fallback; } };
+let plays = stored('plays', []);        // finished games not yet written to the library
 const keep = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) {} };
 let faces = stored('faces', {});          // name -> { sha, url }
 let board = stored('board', {});          // song -> { NORMAL: [{ who, name, score }, ...] }: everyone's best, as last read
@@ -703,6 +731,7 @@ async function sync() {
       } catch (e) {}
     }
     try { await people(t); } catch (e) {}
+    try { await flushPlays(t); } catch (e) {}
     try { await genres(t); } catch (e) {}
     const list = [];
     for (const path in t) {
@@ -1137,6 +1166,11 @@ async function finish() {
   if (p.song.lesson != null) { lessonDone(p.song.lesson, e); return; }
   const old = (p.song.best || {})[p.scoreKey];
   const isBest = !old || e.score > old.score;
+  // The log of every game. A best from before this log existed is written into it at the moment it is beaten.
+  const about = { song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '' };
+  if (isBest && old && !old.logged) logPlay({ ...about, score: old.score, accuracy: old.accuracy || 0, stars: old.stars || 0, earlier: true, at: Date.now() - 1 });
+  logPlay({ ...about, score: e.score, accuracy: e.accuracy, stars: e.stars, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps,
+    tiles: (((p.song.levels || {}).levels || {})[p.diff] || []).length, best: isBest, by: localStorage.who || '', at: Date.now() });
   // Where this score puts the player among the others, against where the old best had them.
   const others = (((board[p.song.id] || {})[p.scoreKey]) || []).filter(o => o.who !== me());
   const placeOf = score => 1 + others.filter(o => o.score >= score).length;
@@ -1144,7 +1178,7 @@ async function finish() {
   const passed = others.filter(o => o.score < e.score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score);
   if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
   else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
-  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars } }); const { decoded, fast, ...rest } = p.song; await putSong(rest); sync(); }
+  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true } }); const { decoded, fast, ...rest } = p.song; await putSong(rest); sync(); }
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
   shade(`<h2>Song complete</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div><div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
