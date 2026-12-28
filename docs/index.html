@@ -89,8 +89,6 @@
 <div id="settings" class="screen">
   <div class="top"><button class="plain" id="settingsBack">Back</button></div>
   <h1>Settings</h1>
-  <label>Tile speed: <span id="speedV"></span></label>
-  <input type="range" id="speed" min="1" max="5" step="1">
   <label>Perfect line: <span id="lineV"></span>% of the way down</label>
   <input type="range" id="line" min="50" max="90" step="1">
   <button class="line" id="moveLine" style="margin-top:6px">Move the perfect line on the screen</button>
@@ -147,7 +145,7 @@ const LANES = 4;
 
 // ---------------------------------------------------------------- settings (kept on this device)
 const prefs = {
-  get speed() { return +(localStorage.speed || 3); }, set speed(v) { localStorage.speed = v; },
+  speed: 3,       // how fast tiles fall: the same for everyone
   get line() { return +(localStorage.line || 80); }, set line(v) { localStorage.line = v; },
   get offset() { return +(localStorage.offset || 0); }, set offset(v) { localStorage.offset = v; },
   get fast() { return localStorage.fast === '1'; }, set fast(v) { localStorage.fast = v ? '1' : '0'; },
@@ -195,7 +193,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 21;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 22;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1163,10 +1161,10 @@ $('openSettings').onclick = () => {
   for (let e = $('rebuildAll'), n = 0; e && n < 3; e = e.previousElementSibling, n++) e.style.display = boss() ? '' : 'none';     // Cobra only
   show('settings'); $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {
-    $('speedV').textContent = prefs.speed; $('lineV').textContent = prefs.line;
+    $('lineV').textContent = prefs.line;
     const o = prefs.offset; $('offsetV').textContent = o === 0 ? 'no change' : o > 0 ? `tiles ${o} ms later` : `tiles ${-o} ms earlier`;
   };
-  for (const k of ['speed', 'line', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { prefs[k] = +ev.target.value; sync(); }; }
+  for (const k of ['line', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { prefs[k] = +ev.target.value; sync(); }; }
   sync();
 };
 $('settingsBack').onclick = showHome;
