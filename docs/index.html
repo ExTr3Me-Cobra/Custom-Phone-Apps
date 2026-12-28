@@ -446,7 +446,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 93;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 94;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1102,6 +1102,7 @@ class Engine {
     this.early = Math.floor(380 * stretch); this.late = Math.floor(210 * stretch);
     this.perfectWithin = Math.floor(70 * stretch * keySize); this.greatWithin = Math.floor(140 * stretch * keySize);
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
+    this.life = 100;      // runs out on mistakes, comes back on hits; at nothing the run has failed (see frame)
     this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
     this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = Math.floor(10000 * stretch); this.cleanHits = 0; this.mult = 1; this.clock = -1e9;
     // Gold: a bar that passes once, halfway. A jerk of the phone as it crosses the line doubles all points for ten seconds.
@@ -1160,6 +1161,7 @@ class Engine {
         const judge = off <= this.perfectWithin ? 1 : off <= this.greatWithin ? 2 : 3;
         this.sparks.push([lane, judge]);
         if (judge === 1) this.perfect++; else if (judge === 2) this.great++; else this.good++;
+        this.life = Math.min(100, this.life + (judge === 1 ? 4 : 3));
         this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
         this.add(this.streakPoints(judge === 1 ? 100 : judge === 2 ? 70 : 40));
         this.clean(now, judge === 1);
@@ -1224,7 +1226,7 @@ class Engine {
       if (tile.fingerLane !== lane || now < due - this.greatWithin) return;
       tile.crossed++;
       const perfect = Math.abs(now - due) <= this.perfectWithin;
-      this.sparks.push([lane, perfect ? 1 : 2]);
+      this.sparks.push([lane, perfect ? 1 : 2]); this.life = Math.min(100, this.life + 2);
       this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
       this.add(this.streakPoints(60));
       this.clean(now, perfect);
@@ -1245,6 +1247,7 @@ class Engine {
   }
   miss(lane, now, cost) {
     this.misses++; this.score = Math.max(0, this.score - cost); this.combo = 0; this.cleanHits = 0;
+    this.life = Math.max(0, this.life - (cost >= 60 ? 6 : 4));      // a missed tile costs 6, a wrong tap 4
     if (now < this.boostUntil) this.boostUntil = now;
     this.mult = 1;
     this.lastJudge = 4; this.lastJudgeAt = now; this.flashAt[lane] = now; this.flashBad[lane] = true;
@@ -1429,6 +1432,18 @@ function pause() {
 function quit() { if (play) { play.over = true; stopSound(); } play = null; showHome(); }
 function shade(html) { const s = $('shade'); s.classList.toggle('on', html != null); s.innerHTML = html || ''; }
 
+/** The life ran out: the run ends here. Nothing of it is kept: no score, no best, no entry in the log of games. */
+function runFailed() {
+  const p = play, e = p.engine, far = Math.max(0, Math.min(99, Math.round(100 * e.resolved / Math.max(1, e.tiles.length))));
+  p.over = true; stopSound();
+  try { if (prefs.buzz && navigator.vibrate) navigator.vibrate([80, 60, 160]); } catch (x) {}
+  shade(`<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>
+    <div class="big">${far}%</div><div class="dim">of the song before your life ran out</div>
+    <div class="dim" style="max-width:320px;line-height:1.45;margin-top:10px">Too many mistakes close together. A failed run is not saved and counts for nothing.</div>
+    <button id="again">Try again</button><button class="line" id="quit">Back to songs</button>`);
+  $('again').onclick = () => startPlay(p.song, p.diff);
+  $('quit').onclick = quit;
+}
 async function finish() {
   const p = play, e = p.engine; p.over = true; stopSound();
   if (p.song.lesson != null) { lessonDone(p.song.lesson, e); return; }
@@ -1533,6 +1548,7 @@ function frame() {
   const bad = e.missedTiles + e.wrongTaps;
   if (bad > (p.bad || 0)) { p.bad = bad; if (prefs.buzz && navigator.vibrate) navigator.vibrate(35); if (prefs.duck) stumble(p); }
   draw(p, now);
+  if (p.song.lesson == null && e.life <= 0) { runFailed(); return; }
   const lastTile = e.tiles.length ? e.tiles[e.tiles.length - 1] : null;
   if (now > p.totalMs + 300 || (e.finished && lastTile && now > lastTile.t + lastTile.hold + 2500 && now > p.totalMs - 4000)) { finish(); return; }
   requestAnimationFrame(frame);
@@ -1718,6 +1734,13 @@ function draw(p, now) {
   g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '800 34px -apple-system,Roboto,sans-serif';
   g.fillText(String(e.score), W / 2, y0 + 46);
   if (e.combo >= 3) { g.font = '700 16px -apple-system,Roboto,sans-serif'; g.fillStyle = GOLD(); g.fillText(e.combo + ' in a row', W / 2, y0 + 68); }
+  if (p.song.lesson == null) {      // life, top left: green, then yellow, then red and throbbing when it is nearly gone
+    const life = Math.max(0, Math.min(1, e.life / 100)), low = life < 0.3, lx = 16, ly = y0 + 31, lw = Math.min(84, W * 0.2);
+    g.fillStyle = 'rgba(255,255,255,.14)'; rr(lx, ly, lw, 8, 4);
+    g.fillStyle = low ? '#ff4d4d' : life < 0.6 ? '#ffd23c' : '#2ee66b'; g.globalAlpha = low ? 0.65 + 0.35 * Math.sin(clock * 0.015) : 1;
+    if (life > 0) rr(lx, ly, Math.max(8, lw * life), 8, 4); g.globalAlpha = 1;
+    if (low) { const edge = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.75); edge.addColorStop(0, 'rgba(255,0,0,0)'); edge.addColorStop(1, `rgba(255,0,0,${(0.3 - life) * (0.7 + 0.3 * Math.sin(clock * 0.015))})`); g.fillStyle = edge; g.fillRect(0, 0, W, H); }
+  }
   if (boost || gold) {      // what points are worth now, and a ten-second bar for each bonus that is running
     const shadeC = boostColor(clock, 0, false), GOLDC = '#ffd23c';
     g.fillStyle = gold ? GOLDC : shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x' + e.times(now), W / 2 + 96, y0 + 46);
