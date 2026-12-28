@@ -419,6 +419,10 @@
   <div class="dim">A missed tile or a wrong tap makes the music dip and go dull for a moment, with a soft thud.</div>
   </div>
   <div class="set">
+  <label><input type="checkbox" id="flash" style="width:auto;margin-right:8px">Flashing in Battle 1v1</label>
+  <div class="dim">Fast flashing can cause seizures in some people. Off: Strobe is a steady light background, and Flashbang is a soft grey fade.</div>
+  </div>
+  <div class="set">
   <label>Notifications</label>
   <div class="dim">This phone is told when someone invites you to a 1v1, and when the other player is ready and waiting for you.</div>
   <button class="line" id="pushSet" style="margin-top:8px">Turn on notifications</button>
@@ -540,6 +544,7 @@ const prefs = {
   get offset() { return +(localStorage.offset || 0); }, set offset(v) { localStorage.offset = v; },
   get fast() { return localStorage.fast === '1'; }, set fast(v) { localStorage.fast = v ? '1' : '0'; },
   get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
+  get flash() { return localStorage.flash !== '0'; }, set flash(v) { localStorage.flash = v ? '1' : '0'; },      // fast flashing in a battle
   get duck() { return localStorage.duck !== '0'; }, set duck(v) { localStorage.duck = v ? '1' : '0'; },      // on unless switched off
 };
 
@@ -647,7 +652,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 137;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 138;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -796,9 +801,9 @@ let scoreDocs = stored('scoreDocs', {});  // fingerprint of a scores file -> wha
 //   off: how far its taps stray (ms), miss: tiles it lets go by, stray: taps where there is no tile, let: holds and slides it lets go of early,
 //   gold, atk: how often it catches the gold bar and an attack's bar
 const BOTS = {
-  'bot:1': { name: 'Rookie Bot', stars: 1, color: '#6fd39a', off: 82, miss: 0.045, stray: 0.006, let: 0.1, gold: 0.35, atk: 0.4 },
-  'bot:2': { name: 'Skilled Bot', stars: 2, color: '#5ab0ff', off: 50, miss: 0.0125, stray: 0.002, let: 0.03, gold: 0.7, atk: 0.65 },
-  'bot:3': { name: 'Pro Bot', stars: 3, color: '#ff6b5a', off: 38, miss: 0.006, stray: 0.001, let: 0.015, gold: 0.95, atk: 0.9 },
+  'bot:1': { name: 'Rookie Bot', stars: 1, color: '#6fd39a', off: 82, miss: 0.045, stray: 0.006, let: 0.1, gold: 0.35, atk: 0.4, fooled: 0.4 },
+  'bot:2': { name: 'Skilled Bot', stars: 2, color: '#5ab0ff', off: 50, miss: 0.0125, stray: 0.002, let: 0.03, gold: 0.7, atk: 0.65, fooled: 0.2 },
+  'bot:3': { name: 'Pro Bot', stars: 3, color: '#ff6b5a', off: 38, miss: 0.006, stray: 0.001, let: 0.015, gold: 0.95, atk: 0.9, fooled: 0.08 },
 };
 const starsOf = B => '★'.repeat(B.stars) + '☆'.repeat(3 - B.stars);
 for (const k in BOTS) BOTS[k].face = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#16201b"/><path d="M32 9v8" stroke="${BOTS[k].color}" stroke-width="3"/><circle cx="32" cy="8" r="3.500" fill="${BOTS[k].color}"/><rect x="13" y="17" width="38" height="30" rx="9" fill="${BOTS[k].color}"/><rect x="18" y="24" width="28" height="13" rx="6.500" fill="#0a0f0c"/><circle cx="26" cy="30.500" r="3" fill="#fff"/><circle cx="38" cy="30.500" r="3" fill="#fff"/><path d="M25 42h14" stroke="#0a0f0c" stroke-width="2.500"/><rect x="24" y="50" width="16" height="14" rx="4" fill="${BOTS[k].color}"/></svg>`);
@@ -1546,7 +1551,7 @@ class Engine {
     this.early = Math.floor(early * stretch); this.late = Math.floor(late * stretch);
     this.perfectWithin = Math.floor(70 * stretch * keySize); this.greatWithin = Math.floor(140 * stretch * keySize);
     this.ease = keySize <= 0.5 ? Math.floor(10 * stretch) : 0;      // Expert: a tap that is early gets this much more room for a Perfect and a Great
-    this.stretch = stretch; this.grace = 0; this.drawn = null;
+    this.stretch = stretch; this.laneMs = 200; this.grace = 0; this.drawn = null;
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
     this.life = 100;      // runs out on mistakes, comes back on hits; at nothing the run has failed (see frame)
     this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
@@ -1555,6 +1560,7 @@ class Engine {
     this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(435 * stretch);      // the time either side of the bar
     // Battle 1v1: bars that send an attack, caught like the gold bar, with the same leeway; and the time in which tiles are tiny.
     this.strikes = []; this.strikeWithin = this.goldWithin; this.tinyFrom = this.tinyUntil = -1e9;
+    this.bombs = []; this.bombEarly = Math.floor(170 * stretch); this.bombLate = Math.floor(130 * stretch); this.blasts = 0;      // bomb tiles, and when a tap sets one off
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
     this.run = [];      // every change of the score, [song time in ms, score] after one another: what a ghost is made of
     this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false];
@@ -1606,7 +1612,7 @@ class Engine {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
       if (tile.state === PENDING && now > tile.t + this.late * (this.tiny(tile) ? 0.5 : 1) + this.grace) {
-        tile.state = MISSED; tile.at = now; this.resolved++; this.missedTiles++; this.miss(tile.lane, now, MISS_COST);
+        tile.state = MISSED; tile.at = now; this.resolved++; this.missedTiles++; this.miss(tile.lane, now, MISS_COST, tile.dead ? 10 : 24);
       } else if (tile.state === HOLDING && tile.slide) this.follow(tile, now);
       else if (tile.state === HOLDING && now >= tile.t + tile.hold) this.finishHold(tile, tile.hold);
     }
@@ -1620,7 +1626,7 @@ class Engine {
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
-      if (tile.lane === lane && tile.state === PENDING) {
+      if (tile.lane === lane && tile.state === PENDING && !tile.dead) {
         const half = this.tiny(tile) ? 0.5 : 1; if (tile.t - this.early * half > now) break;
         if (now > tile.t + this.late * half) continue;      // too late for this one
         const off = Math.abs(now - tile.t), ease = now < tile.t ? this.ease : 0; (this.offs || (this.offs = [])).push(now - tile.t);
@@ -1640,6 +1646,22 @@ class Engine {
     }
     return false;
   }
+  /** The bomb a tap in this lane would set off now, or null: a real tile that is nearer goes first. */
+  bombAt(lane, now) {
+    const b = this.bombs.find(b => b.state === PENDING && b.lane === lane && now >= b.t - this.bombEarly && now <= b.t + this.bombLate); if (!b) return null;
+    return this.near(lane, now, Math.abs(now - b.t)) ? null : b;
+  }
+  /** Is there a live tile in this lane whose moment is within [ms] of now? */
+  near(lane, now, ms) { return this.tiles.some((t, i) => i >= this.first && t.state === PENDING && !t.dead && t.lane === lane && Math.abs(t.t - now) <= ms); }
+  /** A bomb goes off: the four nearest tiles still to come turn grey. They cannot be tapped any more, and count as missed when they go by. */
+  boom(bomb, now) {
+    this.clock = now; bomb.state = HIT; bomb.at = now; this.blasts++;
+    const far = t => Math.hypot(t.lane - bomb.lane, (t.t - bomb.t) / this.laneMs), near = this.tiles.filter((t, i) => i >= this.first && t.state === PENDING && !t.dead && t.t >= now - this.late).sort((a, b) => far(a) - far(b)).slice(0, 4);
+    for (const t of near) { t.dead = true; t.deadAt = now; }
+    return near;
+  }
+  /** A dead tile is at the line in this lane: a tap on it does nothing, for good or bad. */
+  deadAt(lane, now) { return this.tiles.some((t, i) => i >= this.first && t.dead && t.state === PENDING && t.lane === lane && now >= t.t - this.early && now <= t.t + this.late); }
   wrongTap(lane, now) { this.wrongTaps++; this.miss(lane, now, WRONG_COST); }
   /** Every finger is taken to be lifted (the game was paused). */
   letGo(now) {
@@ -1721,9 +1743,9 @@ class Engine {
     this.add(Math.floor(heldMs / 8));
     if (heldMs >= tile.hold - 150) this.add(50);
   }
-  miss(lane, now, cost) {
+  miss(lane, now, cost, hurt = cost === MISS_COST ? 24 : 16) {
     this.misses++; this.score = Math.max(0, this.score - cost); this.note(now); this.combo = 0; this.cleanHits = 0;
-    this.life = Math.max(0, this.life - (cost === MISS_COST ? 24 : 16));      // a missed tile costs 24, a wrong tap 16
+    this.life = Math.max(0, this.life - hurt);      // a missed tile costs 24, a wrong tap 16, a tile a bomb killed 10 (they come in fours)
     if (now < this.boostUntil) this.boostUntil = now;
     this.mult = 1;
     this.lastJudge = 4; this.lastJudgeAt = now; this.flashAt[lane] = now; this.flashBad[lane] = true;
@@ -1942,13 +1964,32 @@ function stumble(p) {
   try {
     const t = ctx.currentTime, base = p.song.vol || 1, v = p.vol.gain, f = p.dull.frequency;
     v.cancelScheduledValues(t); v.setValueAtTime(v.value, t); v.linearRampToValueAtTime(base * 0.4, t + 0.04); v.linearRampToValueAtTime(base, t + 0.6);
-    f.cancelScheduledValues(t); f.setValueAtTime(Math.min(f.value, 20000), t); f.exponentialRampToValueAtTime(650, t + 0.04); f.exponentialRampToValueAtTime(20000, t + 0.6);
+    f.cancelScheduledValues(t); f.setValueAtTime(Math.min(f.value, 20000), t); f.exponentialRampToValueAtTime(650, t + 0.04); f.exponentialRampToValueAtTime(20000, t + 0.6); if (p.wet && t < p.wet.off) sink(p);      // (under water it stays dull)
     if (t - (p.thudAt || 0) > 0.15) {      // not a pile of thuds when several tiles slip by at once
       p.thudAt = t; const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'triangle';
       o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(60, t + 0.16);
       og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.07, t + 0.012); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
       o.connect(og); og.connect(ctx.destination); o.start(t); o.stop(t + 0.22);
     }
+  } catch (e) {}
+}
+/** The music as heard under water, or by ears still ringing: dull from [p.wet.on] to [p.wet.off], in the sound output's own time. */
+function sink(p) {
+  const t = ctx.currentTime, w = p.wet, f = p.dull.frequency, on = Math.max(t, w.on), v = Math.min(f.value, 20000);
+  f.cancelScheduledValues(t); f.setValueAtTime(v, t); f.setValueAtTime(v, on); f.exponentialRampToValueAtTime(w.low, on + w.in); f.setValueAtTime(w.low, Math.max(on + w.in, w.off - w.out)); f.exponentialRampToValueAtTime(20000, Math.max(on + w.in, w.off - w.out) + w.out);
+}
+/** A short made-up sound: [ring] a high whistle that dies away, otherwise the thump of a bomb. */
+function blastSound(ring, at, secs) {
+  if (!ctx) return;
+  try {
+    const o = ctx.createOscillator(), v = ctx.createGain(); o.connect(v); v.connect(ctx.destination);
+    if (ring) { o.frequency.value = 3400; v.gain.setValueAtTime(0.0001, at); v.gain.exponentialRampToValueAtTime(0.05, at + 0.03); v.gain.exponentialRampToValueAtTime(0.0001, at + secs); }
+    else { o.type = 'triangle'; o.frequency.setValueAtTime(150, at); o.frequency.exponentialRampToValueAtTime(38, at + 0.35); v.gain.setValueAtTime(0.0001, at); v.gain.exponentialRampToValueAtTime(0.3, at + 0.01); v.gain.exponentialRampToValueAtTime(0.0001, at + secs); }
+    o.start(at); o.stop(at + secs + 0.05);
+    if (ring) return;
+    const n = ctx.createBufferSource(), b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * secs), ctx.sampleRate), d = b.getChannelData(0), nv = ctx.createGain(), low = ctx.createBiquadFilter();
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+    n.buffer = b; low.type = 'lowpass'; low.frequency.value = 1100; nv.gain.value = 0.28; n.connect(low); low.connect(nv); nv.connect(ctx.destination); n.start(at);
   } catch (e) {}
 }
 /** Starts (or carries on) the sound so that song time [fromMs] comes after a short run-up. */
@@ -2213,7 +2254,7 @@ function draw(p, now) {
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   const laneW = W / LANES, hitY = H * p.line, pxPerMs = hitY / p.approach * (1 + 0.4 * hexed(p, 'surge', now, 400));      // (a speed surge: 40% faster, and still on the line on the beat)
   // Under a tilt the whole board slopes, so every tile still meets the line on its beat, whatever its lane.
-  const slope = slopeOf(p, now), sloped = () => { if (slope) g.setTransform(DPR, DPR * slope, 0, DPR, 0, -DPR * slope * W / 2); }, flat = () => { if (slope) g.setTransform(DPR, 0, 0, DPR, 0, 0); };
+  const slope = slopeOf(p, now), flip = flipOf(p, now), sloped = () => { if (slope) g.setTransform(DPR, DPR * slope, 0, DPR, 0, -DPR * slope * W / 2); }, flat = () => { if (slope || flip < 1) g.setTransform(DPR, 0, 0, DPR, 0, 0); };
   const bigH = Math.min(H * 0.12, laneW * 1.2), tapH = bigH * p.keySize, pad = 3, corner = 10;
   const keyHue = p.theme[0], bgHue = p.theme[1];
   // Colours and the background that stay the same for the whole song are worked out once (and again if the screen changes).
@@ -2266,12 +2307,16 @@ function draw(p, now) {
     }
     g.globalAlpha = 1;
   }
+  if (hexed(p, 'strobe', now, 1)) {      // a strobe: the background jumps between light and dark, 30 times a second (or stays light, where flashing is switched off)
+    g.fillStyle = !prefs.flash ? '#9fb0a7' : Math.floor(clock * 0.06) % 2 ? '#f4f7f5' : '#040605'; g.fillRect(0, 0, W, H);
+  }
   g.fillStyle = 'rgba(0,0,0,.14)'; for (let l = 1; l < LANES; l += 2) g.fillRect(l * laneW, 0, laneW, H);
   for (let l = 0; l < LANES; l++) {
     const age = now - e.flashAt[l];
-    if (age >= 0 && age <= 220) { g.fillStyle = e.flashBad[l] ? RED(0.16 * (1 - age / 220)) : hsv(keyHue, 0.78, 0.92, 0.16 * (1 - age / 220)); g.fillRect(l * laneW, 0, laneW, H); }
+    if (age >= 0 && age <= 220) { g.fillStyle = e.flashBad[l] ? RED(0.16 * (1 - age / 220)) : hsv(keyHue, 0.78, 0.92, 0.16 * (1 - age / 220)); g.fillRect((flip < 0 ? LANES - 1 - l : l) * laneW, 0, laneW, H); }
   }
   g.fillStyle = 'rgba(255,255,255,.19)'; for (let l = 1; l < LANES; l++) g.fillRect(l * laneW - 0.5, 0, 1, H);
+  if (flip < 1) { const k = Math.abs(flip) < 0.02 ? 0.02 : flip; g.setTransform(DPR * k, 0, 0, DPR, DPR * W / 2 * (1 - k), 0); }      // a mirror: the board turns over like a page, left to right
   sloped();
   g.fillStyle = k.line; g.fillRect(0, hitY - k.thick / 2, W, k.thick);
 
@@ -2294,11 +2339,11 @@ function draw(p, now) {
     if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, e.tiny(tile) ? tapH * (1 - 0.5 * eased((now - e.tinyFrom + 300) / 300)) : tapH, pxPerMs, slideHue, boost, clock, fade); return; }
     const left = tile.lane * laneW + pad, wide = laneW - pad * 2;
     let bottom = headY + tH / 2; const top = headY - tH / 2 - tile.hold * pxPerMs;
-    let color = boost ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
+    let color = tile.dead ? ASH : boost ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
     if (tile.state === HIT) { const age = now - tile.at; if (age > 160) return; alpha = 1 - age / 160; color = GOLD(alpha); }
     else if (tile.state === HOLDING) { color = GOLD(); bottom = Math.min(bottom, hitY + tH / 2); }
     else if (tile.state === HELD) { const age = now - (tile.t + tile.held); if (age > 200) return; alpha = 1 - Math.max(0, age) / 200; color = GOLD(alpha); bottom = Math.min(bottom, hitY + tH / 2); }
-    else if (tile.state === MISSED) { const age = now - tile.at; if (age > 300) return; alpha = 0.5 * (1 - age / 300); color = RED(alpha); }
+    else if (tile.state === MISSED) { const age = now - tile.at; if (age > 300) return; alpha = 0.5 * (1 - age / 300); color = tile.dead ? `rgba(92,98,95,${alpha})` : RED(alpha); }
     if (bottom < 0 || top > H + 40) return;
     if (fade < 1) g.globalAlpha = fade;
     // A held key that is being wiggled snakes from side to side, faster and tighter the faster the finger shakes.
@@ -2322,18 +2367,23 @@ function draw(p, now) {
       if (tile.hold > 0) {
         const mid = left + wide / 2;
         if (bottom - tH * 0.5 > top + 14) { g.fillStyle = WHITE(0.16); rr(mid - 3, top + 14, 6, bottom - tH * 0.5 - top - 14, 3); }
-        if (tile.state === PENDING) { g.fillStyle = boost ? boostColor(clock, tile.t, false) : key; rr(left, bottom - tH, wide, tH, corner); }
+        if (tile.state === PENDING) { g.fillStyle = tile.dead ? ASH : boost ? boostColor(clock, tile.t, false) : key; rr(left, bottom - tH, wide, tH, corner); }
       }
     }
-    if (tile.state === PENDING) {
+    if (tile.dead) { if (tile.state === PENDING) cracks(left, headY, wide, tH, tile.lane); }
+    else if (tile.state === PENDING) {
       hitStripe(left, headY, wide, tH);
       g.fillStyle = 'rgba(6,20,12,.55)'; circle(left + wide / 2, headY, Math.min(bigH * 0.17, tH * 0.36));
-      g.fillStyle = WHITE(0.95); circle(left + wide / 2, headY, Math.min(bigH * 0.09, tH * 0.19));
+      g.fillStyle = tile.bomb ? '#ff9c86' : WHITE(0.95); circle(left + wide / 2, headY, Math.min(bigH * 0.09, tH * 0.19));
+      if (tile.bomb) { g.fillStyle = '#7d1206'; circle(left + wide / 2, headY, Math.min(bigH * 0.035, tH * 0.08)); }      // the only thing that gives a bomb away: its dot is a dull red with a dark middle
     }
     if (fade < 1) g.globalAlpha = 1;
   };
   if (p.hex && p.hex.decoys.length && now < p.hex.until + 500) for (const t of p.hex.decoys) { const down = 1 - (t.t - now) / p.approach, fade = Math.min(1, (0.5 - down) / 0.17); if (down > -1.5 && fade > 0) one(t, fade); }      // ghost tiles
+  for (const b of e.bombs) if (b.state === PENDING && b.t > now - p.approach) one(b, 1);
   for (let i = e.first; i < e.tiles.length; i++) if (one(e.tiles[i], 1)) break;
+
+  for (const b of e.bombs) if (b.state === HIT) drawBlast(b, now, laneW, hitY - (b.t - b.at) * pxPerMs, bigH);
 
   // Hit effects on the line: a ring in the key's colour; for a Perfect a gold burst with a beam and sparks.
   while (p.seen < e.sparks.length) { const s = e.sparks[p.seen++]; p.bursts.push({ lane: s[0], judge: s[1], at: clock }); }
@@ -2394,6 +2444,7 @@ function draw(p, now) {
     }
   }
   flat();
+  drawWater(p, now, safeTop + 122, clock);
   { const dark = hexed(p, 'blackout', now, 180), low = Math.min(H / 2, hitY - bigH); if (dark) { g.globalAlpha = dark; g.fillStyle = '#000'; g.fillRect(0, 0, W, low); g.globalAlpha = 1; } }      // a blackout: the top half of the screen
   const y0 = safeTop;
   g.fillStyle = 'rgba(10,15,12,.85)'; g.fillRect(0, 0, W, y0 + 84);
@@ -2438,7 +2489,7 @@ function draw(p, now) {
       try { if (img && img.complete && img.naturalWidth) g.drawImage(img, cx - 11, y0 + by - 11, 22, 22); } catch (x) {}
       g.restore(); g.strokeStyle = ring; g.lineWidth = 2; g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.stroke(); });
   }
-  if (p.duel && p.duel.battle) drawBattle(p, now, hitY, y0, clock);
+  if (p.duel && p.duel.battle) { drawBattle(p, now, hitY, y0, clock); drawFlash(p, now); }
   if (boost || gold) {      // what points are worth now, and a ten-second bar for each bonus that is running
     const shadeC = boostColor(clock, 0, false), GOLDC = '#ffd23c';
     g.fillStyle = gold ? GOLDC : shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x' + e.times(now), W / 2 + 96, y0 + 46);
@@ -2486,14 +2537,56 @@ function hitStripe(x, y, wide, tH) {
   g.fillStyle = 'rgba(6,20,12,.4)'; g.fillRect(x, y - thick / 2 - 1.5, wide, thick + 3);
   g.fillStyle = WHITE(0.95); g.fillRect(x, y - thick / 2, wide, thick);
 }
+const ASH = '#5c625f';      // a tile killed by a bomb
+function cracks(x, y, wide, tH, n) {
+  g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 2; g.beginPath(); const h = tH * 0.42, f = n % 2 ? -1 : 1, cx = x + wide / 2;
+  g.moveTo(cx - f * wide * 0.4, y - h); g.lineTo(cx - f * wide * 0.12, y - h * 0.15); g.lineTo(cx - f * wide * 0.2, y + h * 0.3); g.lineTo(cx + f * wide * 0.08, y + h);
+  g.moveTo(cx - f * wide * 0.12, y - h * 0.15); g.lineTo(cx + f * wide * 0.16, y - h * 0.4); g.lineTo(cx + f * wide * 0.4, y - h * 0.05); g.stroke();
+}
+/** A bomb tile going off where it was tapped: a fireball, rings and flying bits. */
+function drawBlast(b, now, laneW, y, bigH) {
+  const q = (now - b.at) / 650; if (q < 0 || q >= 1) return;
+  const x = (b.lane + 0.5) * laneW, out = 1 - Math.pow(1 - q, 3), r = bigH * (0.5 + 2.1 * out), ball = g.createRadialGradient(x, y, 0, x, y, r);
+  ball.addColorStop(0, `rgba(255,250,215,${1 - q})`); ball.addColorStop(0.35, `rgba(255,170,40,${0.9 * (1 - q)})`); ball.addColorStop(0.7, `rgba(225,50,15,${0.6 * (1 - q)})`); ball.addColorStop(1, 'rgba(60,10,0,0)');
+  g.fillStyle = ball; circle(x, y, r); g.strokeStyle = `rgba(255,225,160,${1 - q})`; g.lineWidth = 7 * (1 - q) + 1; circle(x, y, bigH * (0.4 + 2.9 * out), true);
+  for (let k = 0; k < 16; k++) { const a = k * 0.3927 + (k % 3) * 0.12, d = bigH * (0.6 + (1.8 + (k % 4) * 0.5) * out); g.fillStyle = k % 2 ? `rgba(255,190,70,${1 - q})` : `rgba(70,74,72,${1 - q})`; circle(x + Math.cos(a) * d, y + Math.sin(a) * d + bigH * q * q, (k % 3 + 2.5) * (1 - q * 0.6)); }
+}
+/** Under water: the board is full nearly to the top, with waves, light from above and rising bubbles. */
+function drawWater(p, now, top, clock) {
+  const x = p.hex, full = x && x.kind === 'muffle' ? Math.min(eased((now - x.from + 500) / 900), eased((x.until - now) / 900)) : 0; if (!full) return;
+  const y = H - (H - top) * full, wave = (u, n) => y + Math.sin(u * 0.022 + clock * (0.0022 + n * 0.0009) + n * 2) * 7 + Math.sin(u * 0.047 - clock * 0.0031 + n) * 4;
+  for (let n = 0; n < 2; n++) {
+    const c = g.createLinearGradient(0, y, 0, H); c.addColorStop(0, n ? 'rgba(60,190,255,.34)' : 'rgba(30,120,230,.3)'); c.addColorStop(1, n ? 'rgba(0,40,120,.42)' : 'rgba(0,30,90,.32)');
+    g.fillStyle = c; g.beginPath(); g.moveTo(0, H); for (let u = 0; u <= W + 12; u += 12) g.lineTo(u, wave(u, n) - (n ? 0 : 8)); g.lineTo(W, H); g.closePath(); g.fill();
+  }
+  g.save(); g.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < 5; k++) {      // shafts of light that sway
+    const at = W * (k + 0.5) / 5 + Math.sin(clock * 0.0007 + k * 1.7) * 34, wide = 16 + 9 * Math.sin(clock * 0.0011 + k), ray = g.createLinearGradient(0, y, 0, y + (H - y) * 0.8); ray.addColorStop(0, 'rgba(150,225,255,.2)'); ray.addColorStop(1, 'rgba(150,225,255,0)');
+    g.fillStyle = ray; g.beginPath(); g.moveTo(at - wide, y + 8); g.lineTo(at + wide, y + 8); g.lineTo(at + wide * 2.6 - 60, H); g.lineTo(at - wide * 2.6 - 60, H); g.fill();
+  }
+  g.restore();
+  for (let k = 0; k < 26; k++) {      // bubbles
+    const speed = 0.05 + (k % 5) * 0.022, size = 2.5 + (k * 7 % 9), by = H - ((clock * speed + k * 173) % (H + 40)); if (by < y + size + 8) continue;
+    const bx = (k * 71.3 + 20) % W + Math.sin(clock * 0.002 + k * 2.3) * 9; g.strokeStyle = 'rgba(210,242,255,.6)'; g.lineWidth = 1.4; circle(bx, by, size, true); g.fillStyle = 'rgba(255,255,255,.65)'; circle(bx - size * 0.35, by - size * 0.35, Math.max(0.8, size * 0.2));
+  }
+  g.strokeStyle = 'rgba(225,248,255,.9)'; g.lineWidth = 3; g.beginPath(); for (let u = 0; u <= W + 12; u += 12) g.lineTo(u, wave(u, 1)); g.stroke();
+}
+/** A flashbang: white at once, over everything, which clears to leave the ghost of the last thing seen. Softer and grey where flashing is switched off. */
+function drawFlash(p, now) {
+  const x = p.hex; if (!x || x.kind !== 'flash' || now < x.from || now >= x.until) return;
+  const at = now - x.from, clear = Math.max(0, (at - 650) / (x.until - x.from - 650)), light = Math.pow(1 - clear, 1.6);
+  if (!x.snap) { const c = x.snap = document.createElement('canvas'); c.width = Math.ceil(W / 3); c.height = Math.ceil(H / 3); c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height); }
+  g.globalAlpha = light * (prefs.flash ? 1 : Math.min(1, at / 250)); g.fillStyle = prefs.flash ? '#fff' : '#8d9691'; g.fillRect(0, 0, W, H);
+  g.globalAlpha = 0.3 * Math.min(1, at / 500) * (1 - clear); g.drawImage(x.snap, 0, 0, W, H); g.globalAlpha = 1;
+}
 /** A slide: a slanted band from the lane it starts in to the lane it ends in. Tap its head on the line, then drag along the line. */
 function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock, fade = 1) {
   const pad = 3, corner = 10;
-  let color = boost ? boostColor(clock, tile.t + 900, false) : hsv(slideHue, 0.75, 0.95); const headColor = color;
+  let color = tile.dead ? ASH : boost ? boostColor(clock, tile.t + 900, false) : hsv(slideHue, 0.75, 0.95); const headColor = color;
   let from = 0, alpha = 1;
   if (tile.state === HOLDING) { from = Math.max(0, Math.min(1, (now - tile.t) / tile.hold)); color = GOLD(); }
   else if (tile.state === HELD) { const age = now - (tile.t + tile.held); if (age > 260) return; alpha = 1 - Math.max(0, age) / 260; from = tile.held / tile.hold; color = tile.reached ? GOLD(alpha) : `rgba(90,34,36,${alpha})`; }
-  else if (tile.state === MISSED) { const age = now - tile.at; if (age > 300) return; alpha = 0.5 * (1 - age / 300); color = RED(alpha); }
+  else if (tile.state === MISSED) { const age = now - tile.at; if (age > 300) return; alpha = 0.5 * (1 - age / 300); color = tile.dead ? `rgba(92,98,95,${alpha})` : RED(alpha); }
   const xAt = f => (tile.lane + (tile.to - tile.lane) * f) * laneW, yAt = f => hitY - (tile.t + tile.hold * f - now) * pxPerMs;
   const x0 = xAt(from), y0 = yAt(from), x1 = xAt(1), y1 = yAt(1);
   if (y1 > innerHeight + tapH || y0 < -tapH) return;
@@ -2503,7 +2596,7 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
   g.fillStyle = color; rr(x1 + pad, y1 - tapH * 0.35, laneW - pad * 2, tapH * 0.5, corner);
   if (tile.state === PENDING || tile.state === HOLDING) {
     g.fillStyle = tile.state === HOLDING ? GOLD() : headColor; rr(x0 + pad, y0 - tapH / 2, laneW - pad * 2, tapH, corner);
-    if (tile.state === PENDING) hitStripe(x0 + pad, y0, laneW - pad * 2, tapH);
+    if (tile.dead) { cracks(x0 + pad, y0, laneW - pad * 2, tapH, tile.lane); g.globalAlpha = 1; return; } if (tile.state === PENDING) hitStripe(x0 + pad, y0, laneW - pad * 2, tapH);
     const way = tile.to > tile.lane ? 1 : -1, cx = x0 + laneW / 2, a = tapH * 0.18;
     g.fillStyle = WHITE(0.9); g.beginPath(); g.moveTo(cx + way * a, y0); g.lineTo(cx - way * a * 0.6, y0 - a); g.lineTo(cx - way * a * 0.6, y0 + a); g.closePath(); g.fill();
   }
@@ -2516,14 +2609,21 @@ function laneOf(x) { return Math.max(0, Math.min(LANES - 1, Math.floor(x / W * L
 /** How long ago, in ms, a touch really happened: it reaches the page a few ms after the finger moved. */
 const lagOf = ev => { const v = performance.now() - ev.timeStamp; return v > 0 && v < 1000 ? Math.min(300, v) : 0; };
 const touchTime = ev => songNow() - lagOf(ev) * play.rate;
+/** A tap at [x] on the board: a tile, the tile beside it for a finger near the edge, a bomb, or a dead tile. False: nothing was there. */
+function tapAt(p, id, x, now) {
+  const e = p.engine, laneF = Math.max(0, Math.min(LANES - 0.001, x / W * LANES)), lane = Math.floor(laneF), frac = laneF - lane, side = frac < 0.24 ? lane - 1 : frac > 0.76 ? lane + 1 : -1, beside = side >= 0 && side < LANES;
+  const bomb = e.bombAt(lane, now);
+  if (bomb && !(beside && e.near(side, now, e.greatWithin))) { e.boom(bomb, now); blastSound(false, ctx.currentTime, 0.6); if (navigator.vibrate) navigator.vibrate(120); return true; }
+  return e.tap(id, lane, now) || (beside && e.tap(id, side, now)) || e.deadAt(lane, now);
+}
 canvas.addEventListener('pointerdown', ev => {
   ev.preventDefault();
   const p = play; if (!p || p.paused || p.over) return;
   try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
   if (ev.clientY < safeTop + 70 && ev.clientX > W - 70) { pause(); return; }
   const now = touchTime(ev), e = p.engine;      // judged by when the finger landed
-  const laneF = Math.max(0, Math.min(LANES - 0.001, ev.clientX / W * LANES)), lane = Math.floor(laneF), frac = laneF - lane;
-  const hit = e.tap(ev.pointerId, lane, now) || (frac < 0.24 && lane > 0 && e.tap(ev.pointerId, lane - 1, now)) || (frac > 0.76 && lane < LANES - 1 && e.tap(ev.pointerId, lane + 1, now));
+  const flip = flipOf(p, songNow()), x = flip < 0 ? W - ev.clientX : ev.clientX, lane = laneOf(x);
+  const hit = tapAt(p, ev.pointerId, x, now) || (Math.abs(flip) < 0.96 && tapAt(p, ev.pointerId, W - x, now));      // while a mirror is turning the board over, a tap counts for either side
   if (!hit && now > -600) e.wrongTap(lane, now);
 });
 canvas.addEventListener('pointermove', ev => {
@@ -2532,7 +2632,7 @@ canvas.addEventListener('pointermove', ev => {
   const reach = Math.max(Math.min(H * 0.12, W / LANES * 1.2) * 0.9, 56);
   const onLine = Math.abs(ev.clientY - H * p.line - slopeOf(p, songNow()) * (ev.clientX - W / 2)) <= reach;
   const now = touchTime(ev);
-  p.engine.drag(ev.pointerId, onLine ? laneOf(ev.clientX) : -1, now);
+  p.engine.drag(ev.pointerId, onLine ? laneOf(flipOf(p, songNow()) < 0 ? W - ev.clientX : ev.clientX) : -1, now);
   p.engine.wiggle(ev.pointerId, ev.clientX, now);
 });
 for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, touchTime(ev)); });
@@ -3244,7 +3344,7 @@ function botMake(B, notes, keySize, gold, strikes) {
   return { B, e, plans: new Map(), goldTry: Math.random() < B.gold, tries: strikes.map((s, n) => !n || Math.random() < B.atk), hex: null, sent: [] };
 }
 // What each attack does to a bot: its taps stray more, and more tiles get past it. (Tiny tiles halve its time to hit by the rules themselves.)
-const BOT_HURT = { blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 1.3, 1], surge: [1.5, 2, 2], tilt: [1.45, 1.8, 2] };
+const BOT_HURT = { blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 1.3, 1], surge: [1.5, 2, 2], tilt: [1.45, 1.8, 2], mirror: [1.4, 2.2, 2.5], muffle: [1.35, 1.6, 1], strobe: [1.35, 1.7, 1.5], flash: [2, 5, 1], bombs: [1, 1, 1] };
 function botStep(bot, now) {
   const { B, e, plans } = bot, bell = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73;      // about one, either way
   const hurt = t => bot.hex && t >= bot.hex.from && t < bot.hex.until ? BOT_HURT[bot.hex.kind] : [1, 1, 1];
@@ -3254,12 +3354,13 @@ function botStep(bot, now) {
     if (!plan) { const [a, b, c] = hurt(tile.t), hard = 1 + tile.slide * 0.6;
       plans.set(tile, plan = { at: tile.t + Math.max(-Math.min(250, e.early - 10), Math.min(200, e.late - 10, bell() * B.off * a)), skip: Math.random() < B.miss * b * hard, stray: Math.random() < B.stray * c, let: tile.hold && Math.random() < B.let * b ? tile.t + tile.hold * (0.3 + 0.5 * Math.random()) : 1e12, off: bell() * B.off * a * 0.6, id: 100 + i }); }
     if (plan.stray && now >= tile.t - 200) { plan.stray = false; e.wrongTap((tile.lane + 2) % LANES, now); }
-    if (tile.state === PENDING && !plan.skip && now >= plan.at) { plan.skip = true; if (!e.tap(plan.id, tile.lane, now)) e.wrongTap(tile.lane, now); }
+    if (tile.state === PENDING && !plan.skip && now >= plan.at) { plan.skip = true; if (!e.tap(plan.id, tile.lane, now) && !e.deadAt(tile.lane, now)) e.wrongTap(tile.lane, now); }
     if (tile.state === HOLDING) {
       if (now >= plan.let) e.release(tile.pointer, now);
       else if (tile.slide) { const steps = Math.abs(tile.to - tile.lane), way = tile.to > tile.lane ? 1 : -1, due = tile.t + Math.floor(tile.hold * (tile.crossed + 1) / steps); if (now >= due + Math.max(-100, Math.min(100, plan.off))) e.drag(tile.pointer, tile.lane + way * (tile.crossed + 1), now); }
     }
   }
+  for (const b of e.bombs) if (b.state === PENDING && !b.seen && now >= b.t) { b.seen = true; if (Math.random() < B.fooled && e.bombAt(b.lane, now)) e.boom(b, now); }      // some of the bombs fool it
   if (bot.goldTry && e.goldAt != null && now >= e.goldAt) { bot.goldTry = false; e.jerk(now); }
   e.strikes.forEach((s, n) => { if (bot.tries[n] && now >= s.t) { bot.tries[n] = false; if (e.strike(now)) bot.sent.push({ atk: s.kind, n }); } });
   e.update(now); e.life = Math.max(e.life, 5);      // a bot always plays to the end, so there is always a whole song to practise on
@@ -3268,7 +3369,8 @@ function botStep(bot, now) {
 function botJoin(p, d, notes, spot) {
   const bot = botMake(d.bot, notes, p.keySize, p.engine.goldAt, d.battle && p.engine.tiles.length ? battleBars(p, spot) : []), stats = () => duelStats({ engine: bot.e });
   const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
-  const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, battle: 1 }), 200);
+  const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, battle: 2 }), 200);
+    if (m.atk === 'bombs') bot.e.bombs = bombs({ engine: bot.e, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats }, songNow());
     if (m.atk && ATTACKS[m.atk]) { const from = songNow() + ATK_WARN; bot.hex = { kind: m.atk, from, until: from + ATTACKS[m.atk].ms }; if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
     if (m.dead) setTimeout(() => duelGot({ end: 1, r: stats() }), 0); };
   const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); d.lastAt = Date.now(); if (!p.source || p.over || done) return;
@@ -3276,7 +3378,7 @@ function botJoin(p, d, notes, spot) {
     if (now > end) { done = true; duelGot({ done: 1, r: stats() }); } else if (Date.now() - told > 200) { told = Date.now(); duelGot({ s: bot.e.score }); } }, 25);
   d.ch = { readyState: 'open', send: text => hear(JSON.parse(text)), close: () => clearInterval(timer) };
 }
-const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Violet bars come down with an attack on them. Jerk your phone as one crosses the line to send it.</div>';
+const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Violet bars come down with an attack on them. Jerk your phone as one crosses the line to send it.</div><div class="dim" style="margin-top:8px;text-align:center;line-height:1.4;color:#ffd23c">Battles have fast flashing lights, which can cause seizures in some people. You can turn flashing off in Settings.</div>';
 // ---- Battle 1v1: bars come down that carry an attack. A jerk of the phone as one crosses the line sends it to the other player.
 const ATTACKS = {
   blackout: { name: 'Blackout', ms: 5000, icon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' },
@@ -3284,6 +3386,11 @@ const ATTACKS = {
   tiny: { name: 'Tiny tiles', ms: 10000, icon: 'M5 10.5h14v3H5zM12 9 8.5 4.5h7zM12 15l-3.500 4.500h7z' },
   surge: { name: 'Speed surge', ms: 10000, icon: 'M5 4h4l3 4 3-4h4l-7 8.500zM5 11.500h4l3 4 3-4h4L12 20z' },
   tilt: { name: 'Tilt', ms: 10000, icon: 'M3 15.500 20.300 6.500l1 2.600L4 18.100zM5 5h5v2.200H7.200V10H5zM19 20h-5v-2.200h2.800V15H19z' },
+  mirror: { name: 'Mirror', ms: 10000, since: 2, icon: 'M11 3h2v18h-2zM9 6v12H2zM15 6v12h7zM17 14.500v1.500h1.700z' },
+  bombs: { name: 'Bomb tiles', ms: 10000, since: 2, icon: 'M10.500 8a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM13.500 6l2.500 2.500 1.200-1.200-2.500-2.500zM18 2l.7 2.300L21 5l-2.300.7L18 8l-.7-2.300L15 5l2.300-.7z' },
+  muffle: { name: 'Muffle', ms: 10000, since: 2, icon: 'M12 2c4 5 6.500 8.500 6.500 12.500a6.500 6.500 0 0 1-13 0C5.500 10.500 8 7 12 2zM8 14.500a4 4 0 0 0 4 4v-1.600a2.400 2.400 0 0 1-2.400-2.400z' },
+  strobe: { name: 'Strobe', ms: 10000, since: 2, icon: 'M13.500 2 4 13.500h6L8.500 22 19 9.500h-6.500z' },
+  flash: { name: 'Flashbang', ms: 2000, since: 2, icon: 'M12 7.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4zM4.900 3.500l2.800 2.800-1.400 1.400-2.800-2.800zM17.700 16.300l2.800 2.800-1.400 1.400-2.800-2.800zM19.100 3.500l1.400 1.400-2.800 2.800-1.400-1.400zM6.300 16.300l1.400 1.400-2.800 2.800-1.400-1.400z' },
 };
 const ATK_WARN = 1000, ATK_FIRST = [18000, 45000], ATK_GAP = [45000, 115000], ATK_COLOR = '#c46bff';
 for (const k in ATTACKS) ATTACKS[k].path = new Path2D(ATTACKS[k].icon);
@@ -3296,7 +3403,7 @@ function battleBars(p, gold) {
     let pool = p.beats.filter(fine); if (!pool.length) for (let b = lo; b <= hi; b += 500) if (fine(b)) pool.push(b);
     if (!pool.length) return out;
     from = Math.round(pool[Math.floor(Math.random() * pool.length)]);
-    const kinds = Object.keys(ATTACKS).filter(k => k !== was); was = kinds[Math.floor(Math.random() * kinds.length)];
+    const kinds = Object.keys(ATTACKS).filter(k => k !== was && !(was === 'flash' && k === 'strobe') && !(was === 'strobe' && k === 'flash')); was = kinds[Math.floor(Math.random() * kinds.length)];
     out.push({ t: from, kind: was, state: 0, at: 0 });
   }
 }
@@ -3313,9 +3420,17 @@ function battleHit(p, kind, n) {
   const d = p.duel, A = Object.prototype.hasOwnProperty.call(ATTACKS, kind) && ATTACKS[kind];
   if (!d.battle || !A || !Number.isInteger(n) || n < 0 || n > 40 || (d.took || (d.took = new Set())).has(n) || d.me.state !== 'playing') return;
   d.took.add(n);
-  const now = songNow(), from = now + ATK_WARN, x = p.hex = { kind, from, until: from + A.ms, seen: performance.now(), way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
+  const now = songNow(), from = now + ATK_WARN;
+  if (kind === 'bombs') { p.engine.bombs = bombs(p, now); return; }      // no warning of any kind
+  const x = p.hex = { kind, from, until: from + A.ms, seen: performance.now(), way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
   if (kind === 'tiny') { p.engine.tinyFrom = from; p.engine.tinyUntil = x.until; }
   if (kind === 'ghosts') x.decoys = decoys(p, from, x.until);
+  if (kind === 'mirror') { x.from = calmAt(p, from + FLIP / 2) - FLIP / 2; x.until = calmAt(p, x.from + A.ms - FLIP / 2) + FLIP / 2; }
+  if (kind === 'muffle' || kind === 'flash') {
+    const t = ctx.currentTime, secs = ms => ms / 1000 / p.rate, on = t + secs(from - now), off = t + secs(x.until - now);
+    p.wet = kind === 'flash' ? { on, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on, off, in: 0.4, out: 0.6, low: 420 }; try { sink(p); } catch (e) {}
+    if (kind === 'flash') blastSound(true, on, 2.4);
+  }
   if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
 }
 /** Tiles, holds and slides that are not there: they come in from the top in free spots and are gone halfway down. */
@@ -3332,6 +3447,32 @@ function decoys(p, from, until) {
     }
   return out;
 }
+/** Bomb tiles for the next ten seconds: they come in from the top, on the beat, in free spots among the real ones, and look much like them. */
+function bombs(p, now) {
+  const e = p.engine, out = [], tall = Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 40, from = now + p.approach + 100, until = from + ATTACKS.bombs.ms, on = [];
+  e.laneMs = W / LANES / (H * p.line / p.approach);
+  p.beats.forEach((b, i) => { on.push(b); if (i + 1 < p.beats.length) on.push((b + p.beats[i + 1]) / 2); }); let spots = on.filter(t => t >= from && t <= until); if (!spots.length) for (let t = from; t < until; t += 400) spots.push(t);
+  let next = from;
+  for (const t of spots.sort((a, b) => a - b)) {
+    if (t < next || (e.tiles.length && t > e.tiles[e.tiles.length - 1].t)) continue;
+    // A lane with no real tile near enough for a tap meant for one to be taken for the other: as clear as it can be.
+    for (const room of [440, 330, 240].map(r => Math.max(r * e.stretch, tall))) {
+      const free = [0, 1, 2, 3].filter(l => !e.tiles.some(k => k.t - room < t && k.t + k.hold + room > t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to)));
+      if (!free.length) continue;
+      const lane = free[Math.floor(Math.random() * free.length)]; out.push({ t, lane, to: lane, hold: 0, slide: false, state: PENDING, at: 0, held: 0, wiggleRate: 0, wiggleAt: -1e5, bomb: true }); next = t + 900 + Math.random() * 1100; break;
+    }
+  }
+  return out;
+}
+const FLIP = 600;      // how long a mirror takes to turn the board over
+/** The calmest moment to turn the board over, from [at] to 1.5 seconds later: with no slide under way, and as few tiles as can be. */
+function calmAt(p, at) {
+  let best = at, least = 1e9;
+  for (let t = at; t <= at + 1500; t += 50) { let n = 0; for (const k of p.engine.tiles) { if (k.t > t + 400) break; if (k.slide && k.t + k.hold > t - 400) n += 5; else if (Math.abs(k.t - t) < 350) n++; } if (n < least) { least = n; best = t; } }
+  return best;
+}
+/** Under a mirror: 1 as usual, -1 left and right changed over, and in between while the board turns. */
+const flipOf = (p, now) => { const k = hexed(p, 'mirror', now, FLIP); return k ? 1 - 2 * k : 1; };
 const eased = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); };
 /** How strongly the attack [kind] is at work right now, 0 to 1, easing in and out over [ms]. */
 const hexed = (p, kind, now, ms) => p.hex && p.hex.kind === kind ? Math.min(eased((now - p.hex.from) / ms), eased((p.hex.until - now) / ms)) : 0;
@@ -3430,9 +3571,10 @@ async function duelLineUp(p) {
   }, 250);
   if (d.live) {
     shade(`<h2>${d.battle ? 'Battle 1v1' : '1v1'}</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`);
-    duelSend({ loaded: 1, battle: 1 }); await till(() => d.themLoaded, 12000);
+    duelSend({ loaded: 1, battle: 2 }); await till(() => d.themLoaded, 12000);
     if (d.host) duelSend({ go: 1 }); else await till(() => d.go, 3000);
     if (d.battle && !d.themBattle) { p.engine.strikes = []; d.note = d.oppName + ' has an older version: no attacks'; }
+    else if (d.battle && d.themBattle < 2) { const old = Object.keys(ATTACKS).filter(k => !ATTACKS[k].since); for (const s of p.engine.strikes) if (ATTACKS[s.kind].since) s.kind = old[Math.floor(Math.random() * old.length)]; }      // their version knows only the first five
     else if (d.battle && !p.engine.strikes.length) d.note = 'This song is too short for attacks';
   }
   if (d.ended) return false;
@@ -3443,7 +3585,7 @@ async function duelLineUp(p) {
 function duelGot(m) {
   const p = play, d = p && p.duel; if (!d || d.ended) return;
   d.lastAt = Date.now();
-  if (m.loaded) { d.themLoaded = true; d.themBattle = !!m.battle; } if (m.atk) battleHit(p, m.atk, m.n); if (m.go) d.go = true;
+  if (m.loaded) { d.themLoaded = true; d.themBattle = +m.battle || 0; } if (m.atk) battleHit(p, m.atk, m.n); if (m.go) d.go = true;
   if (m.s != null && d.them.state === 'playing') d.them.score = +m.s || 0;
   const state = m.dead ? 'dead' : m.left ? 'left' : m.done ? 'done' : m.end ? 'won' : null;
   if (m.r && typeof m.r === 'object' && (state || !d.them.stats)) { const r = {}; for (const k of ['score', 'accuracy', 'stars', 'streak', 'perfect', 'great', 'good', 'missed', 'wrong', 'life', 'far']) if (Number.isFinite(+m.r[k])) r[k] = +m.r[k]; d.them.stats = r; d.them.score = r.score || 0; }
@@ -3762,6 +3904,7 @@ $('tutorial').onclick = tutorialStart;
 $('faceChange').onclick = () => showFace(false);
 if (!navigator.vibrate) $('buzzRow').closest('.set').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
+$('flash').checked = prefs.flash; $('flash').onchange = ev => { prefs.flash = ev.target.checked; };
 $('duck').checked = prefs.duck; $('duck').onchange = ev => { prefs.duck = ev.target.checked; };
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
