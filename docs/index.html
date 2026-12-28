@@ -645,7 +645,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 118;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 119;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2749,6 +2749,8 @@ function duelsShow() {
   $('duelInN').textContent = inc.length + ' of ' + DUEL_MOST; $('duelOutN').textContent = out.length + ' of ' + DUEL_MOST;
 }
 const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
+// Coming into 1v1 from outside it (not when stepping back from its own screens): for now, a word of warning every time.
+function enterDuels() { showDuels(); if (!$('askBox').classList.contains('on')) askBox('1v1 is in development', 'This mode is still being worked on, so expect bugs.', 'Got it'); }
 function showDuels(note) { show('duels'); $('duelNote').textContent = note || ''; duelBadge(); duelsShow(); duelsLook(); pushShow(); }
 
 // ---- Notifications. This page cannot send any itself, so the PC helper does: a phone that allows them
@@ -2823,9 +2825,9 @@ function showPerm() {
     paint(); };
 }
 // Tapping a notification opens the 1v1 screen.
-const fromNote = () => { if (signedIn() && !play && !$('room').classList.contains('on')) showDuels(); };
+const fromNote = () => { if (signedIn() && !play && !$('room').classList.contains('on')) enterDuels(); };
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.open === '1v1') fromNote(); if (ev.data && ev.data.news) duelWatch(true); });
-$('openDuel').onclick = () => showDuels();
+$('openDuel').onclick = enterDuels;
 $('duelsBack').onclick = showHome;
 for (const id of ['duelIn', 'duelOut']) $(id).onclick = ev => { const at = ev.target.closest('.rank[data-dir]'), d = at && duels.find(x => x.dir === at.dataset.dir); if (d) showRoom(d); };
 // Setting one up: who, which song, which difficulty. Then the invite goes into both players' queues.
@@ -3637,7 +3639,7 @@ async function boot() {
   if (!(q0.get('url') || q0.get('text') || q0.get('title')) && firstTest()) return;     // every fresh open starts with the tap test
   await showHome();
   setTimeout(splitSongs, 3000);      // songs saved before the sound was kept apart are moved over, quietly
-  if (/[?&]open=1v1/.test(location.search)) { history.replaceState(null, '', location.pathname); showDuels(); }      // opened from a notification
+  if (/[?&]open=1v1/.test(location.search)) { history.replaceState(null, '', location.pathname); enterDuels(); }      // opened from a notification
   // Shared to Cobra Keys from Spotify or YouTube (Android, once the app is on the home screen).
   const q = new URLSearchParams(location.search), shared = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
   if (shared) { history.replaceState(null, '', location.pathname); addFromLink(shared); }
