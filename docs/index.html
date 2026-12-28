@@ -152,7 +152,7 @@
 <body>
 
 <div id="home" class="screen on">
-  <div class="top" style="gap:8px"><h1 style="flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:190px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Genre<select id="genre" title="Genre" style="position:absolute;inset:0;width:100%;height:100%;max-width:none;opacity:0;padding:0;border:0;font-size:16px"></select></label><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
+  <div class="top" style="gap:8px"><h1 style="flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Genre<select id="genre" title="Genre" style="position:absolute;inset:0;width:100%;height:100%;max-width:none;opacity:0;padding:0;border:0;font-size:16px"></select></label><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
   <input type="file" id="file" multiple hidden>
@@ -238,7 +238,7 @@
 <div id="signin" class="screen">
   <h1>Cobra Keys</h1>
   <div class="dim">Sign in with the invite you were given. Opening the invite link fills this in for you.</div>
-  <label>Name</label><input id="nameIn" type="text" autocapitalize="off" autocomplete="off">
+  <label>Name (up to 9 characters)</label><input id="nameIn" type="text" maxlength="9" autocapitalize="off" autocomplete="off">
   <label>Key (or paste the whole invite link)</label><input id="keyIn" type="text" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
   <input id="repoIn" type="hidden">
   <button id="signGo" style="margin-top:16px">Sign in</button>
@@ -330,7 +330,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 59;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 60;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -611,7 +611,7 @@ async function tree() {
   return out;
 }
 async function signIn(name, key, repoName) {
-  key = (key || '').trim(); name = (name || '').trim().slice(0, 24);
+  key = (key || '').trim(); name = (name || '').trim().slice(0, 9).trim();     // nine characters fit beside the logo on every phone
   if (!key) throw new Error('fill in the key');
   if (!name) throw new Error('choose a name. It is how your scores will be told apart from other players');
   if (repoName && repoName.trim()) localStorage.repo = repoName.trim(); else localStorage.removeItem('repo');
@@ -1547,7 +1547,8 @@ async function homeAgain() { if ($('home').classList.contains('on') && !play) aw
 async function showHome() { show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); }
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
 async function listSongs() {
-  $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());     // the way into Settings
+  $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());
+  { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
   const every = (await allSongs()).sort(byTitle);   // always in alphabetical order
   // The Genre button: All, then the genres that have songs.
   const have = GENRES.filter(g => every.some(x => (x.genre || 'Other') === g)), pick = have.includes(localStorage.genre) ? localStorage.genre : 'All';
