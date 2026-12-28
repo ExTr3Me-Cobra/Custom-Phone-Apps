@@ -665,7 +665,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 144;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 145;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2463,7 +2463,7 @@ function draw(p, now) {
     }
   }
   flat();
-  drawWater(p, now, safeTop + 122, clock);
+  drawWater(p, now, safeTop + 122, clock); drawSurge(p, now, clock);
   { const dark = hexed(p, 'blackout', now, 180), low = Math.min(H / 2, hitY - bigH); if (dark) { g.globalAlpha = dark; g.fillStyle = '#000'; g.fillRect(0, 0, W, low); g.globalAlpha = 1; } }      // a blackout: the top half of the screen
   const y0 = safeTop;
   g.fillStyle = 'rgba(10,15,12,.85)'; g.fillRect(0, 0, W, y0 + 84);
@@ -2589,6 +2589,27 @@ function drawWater(p, now, top, clock) {
     const bx = (k * 71.3 + 20) % W + Math.sin(clock * 0.002 + k * 2.3) * 9; g.strokeStyle = 'rgba(210,242,255,.6)'; g.lineWidth = 1.4; circle(bx, by, size, true); g.fillStyle = 'rgba(255,255,255,.65)'; circle(bx - size * 0.35, by - size * 0.35, Math.max(0.8, size * 0.2));
   }
   g.strokeStyle = 'rgba(225,248,255,.9)'; g.lineWidth = 3; g.beginPath(); for (let u = 0; u <= W + 12; u += 12) g.lineTo(u, wave(u, 1)); g.stroke();
+}
+/** A speed surge: electricity pours down both edges of the screen. */
+function drawSurge(p, now, clock) {
+  const full = hexed(p, 'surge', now, 300); if (!full) return;
+  const rnd = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); }, ROW = 26, buzz = Math.floor(clock / 45), wide = 34;
+  g.save(); g.lineJoin = 'bevel';
+  for (const side of [0, 1]) {
+    const X = v => side ? W - v : v, glow = g.createLinearGradient(X(0), 0, X(wide + 14), 0), beat = 0.75 + 0.25 * rnd(buzz + side * 50);
+    glow.addColorStop(0, `rgba(60,150,255,${0.6 * full * beat})`); glow.addColorStop(1, 'rgba(60,150,255,0)'); g.fillStyle = glow; g.fillRect(side ? W - wide - 14 : 0, 0, wide + 14, H);
+    for (let n = 0; n < 2; n++) {      // two bolts a side: their bends run down the screen, and they crackle as they go
+      const flow = clock * (0.75 + n * 0.3), shift = Math.floor(flow / ROW), off = flow % ROW, at = k => 3 + (wide - 8) * (0.18 + 0.34 * n) + (rnd((k - shift) * 3.7 + n * 91 + side * 17) - 0.5) * 22 + (rnd(k * 5.3 + buzz * 1.9 + n) - 0.5) * 7;
+      const bolt = new Path2D(); for (let k = -1; k * ROW + off < H + ROW; k++) { const x = X(Math.max(1, at(k))), y = k * ROW + off; if (k < 0) bolt.moveTo(x, y); else bolt.lineTo(x, y);
+        if (rnd((k - shift) * 9.1 + n * 7 + side) > 0.86) { bolt.lineTo(X(at(k) + 12 + 14 * rnd(k - shift)), y + 13); bolt.moveTo(x, y); } }      // a spark that forks off toward the board
+      g.globalAlpha = full; g.strokeStyle = 'rgba(70,160,255,.6)'; g.lineWidth = 6; g.stroke(bolt); g.strokeStyle = '#eef9ff'; g.lineWidth = 1.8; g.stroke(bolt);
+    }
+    for (let k = 0; k < 3; k++) {      // bright charges that race down
+      const y = (clock * (1.1 + k * 0.22) + k * 260 + side * 130) % (H + 160) - 80, tail = g.createLinearGradient(0, y - 90, 0, y + 6); tail.addColorStop(0, 'rgba(150,215,255,0)'); tail.addColorStop(1, 'rgba(230,248,255,.95)');
+      g.globalAlpha = full; g.fillStyle = tail; g.fillRect(X(6 + k * 4) - 2.5, y - 90, 5, 96);
+    }
+  }
+  g.restore();
 }
 /** A flashbang: white at once, over everything, which clears to leave the ghost of the last thing seen. */
 function drawFlash(p, now) {
@@ -3286,7 +3307,7 @@ function showRoom(d) {
   $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
     <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${isBattle(d) ? 'Battle 1v1' : 'Traditional 1v1'}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks)) + BATTLE_HOW : ''}
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
-    <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">The match starts once you are both ready and both on this screen. You stay ready when you go elsewhere in Cobra Keys, and you are called back when the other player is ready. Leaving or closing the app takes your ready away.</div>`;
+    <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">Leaving the app in any way cancels your ready up, including turning your screen off.</div>`;
   $('roomReady').onclick = async () => { const r = room; if (!r || r.started) return; if (r.ready) return roomUnready(false);
     if (!(await allSongs()).some(x => x.id === r.d.invite.song)) { r.note = 'This song is not on this phone yet. Open the main page and let it download, then come back.'; return roomSay(); }
     const at = Date.now(); readyOn.set(r.d.dir, { ready: at, sha: r.mineSha }); r.ready = true; r.note = ''; r.bothAt = 0; roomSay(); try { await roomWrite(r, { ready: at, here: at }); } catch (e) {} roomTick(); };
@@ -3427,7 +3448,7 @@ function botJoin(p, d, notes) {
     if (now > end) { done = true; duelGot({ done: 1, r: stats() }); } else if (Date.now() - told > 200) { told = Date.now(); duelGot({ s: bot.e.score }); } }, 25);
   d.ch = { readyState: 'open', send: text => hear(JSON.parse(text)), close: () => clearInterval(timer) };
 }
-const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Violet bars come down with an attack on them. Jerk your phone as one crosses the line to earn it. It waits in a bubble on the right side: tap the bubble to use it. After that, the others wait until it has run out.</div>';
+const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Jerk your device at the purple bars to earn attacks</div>';
 // ---- Battle 1v1: bars come down that carry an attack. A jerk of the phone as one crosses the line sends it to the other player.
 const ATTACKS = {
   blackout: { name: 'Blackout', ms: 5000, color: '#b9a6ff', icon: [['#fff', 'M1.500 12C4.500 7 8 4.800 12 4.800S19.500 7 22.500 12c-3 5-6.500 7.200-10.500 7.200S4.500 17 1.500 12z', 2], ['#fff', 'M12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z'], ['#1a0628', 'M4 2.500 20 21.500', 5], ['#ff4d5e', 'M4 2.500 20 21.500', 2.600]] },
