@@ -426,7 +426,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 82;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 83;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1917,7 +1917,7 @@ $('findBack').onclick = () => { $('findIn').blur(); showHome(); };
 const RANKS = [
   { title: 'Total Score', sub: 'Every best score added up' },
   { title: 'Most Games Played', sub: 'Finished games only' },
-  { title: 'Most Crowns Held', sub: 'Songs they lead' },
+  { title: 'Most Crowns Held', sub: 'Song crowns and difficulty crowns' },
 ];
 let rankAt = 0;
 function rankRows(i) {
@@ -1927,7 +1927,10 @@ function rankRows(i) {
   if (localStorage.who) P(me(), localStorage.who).name = localStorage.who;
   if (i === 0) { for (const id in board) for (const k in board[id]) if (!/^EASY/.test(k)) for (const o of board[id][k]) P(o.who).n += o.score; }
   else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier).length; }      // and this device's games not yet sent
-  else for (const id in board) { const top = topOf(id); if (top) P(top.who).n++; }
+  else for (const id in board) {      // a crown for each difficulty of each song a player leads, and one more for the song itself
+    const top = topOf(id); if (top) P(top.who).n++;
+    for (const k in board[id]) if (!/^EASY/.test(k)) { let best = null; for (const o of board[id][k]) if (!best || o.score > best.score) best = o; if (best) P(best.who).n++; }
+  }
   return Object.values(players).map(p => ({ ...p, name: p.name || p.who.replace(/(^|-)([a-z])/g, (m, a, c) => (a ? ' ' : '') + c.toUpperCase()) }))
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
 }
