@@ -393,10 +393,6 @@
   <div class="dim">A missed tile or a wrong tap makes the music dip and go dull for a moment, with a soft thud.</div>
   </div>
   <div class="set">
-  <label>This phone</label>
-  <div class="dim" id="phoneNote" style="line-height:1.5">Not measured yet.</div>
-  </div>
-  <div class="set">
   <label>Notifications</label>
   <div class="dim">This phone is told when someone invites you to a 1v1, and when the other player is ready and waiting for you.</div>
   <button class="line" id="pushSet" style="margin-top:8px">Turn on notifications</button>
@@ -521,6 +517,9 @@ async function store(mode, fn) {
 }
 const allSongs = () => store('readonly', s => s.getAll());
 const putSong = song => store('readwrite', s => s.put(song));
+/** Changes a saved song in one step: `change` gets the song as it is saved at that moment and gives back the new one (or nothing to leave it). */
+const patchSong = (id, change) => store('readwrite', s => { const r = s.get(id); r.onsuccess = () => { const now = r.result && change(r.result); if (now) s.put(now); }; });
+const bestOf = (a, b) => { const out = { ...(a || {}) }; for (const k in b || {}) if (!out[k] || b[k].score > out[k].score) out[k] = b[k]; return out; };
 const dropSong = id => store('readwrite', s => s.delete(id));
 
 function b64ToBytes(text) {
@@ -544,7 +543,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 107;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 108;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -571,7 +570,10 @@ const textBytes = text => new TextEncoder().encode(text);
 async function putFile(path, bytes, sha) {
   for (let turn = 0; ; turn++) {
     const r = await gh('/contents/' + path, { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: ' + path, branch: 'main', content: b64(bytes), sha }) });
-    if (r.status === 409 && turn < 5) { await new Promise(ok => setTimeout(ok, 600 + 400 * turn)); continue; }   // someone else wrote just now
+    if (r.status === 409 && turn < 5) {      // someone else wrote just now: after a second try, the file's newest mark is looked up
+      await new Promise(ok => setTimeout(ok, 600 + 400 * turn));
+      if (turn >= 1) try { const now = (await tree())[path]; if (now) sha = now; } catch (e) {}
+      continue; }
     if (r.status === 409) throw new Error('the library is busy, try again');
     return r.status === 422 ? null : (await r.json()).content.sha;
   }
@@ -704,7 +706,7 @@ async function people(t) {
     for (const k in far) if (!Number.isFinite(far[k]) || far[k] < 0 || far[k] > 5e7) delete far[k];
     for (const k in far) if (!best[k] || far[k] > best[k].score) { best[k] = { score: far[k], accuracy: (best[k] || {}).accuracy || 0, stars: (best[k] || {}).stars || 0 }; learnt = true; }
     for (const k in best) if (!(far[k] >= best[k].score)) news = true;
-    if (learnt) await putSong({ ...x, best });
+    if (learnt) await patchSong(x.id, cur => ({ ...cur, best: bestOf(cur.best, best) }));
     if (news) try {
       const doc = { name: localStorage.who || '', levels: now, best: Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.score])), at: Date.now(), era: ERA };
       // The file still holds bests from before the song was rebuilt: they are kept for lifetime stats before it is written over.
@@ -860,7 +862,7 @@ const settled = o => !!o && GENRES.includes(o.genre) && (o.genre !== 'Other' || 
 /** Writes a song's genre on this device and into its details in the library. */
 async function setGenre(id, genre, t, from) {
   const mark = { genre, genreV: from === 'hand' ? 9 : GENRE_V, genreFrom: from || 'hand' };
-  const x = (await allSongs()).find(o => o.id === id); if (x) await putSong({ ...x, ...mark });
+  await patchSong(id, cur => ({ ...cur, ...mark }));
   try {
     t = t || await tree(); const path = 'songs/' + id + '/meta.json'; if (!t[path]) return;
     const meta = await (await gh('/contents/' + path, { raw: true })).json();
@@ -878,14 +880,14 @@ async function genres(t) {
   let asked = 0;
   if (RENAMED[localStorage.genre]) localStorage.genre = named(localStorage.genre);
   for (let x of await allSongs()) {
-    if (RENAMED[x.genre]) { x = { ...x, genre: named(x.genre) }; await putSong(x); }
+    if (RENAMED[x.genre]) { x = { ...x, genre: named(x.genre) }; await patchSong(x.id, cur => ({ ...cur, genre: x.genre })); }
     const ms = t['songs/' + x.id + '/meta.json'];
     // The library's word comes first, and is read again whenever the song's details there change: a genre set on one device reaches the rest.
     if (ms && x.metaSeen !== ms) try {
       if (!metaCache.has(ms)) metaCache.set(ms, await (await gh('/contents/songs/' + x.id + '/meta.json', { raw: true })).json());
       const theirs = { ...metaCache.get(ms) }; theirs.genre = named(theirs.genre);
-      if (settled(theirs)) { await putSong({ ...x, genre: theirs.genre, genreV: theirs.genreV || GENRE_V, metaSeen: ms }); continue; }
-      await putSong({ ...x, metaSeen: ms });
+      if (settled(theirs)) { await patchSong(x.id, cur => ({ ...cur, genre: theirs.genre, genreV: theirs.genreV || GENRE_V, metaSeen: ms })); continue; }
+      await patchSong(x.id, cur => ({ ...cur, metaSeen: ms }));
     } catch (e) {}
     if (settled(x)) continue;
     if (genreTried.has(x.id) || asked >= 4) continue;
@@ -1485,7 +1487,7 @@ async function startPlay(song, diff) {
   song.decoded = buffer;
   if (!song.vol) song.vol = evenOut(buffer);      // every song plays at about the same loudness
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
-  if (song.lesson == null && song.fresh) { delete song.fresh; const x = (await allSongs()).find(x => x.id === song.id); if (x) { const { fresh, ...rest } = x; await putSong(rest); } }
+  if (song.lesson == null && song.fresh) { delete song.fresh; await patchSong(song.id, cur => { const { fresh, ...rest } = cur; return rest; }); }
   const rate = song.lesson == null && prefs.fast && !duel ? 1.5 : 1;
   if (rate !== 1 && !song.fast) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>');
@@ -1627,7 +1629,19 @@ function songNow() {
   const told = (ctx.outputLatency || ctx.baseLatency || 0) * 1000, since = ctx.currentTime - p.startAt;
   if (p.delay == null || (!p.delaySet && since > -0.4)) { p.delay = told; p.delaySet = since > -0.4; }
   p.delayLow = Math.min(p.delayLow == null ? told : p.delayLow, told); p.delayHigh = Math.max(p.delayHigh || 0, told);
-  return ((ctx.currentTime - p.startAt) * 1000 - p.delay - p.offset) * p.rate;
+  return ((soundClock() - p.startAt) * 1000 - p.delay - p.offset) * p.rate;
+}
+/** The sound clock, in seconds, made smooth. Many phones only move it on in steps of several thousandths of a
+ *  second, which at 120 pictures a second would show the same moment twice and then jump. So the phone's own
+ *  fine clock is used for the moments in between, kept in step with the sound clock (on average exactly where it
+ *  was), and set straight at once if the sound ever stalls or skips. */
+const tick = { gap: null, at: 0 };
+function soundClock() {
+  const fine = performance.now(), gap = ctx.currentTime * 1000 - fine;
+  if (tick.gap == null || Math.abs(gap - tick.gap) > 40 || fine - tick.at > 500) tick.gap = gap;
+  else tick.gap += (gap - tick.gap) * (1 - Math.exp(-(fine - tick.at) / 400));
+  tick.at = fine;
+  return (fine + tick.gap) / 1000;
 }
 function stopSound() { try { play.source.onended = null; play.source.stop(); } catch (e) {} }
 function pause() {
@@ -1684,7 +1698,7 @@ async function finish() {
   const passed = others.filter(o => o.score < e.score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score);
   if (p.duel) {} else if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
   else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
-  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true } }); const { decoded, fast, ...rest } = p.song; try { await putSong(rest); } catch (err) {} sync(); }
+  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => ({ ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } })); } catch (err) {} sync(); }
   if (p.duel) { duelMine('done'); return; }
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
   shade(`<h2>Song complete</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div><div class="stars">${stars}</div>
@@ -1746,8 +1760,12 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 // ---------------------------------------------------------------- drawing
 let W = 0, H = 0, DPR = 1;
+// How sharp the game is drawn, as a share of the screen's own sharpness. It only comes down when the phone cannot
+// keep up with its own screen (see keepPace), and stays down until the app is opened again.
+const SHARP = [1, 0.8, 0.65, 0.5];
+let sharp = Math.min(SHARP.length - 1, +sessionStorage.sharp || 0), pace = { tried: null, stuck: false };
 function resize() {
-  DPR = Math.min(3, window.devicePixelRatio || 1);
+  DPR = Math.min(3, window.devicePixelRatio || 1) * SHARP[sharp];
   W = canvas.clientWidth; H = canvas.clientHeight;
   canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
 }
@@ -1764,9 +1782,25 @@ function boostColor(clock, tileT, deep) {
   if (x > span) x = span * 2 - x;
   return hsv(88 + x, 0.8, deep ? 0.78 : 1);
 }
+/** Holds the game to the phone's own top rate (the highest it has ever been seen to redraw at). Every two seconds
+ *  of play the pictures drawn are counted. Short of the top rate, the game is drawn a step less sharp, which is
+ *  what costs a phone the most. If that did not help, something outside the game holds the rate down (a battery
+ *  saver, the browser): the sharpness is put back and left alone. */
+function keepPace(p, clock) {
+  const f = p.pace || (p.pace = { last: clock, n: 0, sum: 0, skip: 2 }), gap = clock - f.last; f.last = clock;
+  if (gap > 0 && gap < 250) { f.n++; f.sum += gap; }
+  if (f.sum < 2000) return;
+  const fps = f.n * 1000 / f.sum, top = phone.hzMax || 60; f.n = 0; f.sum = 0;
+  if (f.skip > 0) { f.skip--; return; }      // the first seconds of a song, and the ones after a change, are not judged
+  const set = to => { sharp = to; sessionStorage.sharp = to; resize(); f.skip = 1; };
+  if (fps >= top * 0.93) { pace.tried = null; return; }
+  if (pace.tried) { const t = pace.tried; pace.tried = null; if (fps < t.fps * 1.08) { pace.stuck = true; set(t.was); } return; }
+  if (!pace.stuck && sharp < SHARP.length - 1) { pace.tried = { was: sharp, fps }; set(sharp + 1); }
+}
 function frame() {
   const p = play; if (!p || p.paused || p.over) return;
   const now = songNow(), e = p.engine;
+  keepPace(p, performance.now());
   e.update(now);
   // A short buzz on a mistake: a tile that slipped past, or a wrong tap.
   const bad = e.missedTiles + e.wrongTaps;
@@ -1783,12 +1817,14 @@ function draw(p, now) {
   const laneW = W / LANES, hitY = H * p.line, pxPerMs = hitY / p.approach;
   const bigH = Math.min(H * 0.12, laneW * 1.2), tapH = bigH * p.keySize, pad = 3, corner = 10;
   const keyHue = p.theme[0], bgHue = p.theme[1];
-  const key = hsv(keyHue, 0.78, 0.92), keyDeep = hsv(keyHue, 0.82, 0.68);
-  const slideHue = [165, 120, 210, 90, 250].map(d => (keyHue + d) % 360).find(h => h >= 95 && h <= 335);
+  // Colours and the background that stay the same for the whole song are worked out once (and again if the screen changes).
+  let k = p.look; if (!k || k.h !== H || k.dpr !== DPR) { const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, hsv(bgHue, 0.6, 0.2)); bg.addColorStop(1, hsv(bgHue, 0.65, 0.05));
+    k = p.look = { h: H, dpr: DPR, bg, key: hsv(keyHue, 0.78, 0.92), keyDeep: hsv(keyHue, 0.82, 0.68), line: hsv(keyHue, 0.78, 0.92, 0.55), thick: prefs.thick,
+      slideHue: [165, 120, 210, 90, 250].map(d => (keyHue + d) % 360).find(h => h >= 95 && h <= 335) }; }
+  const key = k.key, keyDeep = k.keyDeep, slideHue = k.slideHue;
   const boost = e.boosted(now);
 
-  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, hsv(bgHue, 0.6, 0.2)); bg.addColorStop(1, hsv(bgHue, 0.65, 0.05));
-  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.fillStyle = k.bg; g.fillRect(0, 0, W, H);
   if (boost && e.mult >= 4) {       // x4: the background becomes a rainbow that keeps rolling down the screen (gold, when it runs too, is laid over it)
     const rb = g.createLinearGradient(0, 0, 0, H), roll = clock * 0.09;
     for (let k = 0; k <= 6; k++) rb.addColorStop(k / 6, hsv(((roll - k * 60) % 360 + 360) % 360, 0.85, 0.42));
@@ -1837,13 +1873,15 @@ function draw(p, now) {
     if (age >= 0 && age <= 220) { g.fillStyle = e.flashBad[l] ? RED(0.16 * (1 - age / 220)) : hsv(keyHue, 0.78, 0.92, 0.16 * (1 - age / 220)); g.fillRect(l * laneW, 0, laneW, H); }
   }
   g.fillStyle = 'rgba(255,255,255,.19)'; for (let l = 1; l < LANES; l++) g.fillRect(l * laneW - 0.5, 0, 1, H);
-  g.fillStyle = hsv(keyHue, 0.78, 0.92, 0.55); g.fillRect(0, hitY - prefs.thick / 2, W, prefs.thick);
+  g.fillStyle = k.line; g.fillRect(0, hitY - k.thick / 2, W, k.thick);
 
   // Beat lines: one for every beat, a brighter one where a bar starts.
   const firstT = e.tiles.length ? e.tiles[0].t : 0;
-  for (let i = 0; i < p.beats.length; i++) {
-    const y = hitY - (p.beats[i] - now) * pxPerMs;
-    if (y < 0 || y > H) continue;
+  const beats = p.beats, below = now - (H - hitY) / pxPerMs; let bf = p.beatFrom || 0;      // only the beats on screen are looked at
+  while (bf > 0 && beats[bf - 1] >= below) bf--; while (bf < beats.length && beats[bf] < below) bf++; p.beatFrom = bf;
+  for (let i = bf; i < beats.length; i++) {
+    const y = hitY - (beats[i] - now) * pxPerMs;
+    if (y < 0) break; if (y > H) continue;
     const barStart = ((i - p.bar[1]) % p.bar[0] + p.bar[0]) % p.bar[0] === 0;
     g.fillStyle = WHITE(barStart ? 0.3 : 0.12); g.fillRect(0, y - (barStart ? 1 : 0.5), W, barStart ? 2 : 1);
   }
@@ -1894,8 +1932,8 @@ function draw(p, now) {
 
   // Hit effects on the line: a ring in the key's colour; for a Perfect a gold burst with a beam and sparks.
   while (p.seen < e.sparks.length) { const s = e.sparks[p.seen++]; p.bursts.push({ lane: s[0], judge: s[1], at: clock }); }
-  p.bursts = p.bursts.filter(b => clock - b.at < (b.judge === 1 ? 430 : 280));
-  for (const b of p.bursts) {
+  while (p.bursts.length && clock - p.bursts[0].at >= 430) p.bursts.shift();
+  for (const b of p.bursts) { if (clock - b.at >= (b.judge === 1 ? 430 : 280)) continue;
     const perfect = b.judge === 1, q = (clock - b.at) / (perfect ? 430 : 280), cx = (b.lane + 0.5) * laneW, out = 1 - (1 - q) * (1 - q);
     if (perfect) {
       for (let k = 0; k < 8; k++) { g.fillStyle = GOLD(0.26 * (1 - q) * (8 - k) / 8); g.fillRect(b.lane * laneW, hitY - (k + 1) * H * 0.055, laneW, H * 0.055); }
@@ -2333,13 +2371,14 @@ let duels = stored('duels', []);      // this player's 1v1s, newest first: { dir
 let duelNext = null, room = null;     // the match the next game belongs to; the 1v1 that is open on screen
 const duelDocs = new Map();
 async function dropFile(path, sha) { if (sha) try { await gh('/contents/' + path, { method: 'DELETE', ok: [404, 409, 422], body: JSON.stringify({ message: 'Cobra Keys: delete ' + path, branch: 'main', sha }) }); } catch (e) {} }
-async function duelDrop(dir) { try { const t = await tree(); await dropFile(dir + '/invite.json', t[dir + '/invite.json']); for (const path in t) if (path.startsWith(dir + '/') && !path.endsWith('/invite.json')) await dropFile(path, t[path]); } catch (e) {} }
+const dropping = new Set();
+async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir); setTimeout(() => dropping.delete(dir), 60000); try { const t = await tree(); await dropFile(dir + '/invite.json', t[dir + '/invite.json']); for (const path in t) if (path.startsWith(dir + '/') && !path.endsWith('/invite.json')) await dropFile(path, t[path]); } catch (e) {} }
 const duelBadge = () => { const n = duels.filter(d => d.to === me()).length; $('duelBadge').textContent = n || ''; $('duelBadge').style.display = n ? 'flex' : 'none'; $('openDuel').classList.toggle('hot', n > 0); };
 async function duelsRead(t) {
-  const list = [];
+  const list = [], done = stored('duelDone', []);
   for (const path in t) {
     const m = DUEL_DIR.exec(path); if (!m || (m[2] !== me() && m[3] !== me())) continue;
-    if (stored('duelDone', []).includes('duels/' + m[1])) { duelDrop('duels/' + m[1]); continue; }      // played already: its files were still there
+    if (done.includes('duels/' + m[1])) { duelDrop('duels/' + m[1]); continue; }      // played already: its files were still there
     try { if (!duelDocs.has(t[path])) duelDocs.set(t[path], await (await gh('/contents/' + path, { raw: true })).json()); } catch (e) { continue; }
     const inv = duelDocs.get(t[path]); if (!inv || typeof inv !== 'object' || typeof inv.key !== 'string' || typeof inv.song !== 'string') continue;      // not an invite
     list.push({ dir: 'duels/' + m[1], from: m[2], to: m[3], invite: inv });
@@ -2905,7 +2944,7 @@ $('openSettings').onclick = () => {
   motionPeak = 0; clearInterval(motionTimer); motionTimer = setInterval(motionShow, 120); setTimeout(motionShow, 0);
   showProud();
   $('rebuildAll').closest('.set').style.display = boss() ? '' : 'none';     // Cobra only
-  show('settings'); pushShow(''); if (!play) learnPhone(); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
+  show('settings'); pushShow(''); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
   $('myFace').src = faceOf(me());
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {
@@ -3273,14 +3312,9 @@ async function learnPhone() {
   if (!out.system) { const m = /Android ([\d]+)/.exec(ua) || /OS (\d+)[_\d]* like Mac/.exec(ua); out.system = m ? (/Android/.test(ua) ? 'Android ' : 'iOS ') + m[1] : ''; }
   out.screen = Math.round(screen.width * (devicePixelRatio || 1)) + ' x ' + Math.round(screen.height * (devicePixelRatio || 1)); out.cores = navigator.hardwareConcurrency || 0; out.memory = navigator.deviceMemory || 0;
   const hz = await measureRate(); if (hz) { out.hz = hz; out.hzMax = Math.max(hz, out.hzMax || 0); }
-  phone = out; keep('phone', phone); phoneShow();
+  phone = out; keep('phone', phone);
 }
-function phoneShow() {
-  const p = phone, parts = [[p.model, p.system].filter(Boolean).join(' · '), p.screen ? 'Screen ' + p.screen : '', p.cores ? p.cores + ' processor cores' + (p.memory ? ', about ' + p.memory + ' GB memory' : '') : '',
-    p.hz ? 'Redraws ' + p.hz + ' times a second right now' + (p.hzMax > p.hz ? ', ' + p.hzMax + ' at its fastest so far' : p.hzMax ? ' (the fastest seen)' : '') : ''].filter(Boolean);
-  $('phoneNote').innerHTML = parts.map(esc).join('<br>') || 'Not measured yet.';
-}
-phoneShow(); setTimeout(() => { if (!play && !document.hidden) learnPhone(); }, 2500);
+setTimeout(() => { if (!play && !document.hidden) learnPhone(); }, 2500);
 for (const id of ['home', 'settings', 'signin', 'sheet']) { const v = document.createElement('div'); v.className = 'ver'; v.textContent = 'Version ' + VERSION; $(id).appendChild(v); }
 boot();
 lookForUpdate();
