@@ -65,7 +65,7 @@
   #pickBar button { width: auto; flex: none; margin: 0; padding: 8px 14px; }
   #home.picking #pickBar { display: flex; }
   #home.proudly #pickBar { border-color: #f5d547; background: #1d1806; }
-  #sheet.picking :is(#remove, #ghostBtn, #ghostNote, #rate, #sources, #rebuildOne, #accOne) { display: none !important; }
+  #sheet.picking :is(#remove, #ghostBtn, #ghostNote, #sources, #rebuildOne, #accOne) { display: none !important; }
   #home.proudly #plus { display: none !important; }
   #home.picking #openDuel, #home.picking #openRanks, #home.picking #openSettings, #home.picking .row button { display: none !important; }
   @keyframes flameA { 0% { transform: scale(1, 1) skewX(-3deg); } 100% { transform: scale(.94, 1.1) skewX(4deg); } }
@@ -81,8 +81,10 @@
   .rank b small { display: block; font-size: 12px; font-weight: 500; color: #9fb0a7; overflow: hidden; text-overflow: ellipsis; }
   #armsAll { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
   .arm { background: #14201a; border: 2px solid #26382e; border-radius: 16px; color: #cfdad3; font-weight: 700; }
-  #armsAll .arm { margin: 0; padding: 9px 1px 7px; font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .arm:disabled { opacity: .3; filter: grayscale(1); }
+  #armsAll .arm { margin: 0; padding: 8px 1px 2px; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .arm.off { opacity: .3; filter: grayscale(1); }
+  .many { display: flex; align-items: center; width: 100%; margin-top: 1px; } .many b { flex: 1; text-align: center; font-size: 15px; }
+  .many button { flex: 1.2; margin: 0; padding: 0; height: 30px; background: none; color: #2ee66b; font-size: 22px; line-height: 1; font-weight: 700; } .many button:disabled { opacity: .3; color: #cfdad3; }
   .step { width: 42px; height: 42px; margin: 0; padding: 0; border-radius: 50%; font-size: 24px; line-height: 1; flex: none; } .step:disabled { opacity: .3; }
   .arm.on { border-color: #2ee66b; background: rgba(46,230,107,.14); color: #fff; }
   .arm svg { flex: none; background: #160624; border-radius: 50%; padding: 7px; }
@@ -427,7 +429,7 @@
   <label>Sound timing: <span id="offsetV"></span></label>
   <input type="range" id="offset" min="-300" max="400" step="5">
   <div class="dim">If tiles reach the line before you hear the note (common with Bluetooth earbuds), slide right. If they arrive after it, slide left.</div>
-  <button class="line" id="tapTest" style="margin-top:10px">Set it with a tap test</button>
+  <button class="line" id="tapTest" style="margin-top:10px">Audio Sync Test</button>
   </div>
   <div class="set">
   <label id="buzzRow" style="margin-top:18px"><input type="checkbox" id="buzz" style="width:auto;margin-right:8px">Buzz on a mistake</label>
@@ -510,6 +512,7 @@
   <h1>Audio Sync Test</h1>
   <div style="line-height:1.4"><b>This is the single most important screen you'll ever see.</b></div>
   <div class="dim" style="margin-top:8px;line-height:1.4">This determines how your presses sync to the song you're hearing. This needs to occasionally be resynced if you feel things aren't lining up. This test also needs to be redone if you change audio outputs: phone speaker vs ear buds vs headphones etc. All of those devices have different audio latency.</div>
+  <div style="margin-top:12px;line-height:1.4">Whenever you are ready, tap 20 times in a row in sync to the audio clicking.</div>
   <button id="tapPad" style="flex:0 1 38vh;min-height:150px;margin:16px 0;font-size:22px">Start</button>
   <div class="dim" id="tapNote" style="line-height:1.4"></div>
   <button id="tapDone" hidden>Continue</button>
@@ -667,7 +670,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 148;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 149;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1848,7 +1851,7 @@ function goldSpot(p) {
 }
 async function startPlay(song, diff) {
   hush(); if (!queue.length) queueNotes = [];
-  const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 is always at normal speed
+  const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 has the speed its invite says
   show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1875,7 +1878,7 @@ async function startPlay(song, diff) {
   if (!song.vol) song.vol = evenOut(buffer);      // every song plays at about the same loudness
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
   if (song.lesson == null && song.fresh) { delete song.fresh; await patchSong(song.id, cur => { const { fresh, ...rest } = cur; return rest; }); }
-  const rate = song.lesson == null && prefs.fast && !duel ? 1.5 : 1;
+  const rate = song.lesson == null && (duel ? FAST_KEY.test(duel.key) : prefs.fast) ? 1.5 : 1;
   let ghost = null;      // no answer within a few seconds, or no connection: the song is played without
   if (song.lesson == null && !duel && ghostOn()) try { ghost = await Promise.race([ghostFor(song, diff + (rate === 1 ? '' : '@1.5')), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
   if (rate !== 1 && !song.fast) {
@@ -2936,7 +2939,7 @@ function showSheet(s) {
     b.innerHTML = `<span>${LABEL[d]}</span><span class="lead">${lead ? crowned(lead, 26) + '<em>' + lead.score + '</em>' : ''}</span>` +
       `<small>${lead && lead.who === me() ? (lead.second ? '2nd Best<b>' + `<img class="mini" src="${faceOf(lead.second.who)}" title="${esc(lead.second.name)}" alt="">` + lead.second.score + '</b>' : '')
         : best ? 'Your Best<b>' + best.score + '</b>' : ''}</small><small class="tiles"><b>${notes.length}</b>tiles</small>`;
-    b.onclick = inviting ? () => (picking && picking.battle ? showArms(s, d) : duelSong(s, d)) : () => startPlay(s, d);
+    b.onclick = inviting ? () => { const k = d + (prefs.fast ? '@1.5' : ''); if (picking && picking.battle) showArms(s, k); else duelSong(s, k); } : () => startPlay(s, d);
     $('diffs').appendChild(b);
   }
   $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal'); ghostShow(s);
@@ -3273,27 +3276,28 @@ $('pickStop').onclick = () => { if (picking && picking.proud) $('openSettings').
 function showArms(song, key) {
   const them = picking && picking.them; if (!them) return;
   const notes = (((song.levels || {}).levels || {})[key.split('@')[0]] || []).filter(n => n[0] >= FIRST_TILE_MS), usual = attacksFor(notes.length ? Math.max(...notes.map(n => n[0])) : 0), most = Math.min(ATK_MOST, usual * 2); let count = usual;
-  const picked = new Set(), bot = !!BOTS[them.who]; show('arms'); scrollTo(0, 0);
+  const picked = [], bot = !!BOTS[them.who]; show('arms'); scrollTo(0, 0);
   $('armsFor').textContent = song.title + ' · ' + keyName(key) + ' · against ' + them.name;
   $('armsRandom').innerHTML = '<svg viewBox="0 0 24 24" width="48" height="48"><path d="M4 4h16v16H4z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8.500 7a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM15.500 7a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM12 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM8.500 14a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM15.500 14a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3z" fill="#ffd23c"/></svg><span>Random<small style="display:block;font-weight:400;opacity:.8;margin-top:2px">Different for each player</small></span>';
-  $('armsAll').innerHTML = Object.keys(ATTACKS).map(k => `<button class="arm" data-k="${k}">${atkSvg(k, 48)}${ATTACKS[k].name}${ATTACKS[k].uses ? ' x' + ATTACKS[k].uses : ''}</button>`).join('');
+  $('armsAll').innerHTML = Object.keys(ATTACKS).map(k => `<div class="arm" data-k="${k}">${atkSvg(k, 44)}${ATTACKS[k].name}${ATTACKS[k].uses ? ' x' + ATTACKS[k].uses : ''}<div class="many"><button data-by="-1" aria-label="One ${ATTACKS[k].name} fewer">&minus;</button><b></b><button data-by="1" aria-label="One more ${ATTACKS[k].name}">+</button></div></div>`).join('');
   const say = () => {
-    const n = picked.size, left = count - n;
+    const n = picked.length, left = count - n;
     $('armsCount').textContent = count; $('armsRec').textContent = 'For each player. Recommended: ' + usual; $('armsLess').disabled = count <= 1; $('armsMore').disabled = count >= most;
-    $('armsRandom').classList.toggle('on', !n); for (const b of $('armsAll').children) { const on = picked.has(b.dataset.k); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.disabled = !on && left <= 0; }
+    $('armsRandom').classList.toggle('on', !n); for (const b of $('armsAll').children) { const own = picked.filter(k => k === b.dataset.k).length, [less, more] = b.querySelectorAll('button'); b.classList.toggle('on', own > 0); b.classList.toggle('off', !own && left <= 0); b.querySelector('b').textContent = own; less.disabled = !own; more.disabled = left <= 0; }
     $('armsLeft').textContent = !n ? 'Or choose custom arsenals for the both of you' : left > 0 ? left + ' left to choose' : 'All chosen';
   };
   // Fewer than are chosen: the last ones chosen go.
-  const step = by => { count = Math.max(1, Math.min(most, count + by)); while (picked.size > count) picked.delete([...picked].pop()); say(); };
+  const step = by => { count = Math.max(1, Math.min(most, count + by)); picked.length = Math.min(picked.length, count); say(); };
   $('armsLess').onclick = () => step(-1); $('armsMore').onclick = () => step(1);
-  $('armsRandom').onclick = () => { picked.clear(); say(); };
-  for (const b of $('armsAll').children) b.onclick = () => { if (!picked.delete(b.dataset.k) && picked.size < count) picked.add(b.dataset.k); say(); };
+  $('armsRandom').onclick = () => { picked.length = 0; say(); };
+  for (const b of $('armsAll').children) b.onclick = ev => {      // the minus takes one away; the plus, and the attack itself, add one
+    const k = b.dataset.k, by = ev.target.closest('[data-by]'); if (by && by.dataset.by === '-1') { const at = picked.lastIndexOf(k); if (at >= 0) picked.splice(at, 1); } else if (picked.length < count) picked.push(k); say(); };
   $('armsGo').textContent = bot ? 'Next' : 'Send invite'; $('armsGo').onclick = () => { $('armsGo').onclick = null; duelSong(song, key, [...picked], count === usual ? 0 : count); };
   say();
 }
 $('armsBack').onclick = () => show('sheet');
-/** The attacks picked for a match, out of what an invite says: only ones this version knows. None: random. */
-const armsOf = list => Array.isArray(list) ? [...new Set(list)].filter(k => typeof k === 'string' && Object.prototype.hasOwnProperty.call(ATTACKS, k)) : [];
+/** The attacks picked for a match, out of what an invite says: only ones this version knows. One can be there several times. None: random. */
+const armsOf = list => Array.isArray(list) ? list.filter(k => typeof k === 'string' && Object.prototype.hasOwnProperty.call(ATTACKS, k)).slice(0, ATK_MOST) : [];
 const atkSvg = (kind, size) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" stroke-linecap="round" stroke-linejoin="round">` + ATTACKS[kind].icon.map(([color, path, line]) => line ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="${line}"/>` : `<path d="${path}" fill="${color}" fill-rule="evenodd"/>`).join('') + '</svg>';
 /** The line on the screen before a match about its attacks. Which ones were picked is not said: the other player finds out in the match. */
 const armsLine = arms => '<div style="margin-top:12px;text-align:center;font-weight:700">' + (arms.length ? 'Custom Attacks' : 'Attack Randomizer') + '</div>';
@@ -3460,24 +3464,24 @@ function showBotRoom(who, song, key, battle, arms = [], count = 0) {
     ${battle ? armsLine(arms) + BATTLE_HOW : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
   $('botGo').onclick = () => { const img = w => { const i = new Image(); i.src = faceOf(w); return i; };
     duelNext = { bot: B, dir: '', opp: who, oppName: B.name, host: true, live: true, ch: null, pc: null, song: song.id, title: song.title, key, battle, arms, count, me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(who) };
-    startPlay(song, key); };
+    startPlay(song, key.split('@')[0]); };
 }
 /** A bot's own game of the song, by the same rules as the player's. */
 // (It never lets its first attack go by, so every battle has at least one.)
-function botMake(B, notes, keySize, gold, strikes) {
-  const e = new Engine(notes, keySize, 1); e.goldAt = gold; e.strikes = strikes;
-  return { B, e, plans: new Map(), goldTry: Math.random() < B.gold, tries: strikes.map((s, n) => !n || Math.random() < B.atk), hex: null, sent: [], stock: [], useAt: -1e9 };
+function botMake(B, notes, keySize, gold, strikes, rate = 1) {
+  const e = new Engine(notes, keySize, rate); e.goldAt = gold; e.strikes = strikes;
+  return { B, e, rate, plans: new Map(), goldTry: Math.random() < B.gold, tries: strikes.map((s, n) => !n || Math.random() < B.atk), hex: null, sent: [], stock: [], useAt: -1e9 };
 }
 // What each attack does to a bot: its taps stray more, and more tiles get past it. (Tiny tiles halve its time to hit by the rules themselves.)
 const BOT_HURT = { blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 1.3, 1], surge: [1.5, 2, 2], tilt: [1.45, 1.8, 2], mirror: [1.4, 2.2, 2.5], muffle: [1.35, 1.6, 1], strobe: [1.35, 1.7, 1.5], flash: [2, 5, 1], bombs: [1, 1, 1] };
 function botStep(bot, now) {
-  const { B, e, plans } = bot, bell = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73;      // about one, either way
+  const { B, e, plans, rate } = bot, bell = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73;      // about one, either way
   const hurt = t => bot.hex && t >= bot.hex.from && t < bot.hex.until ? BOT_HURT[bot.hex.kind] : [1, 1, 1];
   for (let i = e.first; i < e.tiles.length; i++) {
-    const tile = e.tiles[i]; if (tile.t - 260 > now) break;
+    const tile = e.tiles[i]; if (tile.t - 260 * rate > now) break;
     let plan = plans.get(tile);
     if (!plan) { const [a, b, c] = hurt(tile.t), hard = 1 + tile.slide * 0.6;
-      plans.set(tile, plan = { at: tile.t + Math.max(-Math.min(250, e.early - 10), Math.min(200, e.late - 10, bell() * B.off * a)), skip: Math.random() < B.miss * b * hard, stray: Math.random() < B.stray * c, let: tile.hold && Math.random() < B.let * b ? tile.t + tile.hold * (0.3 + 0.5 * Math.random()) : 1e12, off: bell() * B.off * a * 0.6, id: 100 + i }); }
+      plans.set(tile, plan = { at: tile.t + Math.max(-Math.min(250 * rate, e.early - 10), Math.min(200 * rate, e.late - 10, bell() * B.off * a * rate)), skip: Math.random() < B.miss * b * hard, stray: Math.random() < B.stray * c, let: tile.hold && Math.random() < B.let * b ? tile.t + tile.hold * (0.3 + 0.5 * Math.random()) : 1e12, off: bell() * B.off * a * 0.6 * rate, id: 100 + i }); }
     if (plan.stray && now >= tile.t - 200) { plan.stray = false; e.wrongTap((tile.lane + 2) % LANES, now); }
     if (tile.state === PENDING && !plan.skip && now >= plan.at) { plan.skip = true; if (!e.tap(plan.id, tile.lane, now) && !e.deadAt(tile.lane, now)) e.wrongTap(tile.lane, now); }
     if (tile.state === HOLDING) {
@@ -3488,16 +3492,16 @@ function botStep(bot, now) {
   for (const b of e.bombs) if (b.state === PENDING && !b.seen && now >= b.t) { b.seen = true; if (Math.random() < B.fooled && e.bombAt(b.lane, now)) e.boom(b, now); }      // some of the bombs fool it
   if (bot.goldTry && e.goldAt != null && now >= e.goldAt) { bot.goldTry = false; e.jerk(now); }
   e.strikes.forEach((s, n) => { if (bot.tries[n] && now >= s.t) { bot.tries[n] = false; if (e.strike(now)) { bot.stock.push(...usesOf(s.kind, n).map(u => ({ atk: u.kind, n: u.n }))); bot.useAt = Math.max(bot.useAt, now + 1000 + Math.random() * 7000); } } });
-  if (bot.stock.length && now >= bot.useAt) { const m = bot.stock.splice(Math.floor(Math.random() * bot.stock.length), 1)[0]; bot.sent.push(m); bot.useAt = now + ATTACKS[m.atk].ms + 1000 + Math.random() * 6000; }
+  if (bot.stock.length && now >= bot.useAt) { const m = bot.stock.splice(Math.floor(Math.random() * bot.stock.length), 1)[0]; bot.sent.push(m); bot.useAt = now + atkMs(m.atk, rate) + 1000 + Math.random() * 6000; }
   e.update(now); e.life = Math.max(e.life, 5);      // a bot always plays to the end, so there is always a whole song to practise on
 }
 /** Puts a bot in the other player's place: it says what another phone would say, and hears what this one sends. */
 function botJoin(p, d, notes) {
-  const bot = botMake(d.bot, notes, p.keySize, p.engine.goldAt, d.deal || []), stats = () => duelStats({ engine: bot.e });
+  const bot = botMake(d.bot, notes, p.keySize, p.engine.goldAt, d.deal || [], p.rate), stats = () => duelStats({ engine: bot.e });
   const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
   const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, battle: 2 }), 200);
-    if (m.atk === 'bombs') bot.e.bombs = bombs({ engine: bot.e, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats }, songNow());
-    if (m.atk && ATTACKS[m.atk]) { const from = songNow(); bot.hex = { kind: m.atk, from, until: from + ATTACKS[m.atk].ms }; if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
+    if (m.atk === 'bombs') bot.e.bombs = bombs({ engine: bot.e, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }, songNow());
+    if (m.atk && ATTACKS[m.atk]) { const from = songNow(); bot.hex = { kind: m.atk, from, until: from + atkMs(m.atk, p.rate) }; if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
     if (m.done && !done) { done = true; setTimeout(() => duelGot({ done: 1, r: stats() }), 300); }      // the player's song ended first
     if (m.dead) setTimeout(() => duelGot({ end: 1, r: stats() }), 0); };
   const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); d.lastAt = Date.now(); if (!p.source || p.over || done) return;
@@ -3542,6 +3546,8 @@ function battleDeal(p, gold, arms = [], many = 0) {
       }
   return [[], []];
 }
+/** How long an attack lasts, in the song's own time: at 1.5x the song runs faster, and the attack still takes its full seconds. */
+const atkMs = (kind, rate) => ATTACKS[kind].ms * (rate || 1);
 /** What one bar gives: one use of its attack, or three of a flashbang. Each use has a number of its own, by which the other phone knows it from a repeat. */
 const usesOf = (kind, n) => Array.from({ length: ATTACKS[kind].uses || 1 }, (_, k) => ({ kind, n: n + ATK_MOST * k }));
 const dealt = d => d.deal ? { bars: d.deal.map(s => [s.t, s.kind]) } : {};
@@ -3569,7 +3575,7 @@ function stockTap(p, x, y, now) {
   const flip = flipOf(p, now), lane = laneOf(flip < 0 ? W - x : x); if (p.engine.near(lane, now, p.engine.greatWithin)) return false;      // a tile is due in that lane right now: the tap is for the tile
   const d = p.duel; if (now < (p.coolUntil || -1e9) || !d || !d.live || d.ended || d.them.state !== 'playing') return true;
   const one = p.stock.splice(p.stock.map(a => a.kind).lastIndexOf(spot.kind), 1)[0]; duelSend({ atk: one.kind, n: one.n });      // (the last of its kind, so the bubbles keep their order)
-  const ms = ATTACKS[spot.kind].ms; p.coolFrom = now; p.coolUntil = now + ms;      // nothing else can be used until this one is over
+  const ms = atkMs(spot.kind, p.rate); p.coolFrom = now; p.coolUntil = now + ms;      // nothing else can be used until this one is over
   p.shot = { kind: spot.kind, x: spot.x, y: spot.y, at: performance.now(), until: performance.now() + ms / p.rate }; p.earned = null;
   if (navigator.vibrate) navigator.vibrate(35);
   return true;
@@ -3584,10 +3590,10 @@ function battleHit(p, kind, n) {
   d.took.add(n);
   const now = songNow(), from = now;
   if (kind === 'bombs') { p.engine.bombs = p.engine.bombs.filter(b => b.t > now - 2000).concat(bombs(p, now)); return; }
-  const x = p.hex = { kind, from, until: from + A.ms, way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
+  const x = p.hex = { kind, from, until: from + atkMs(kind, p.rate), way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
   if (kind === 'tiny') { p.engine.tinyFrom = from + 300; p.engine.tinyUntil = x.until; }
   if (kind === 'ghosts') x.decoys = decoys(p, from, x.until);
-  if (kind === 'mirror') { x.from = calmAt(p, from + FLIP / 2) - FLIP / 2; x.until = calmAt(p, x.from + A.ms - FLIP / 2) + FLIP / 2; }
+  if (kind === 'mirror') { x.from = calmAt(p, from + FLIP / 2) - FLIP / 2; x.until = calmAt(p, x.from + atkMs(kind, p.rate) - FLIP / 2) + FLIP / 2; }
   if (kind === 'muffle' || kind === 'flash') {
     const t = ctx.currentTime, secs = ms => ms / 1000 / p.rate, on = t + secs(from - now), off = t + secs(x.until - now);
     p.wet = kind === 'flash' ? { on, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on, off, in: 0.4, out: 0.6, low: 420 }; try { sink(p); } catch (e) {}
@@ -3610,7 +3616,7 @@ function decoys(p, from, until) {
 }
 /** Bomb tiles for the next ten seconds: they come in from the top, on the beat, in free spots among the real ones, and look much like them. */
 function bombs(p, now) {
-  const e = p.engine, out = [], tall = Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 40, from = now + p.approach + 100, until = from + ATTACKS.bombs.ms, on = [];
+  const e = p.engine, out = [], tall = Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 40, from = now + p.approach + 100, until = from + atkMs('bombs', p.rate), on = [];
   e.laneMs = W / LANES / (H * p.line / p.approach);
   p.beats.forEach((b, i) => { on.push(b); if (i + 1 < p.beats.length) on.push((b + p.beats[i + 1]) / 2); }); let spots = on.filter(t => t >= from && t <= until); if (!spots.length) for (let t = from; t < until; t += 400) spots.push(t);
   let next = from;
@@ -3620,7 +3626,7 @@ function bombs(p, now) {
     for (const room of [440, 330, 240].map(r => Math.max(r * e.stretch, tall))) {
       const free = [0, 1, 2, 3].filter(l => !e.tiles.some(k => k.t - room < t && k.t + k.hold + room > t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to)));
       if (!free.length) continue;
-      const lane = free[Math.floor(Math.random() * free.length)]; out.push({ t, lane, to: lane, hold: 0, slide: false, state: PENDING, at: 0, held: 0, wiggleRate: 0, wiggleAt: -1e5, bomb: true }); next = t + 900 + Math.random() * 1100; break;
+      const lane = free[Math.floor(Math.random() * free.length)]; out.push({ t, lane, to: lane, hold: 0, slide: false, state: PENDING, at: 0, held: 0, wiggleRate: 0, wiggleAt: -1e5, bomb: true }); next = t + (900 + Math.random() * 1100) * (p.rate || 1); break;
     }
   }
   return out;
@@ -3739,14 +3745,14 @@ async function duelLineUp(p) {
   // The beat of the match: this player's score goes across four times a second; a link gone quiet means they left.
   d.beat = setInterval(() => { if (d.ended) return;
     if (d.live) { if (d.me.state === 'playing' && d.begun) duelSend({ s: p.engine.score }); else duelSend({ k: 1 });
-      if (d.them.state === 'playing' && Date.now() - d.lastAt > 8000) duelCut(); }
+      if (d.them.state === 'playing' && Date.now() - d.lastAt > (d.begun ? 8000 : 25000)) duelCut(); }
     else if (!d.looking && Date.now() - (d.lookedAt || 0) > 4000) { d.looking = true;
       (async () => { try { const t = await tree(), sha = t[duelPath(d, d.opp)]; if (sha && sha !== d.theirsSha) { d.theirsSha = sha; const doc = await (await gh('/contents/' + duelPath(d, d.opp), { raw: true })).json(); if (doc.result) duelGot(doc.result); } } catch (e) {} d.looking = false; d.lookedAt = Date.now(); })(); }
   }, 250);
   clearInterval(d.alive); d.lastAt = Date.now(); for (const m of (d.early || []).splice(0)) duelGot(m);      // what the other phone said while this one was loading
   if (d.live && !d.ended) {
     shade(`<h2>${d.battle ? 'Battle 1v1' : '1v1'}</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`);
-    duelSend({ loaded: 1, battle: 2, ...dealt(d) }); await till(() => d.themLoaded, 60000);
+    duelSend({ loaded: 1, battle: 2, rate: p.rate, ...dealt(d) }); await till(() => d.themLoaded, 60000);
     if (d.live && !d.themLoaded && !d.ended && !d.bot) { duelOff(d, true, d.oppName + ' could not get the song ready.'); return false; }
     if (d.host) duelSend({ go: 1, ...dealt(d) }); else await till(() => d.go, 3000);
     if (!d.live) {}      // the link dropped while they waited: the scores are compared at the end
@@ -3762,6 +3768,7 @@ function duelGot(m) {
   const p = play, d = p && p.duel; if (!d || d.ended) return;
   d.lastAt = Date.now();
   if (m.left && (m.early || !d.begun) && !d.bot) return duelOff(d, false);      // they were gone before it began
+  if (m.loaded && !d.bot && (+m.rate || 1) !== p.rate) return duelOff(d, true, d.oppName + ' has an older version, without 1.5x speed for 1v1s.');
   if (m.loaded) { d.themLoaded = true; d.themBattle = +m.battle || 0; } if (m.atk) battleHit(p, m.atk, m.n); if (m.go) d.go = true;
   if (Array.isArray(m.bars) && d.battle && !d.host && !d.begun && m.bars.length <= 40 && m.bars.every(b => Array.isArray(b) && Number.isFinite(b[0]) && Object.prototype.hasOwnProperty.call(ATTACKS, b[1]))) p.engine.strikes = m.bars.map(b => ({ t: b[0], kind: b[1], state: 0, at: 0 }));      // the inviting phone deals for both, so the two never get one at the same time
   if (m.s != null && d.them.state === 'playing') d.them.score = +m.s || 0;
