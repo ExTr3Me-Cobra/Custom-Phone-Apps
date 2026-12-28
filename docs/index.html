@@ -647,7 +647,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 135;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 136;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2325,6 +2325,7 @@ function draw(p, now) {
       }
     }
     if (tile.state === PENDING) {
+      hitStripe(left, headY, wide, tH);
       g.fillStyle = 'rgba(6,20,12,.55)'; circle(left + wide / 2, headY, Math.min(bigH * 0.17, tH * 0.36));
       g.fillStyle = WHITE(0.95); circle(left + wide / 2, headY, Math.min(bigH * 0.09, tH * 0.19));
     }
@@ -2478,6 +2479,12 @@ function beatLength(p, at) {
   for (let i = 1; i < b.length; i++) if (b[i] >= at - 4000) { best = b[i] - b[i - 1]; break; }
   return best > 200 && best < 1500 ? best : 500;
 }
+/** The stripe across a tile where it is to be hit: the moment to tap is when this meets the Perfect line, not the tile's edge. */
+function hitStripe(x, y, wide, tH) {
+  const thick = Math.max(2.5, Math.min(4, tH * 0.07));
+  g.fillStyle = 'rgba(6,20,12,.4)'; g.fillRect(x, y - thick / 2 - 1.5, wide, thick + 3);
+  g.fillStyle = WHITE(0.95); g.fillRect(x, y - thick / 2, wide, thick);
+}
 /** A slide: a slanted band from the lane it starts in to the lane it ends in. Tap its head on the line, then drag along the line. */
 function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock, fade = 1) {
   const pad = 3, corner = 10;
@@ -2495,6 +2502,7 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
   g.fillStyle = color; rr(x1 + pad, y1 - tapH * 0.35, laneW - pad * 2, tapH * 0.5, corner);
   if (tile.state === PENDING || tile.state === HOLDING) {
     g.fillStyle = tile.state === HOLDING ? GOLD() : headColor; rr(x0 + pad, y0 - tapH / 2, laneW - pad * 2, tapH, corner);
+    if (tile.state === PENDING) hitStripe(x0 + pad, y0, laneW - pad * 2, tapH);
     const way = tile.to > tile.lane ? 1 : -1, cx = x0 + laneW / 2, a = tapH * 0.18;
     g.fillStyle = WHITE(0.9); g.beginPath(); g.moveTo(cx + way * a, y0); g.lineTo(cx - way * a * 0.6, y0 - a); g.lineTo(cx - way * a * 0.6, y0 + a); g.closePath(); g.fill();
   }
@@ -2539,7 +2547,7 @@ const HOLDS = [1, 2, 0, 3, 1].map((lane, k) => [2000 + 2000 * k, lane, 1200]);
 const SLIDES = [[0, 1], [3, 2], [0, 3], [3, 0], [2, 3]].map(([a, b], k) => [2000 + 2000 * k, a, Math.abs(a - b) === 3 ? 1000 : 700, b]);
 const LESSONS = [
   { title: 'Tap the tiles', notes: TAPS, hint: 'The Perfect line: tap as the dot gets here',
-    text: 'Tap each tile as its dot crosses the bright Perfect line.' },
+    text: 'Tap each tile as the white stripe with its dot meets the bright Perfect line.' },
   { title: 'Hold the long ones', notes: HOLDS, hint: 'Press here and keep holding',
     text: 'Press a long tile on the line and hold until it has passed.' },
   { title: 'Expert technique: wobble', notes: HOLDS, hint: 'Hold, and wobble your finger side to side',
