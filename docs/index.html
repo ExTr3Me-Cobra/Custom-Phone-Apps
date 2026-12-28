@@ -66,6 +66,16 @@
   label { display: block; margin-top: 16px; font-weight: 600; }
   input[type=range] { width: 100%; accent-color: #2ee66b; }
   .gold { color: #f5d547; font-weight: 700; }
+  /* The celebration after a song: a card that pops in, with confetti falling behind it. */
+  #cheer { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.72); display: none; align-items: center; justify-content: center; padding: 24px; overflow: hidden; }
+  #cheer.on { display: flex; }
+  #cheer .card { position: relative; background: #131c17; border: 2px solid #f5d547; border-radius: 22px; padding: 22px 20px 16px; width: 100%; max-width: 340px; text-align: center; animation: pop .45s cubic-bezier(.2,1.5,.4,1) both; box-shadow: 0 0 40px rgba(245,213,71,.35); }
+  #cheer.mine .card { border-color: #2ee66b; box-shadow: 0 0 40px rgba(46,230,107,.35); }
+  #cheer h2 { margin: 10px 0 4px; font-size: 26px; color: #f5d547; } #cheer.mine h2 { color: #2ee66b; }
+  #cheer .big { font-size: 40px; font-weight: 800; margin: 8px 0 2px; }
+  #cheer .conf { position: absolute; top: -20px; width: 9px; height: 15px; border-radius: 2px; animation: fall linear infinite; }
+  @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
   .who { position: relative; display: inline-block; width: 30px; height: 30px; flex: none; vertical-align: middle; }
   .who img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; background: #1c2a22; }
   .who i { position: absolute; left: 50%; top: -11px; width: 20px; height: 15px; margin-left: -10px; background: center / contain no-repeat; }
@@ -97,6 +107,8 @@
 </div>
 
 <div id="pull" style="position:fixed;left:50%;top:0;z-index:15;transform:translate(-50%,-60px);background:#2ee66b;color:#06301a;font-weight:700;font-size:13px;border-radius:16px;padding:7px 14px;pointer-events:none;white-space:nowrap">Pull to refresh</div>
+
+<div id="cheer"></div>
 
 <div id="adder" hidden style="position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:20px">
   <div style="background:#131c17;border:1px solid #2c4034;border-radius:18px;padding:18px;width:100%;max-width:360px">
@@ -255,7 +267,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 49;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 50;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -310,6 +322,7 @@ const CROWN = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 18"><
 const stored = (k, fallback) => { try { return JSON.parse(localStorage[k] || '') || fallback; } catch (e) { return fallback; } };
 const keep = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) {} };
 let faces = stored('faces', {});          // name -> { sha, url }
+let board = stored('board', {});          // song -> { NORMAL: [{ who, name, score }, ...] }: everyone's best, as last read
 let leaders = stored('leaders', {});      // song -> { NORMAL: { who, name, score }, ... }
 let scoreDocs = stored('scoreDocs', {});  // fingerprint of a scores file -> what it says
 const faceOf = who => (faces[who] && faces[who].url) || FACE;
@@ -353,17 +366,18 @@ async function people(t) {
     } catch (e) {}
   }
   scoreDocs = docs; keep('scoreDocs', docs);
-  const lead = {};
+  const lead = {}, all = {};
   for (const id in files) for (const who in files[id]) {
     const doc = files[id][who]; if (!doc || doc.levels !== t['songs/' + id + '/levels.json']) continue;
     for (const k in doc.best || {}) {
       const score = +doc.best[k]; if (!(score > 0)) continue;
       const at = lead[id] = lead[id] || {}, one = { who, name: doc.name || who, score };
+      ((all[id] = all[id] || {})[k] = all[id][k] || []).push(one);
       if (!at[k] || score > at[k].score) at[k] = { ...one, second: at[k] ? { who: at[k].who, name: at[k].name, score: at[k].score } : null };      // and who is behind them
       else if (!at[k].second || score > at[k].second.score) at[k].second = one;
     }
   }
-  leaders = lead; keep('leaders', lead);
+  leaders = lead; keep('leaders', lead); board = all; keep('board', all);
 }
 
 // ---------------------------------------------------------------- genres
@@ -1042,6 +1056,13 @@ async function finish() {
   if (p.song.lesson != null) { lessonDone(p.song.lesson, e); return; }
   const old = (p.song.best || {})[p.scoreKey];
   const isBest = !old || e.score > old.score;
+  // Where this score puts the player among the others, against where the old best had them.
+  const others = (((board[p.song.id] || {})[p.scoreKey]) || []).filter(o => o.who !== me());
+  const placeOf = score => 1 + others.filter(o => o.score >= score).length;
+  const was = old ? placeOf(old.score) : others.length + 1, now = placeOf(e.score);
+  const passed = others.filter(o => o.score < e.score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score);
+  if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
+  else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
   if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars } }); const { decoded, fast, ...rest } = p.song; await putSong(rest); sync(); }
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
   shade(`<h2>Song complete</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div><div class="stars">${stars}</div>
@@ -1065,6 +1086,20 @@ async function finish() {
       $('fix').onclick = () => { prefs.offset = Math.max(-300, Math.min(400, prefs.offset + by)); $('fix').disabled = true; $('fix').textContent = 'Done. Play again to feel it'; };
     }
   }
+}
+const NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+/** The celebration over the results: for moving up the leaderboard (place and who was passed), or for a new best of one's own. */
+function cheer(o) {
+  const el = $('cheer'), up = o.place != null, hues = up ? ['#f5d547', '#2ee66b', '#ffffff', '#ff8a3d'] : ['#2ee66b', '#9cf23a', '#ffffff'];
+  let bits = ''; for (let i = 0; i < 46; i++) bits += `<i class="conf" style="left:${Math.round(Math.random() * 100)}%;background:${hues[i % hues.length]};animation-duration:${(2 + Math.random() * 2.2).toFixed(2)}s;animation-delay:${(-Math.random() * 3).toFixed(2)}s"></i>`;
+  const names = up ? o.passed.slice(0, 3).map(x => esc(x.name)).join(', ') + (o.passed.length > 3 ? ' and ' + (o.passed.length - 3) + ' more' : '') : '';
+  const pic = up && o.place === 1 ? crowned({ who: me() }, 72) : `<img src="${faceOf(me())}" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`;
+  el.className = up ? 'on' : 'on mine';
+  el.innerHTML = bits + `<div class="card">${pic}<h2>${up ? (o.place === 1 ? 'You took 1st place!' : 'Up to ' + NTH(o.place) + ' place!') : 'New personal best!'}</h2>
+    <div class="dim">${up ? 'You passed ' + names : 'You beat your old score by ' + o.gain}</div><div class="big">${o.score}</div>
+    <button id="cheerOk" style="margin-top:12px">Nice</button></div>`;
+  $('cheerOk').onclick = () => { el.className = ''; el.innerHTML = ''; };
+  try { if (prefs.buzz && navigator.vibrate) navigator.vibrate(up ? [60, 50, 60, 50, 140] : [50, 40, 90]); } catch (e) {}
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
