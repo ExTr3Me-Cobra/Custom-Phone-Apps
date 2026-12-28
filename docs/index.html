@@ -311,6 +311,10 @@
   <label id="buzzRow" style="margin-top:18px"><input type="checkbox" id="buzz" style="width:auto;margin-right:8px">Buzz on a mistake</label>
   </div>
   <div class="set">
+  <label><input type="checkbox" id="duck" style="width:auto;margin-right:8px">Music stumbles on a mistake</label>
+  <div class="dim">A missed tile or a wrong tap makes the music dip and go dull for a moment, with a soft thud.</div>
+  </div>
+  <div class="set">
   <label>Gold bar</label>
   <div class="dim" id="motionNote"></div>
   <div style="height:8px;border-radius:4px;background:#0a0f0c;margin-top:8px;overflow:hidden;position:relative"><div id="motionBar" style="height:100%;width:0;background:#f5d547"></div><div style="position:absolute;top:0;bottom:0;left:55%;width:2px;background:#fff"></div></div>
@@ -398,6 +402,7 @@ const prefs = {
   get offset() { return +(localStorage.offset || 0); }, set offset(v) { localStorage.offset = v; },
   get fast() { return localStorage.fast === '1'; }, set fast(v) { localStorage.fast = v ? '1' : '0'; },
   get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
+  get duck() { return localStorage.duck !== '0'; }, set duck(v) { localStorage.duck = v ? '1' : '0'; },      // on unless switched off
 };
 
 // ---------------------------------------------------------------- saved songs (IndexedDB, on this device only)
@@ -441,7 +446,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 89;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 90;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1374,11 +1379,28 @@ function evenOut(buffer) {
   const want = Math.pow(10, LOUD_DB / 20) / Math.sqrt(mean(main));
   return Math.max(DOWN_MOST, Math.min(want, UP_MOST, 1 / peak));
 }
+/** A mistake, heard: the music dips and goes dull for about half a second, with a very quiet falling thud under it. */
+function stumble(p) {
+  if (!ctx || !p.vol || !p.dull) return;
+  try {
+    const t = ctx.currentTime, base = p.song.vol || 1, v = p.vol.gain, f = p.dull.frequency;
+    v.cancelScheduledValues(t); v.setValueAtTime(v.value, t); v.linearRampToValueAtTime(base * 0.4, t + 0.04); v.linearRampToValueAtTime(base, t + 0.6);
+    f.cancelScheduledValues(t); f.setValueAtTime(Math.min(f.value, 20000), t); f.exponentialRampToValueAtTime(650, t + 0.04); f.exponentialRampToValueAtTime(20000, t + 0.6);
+    if (t - (p.thudAt || 0) > 0.15) {      // not a pile of thuds when several tiles slip by at once
+      p.thudAt = t; const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'triangle';
+      o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(60, t + 0.16);
+      og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.07, t + 0.012); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      o.connect(og); og.connect(ctx.destination); o.start(t); o.stop(t + 0.22);
+    }
+  } catch (e) {}
+}
 /** Starts (or carries on) the sound so that song time [fromMs] comes after a short run-up. */
 function begin(fromMs) {
   const p = play;
   const src = ctx.createBufferSource(); src.buffer = p.rate === 1 ? p.song.decoded : p.song.fast;
-  const vol = ctx.createGain(); vol.gain.value = p.song.vol || 1; src.connect(vol); vol.connect(ctx.destination);
+  // The music goes through a filter (wide open) and its volume, so a mistake can dull and dip it for a moment (see stumble).
+  const vol = ctx.createGain(), dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 20000; dull.Q.value = 0.5;
+  vol.gain.value = p.song.vol || 1; src.connect(dull); dull.connect(vol); vol.connect(ctx.destination); p.vol = vol; p.dull = dull;
   p.counting = fromMs <= 0;            // a fresh start gets the count; carrying on after a pause only a short run-up
   const at = ctx.currentTime + (p.counting ? COUNT_MS : LEAD_MS) / 1000, from = Math.max(0, fromMs) / 1000 / p.rate;
   src.start(at, from);
@@ -1509,7 +1531,7 @@ function frame() {
   e.update(now);
   // A short buzz on a mistake: a tile that slipped past, or a wrong tap.
   const bad = e.missedTiles + e.wrongTaps;
-  if (bad > (p.bad || 0)) { p.bad = bad; if (prefs.buzz && navigator.vibrate) navigator.vibrate(35); }
+  if (bad > (p.bad || 0)) { p.bad = bad; if (prefs.buzz && navigator.vibrate) navigator.vibrate(35); if (prefs.duck) stumble(p); }
   draw(p, now);
   const lastTile = e.tiles.length ? e.tiles[e.tiles.length - 1] : null;
   if (now > p.totalMs + 300 || (e.finished && lastTile && now > lastTile.t + lastTile.hold + 2500 && now > p.totalMs - 4000)) { finish(); return; }
@@ -2137,6 +2159,7 @@ $('tutorial').onclick = () => showLesson(0);
 $('faceChange').onclick = () => showFace(false);
 if (!navigator.vibrate) $('buzzRow').closest('.set').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
+$('duck').checked = prefs.duck; $('duck').onchange = ev => { prefs.duck = ev.target.checked; };
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
 // first tap; how late the taps come after the clicks is how late the sound is heard.
