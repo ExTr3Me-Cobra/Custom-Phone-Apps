@@ -373,7 +373,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 69;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 70;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1611,6 +1611,7 @@ async function listSongs() {
   const every = (await allSongs()).sort(byTitle);   // always in alphabetical order
   // The Genre button: All, then the genres that have songs.
   const have = GENRES.filter(g => every.some(x => (x.genre || 'Other') === g)), pick = have.includes(localStorage.genre) ? localStorage.genre : 'All';
+  if (pick === 'All' && localStorage.genre && localStorage.genre !== 'All' && every.length) localStorage.genre = 'All';     // a picked genre that has emptied is forgotten, so it cannot come back by itself when a song lands in it
   $('genre').innerHTML = ['All', ...have].map(g => `<option value="${esc(g)}"${g === pick ? ' selected' : ''}>${g === 'All' ? 'All' : esc(g)}</option>`).join('');
   $('genreBtn').style.background = pick === 'All' ? '#131c17' : '#2ee66b'; $('genreBtn').style.color = pick === 'All' ? '#2ee66b' : '#06301a';     // filled green while a genre is picked
   const songs = pick === 'All' ? every : every.filter(x => (x.genre || 'Other') === pick);
