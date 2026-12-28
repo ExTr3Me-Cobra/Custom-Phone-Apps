@@ -381,7 +381,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 72;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 73;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1157,6 +1157,7 @@ async function startPlay(song, diff) {
     return;
   }
   song.decoded = buffer;
+  if (!song.vol) song.vol = evenOut(buffer);      // every song plays at about the same loudness
   if (song.lesson == null) for (const x of await allSongs()) if (x.fresh) { const { fresh, ...rest } = x; await putSong(rest); if (x.id === song.id) delete song.fresh; }     // a game is played: new songs are filed in their place
   const rate = song.lesson == null && prefs.fast ? 1.5 : 1;
   if (rate !== 1 && !song.fast) {
@@ -1206,10 +1207,32 @@ function quicker(buffer, rate) {
   }
   return out;
 }
+/** How much to turn a song up or down so that every song plays about as loud as every other.
+ *  Its loudness is the average power of its 0.4 s stretches, leaving out silence and the stretches far quieter
+ *  than the rest (so a quiet intro does not count). Loud songs are turned down to LOUD_DB; quiet ones are turned up,
+ *  but never so far that their loudest moment would distort. Returns a plain multiplier. */
+const LOUD_DB = -16, UP_MOST = 4, DOWN_MOST = 0.2;
+function evenOut(buffer) {
+  const n = buffer.length, chans = [], block = Math.max(1, Math.round(buffer.sampleRate * 0.4));
+  for (let c = 0; c < buffer.numberOfChannels; c++) chans.push(buffer.getChannelData(c));
+  const powers = []; let peak = 0;
+  for (let i = 0; i + block <= n; i += block) {
+    let sum = 0;
+    for (const d of chans) for (let j = i; j < i + block; j++) { const v = d[j]; sum += v * v; if (v > peak) peak = v; else if (-v > peak) peak = -v; }
+    powers.push(sum / (block * chans.length));
+  }
+  const heard = powers.filter(p => p > 1e-5);                 // above -50 dB: not silence
+  if (!heard.length || !peak) return 1;
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const floor = mean(heard) * 0.1, main = heard.filter(p => p >= floor);      // within 10 dB of the rest
+  const want = Math.pow(10, LOUD_DB / 20) / Math.sqrt(mean(main));
+  return Math.max(DOWN_MOST, Math.min(want, UP_MOST, 1 / peak));
+}
 /** Starts (or carries on) the sound so that song time [fromMs] comes after a short run-up. */
 function begin(fromMs) {
   const p = play;
-  const src = ctx.createBufferSource(); src.buffer = p.rate === 1 ? p.song.decoded : p.song.fast; src.connect(ctx.destination);
+  const src = ctx.createBufferSource(); src.buffer = p.rate === 1 ? p.song.decoded : p.song.fast;
+  const vol = ctx.createGain(); vol.gain.value = p.song.vol || 1; src.connect(vol); vol.connect(ctx.destination);
   p.counting = fromMs <= 0;            // a fresh start gets the count; carrying on after a pause only a short run-up
   const at = ctx.currentTime + (p.counting ? COUNT_MS : LEAD_MS) / 1000, from = Math.max(0, fromMs) / 1000 / p.rate;
   src.start(at, from);
