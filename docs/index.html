@@ -646,7 +646,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 130;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 131;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1540,7 +1540,8 @@ class Engine {
       .sort((a, b) => a.t - b.t);
     for (const t of this.tiles) t.slide = t.to !== t.lane;
     this.worth = stretch > 1 ? 1.5 : 1;       // at 1.5x speed every tile is worth one and a half times the points
-    this.early = Math.floor(380 * stretch); this.late = Math.floor(210 * stretch);
+    const [early, late] = keySize <= 0.5 ? [220, 160] : keySize < 1 ? [300, 190] : [380, 210];      // how early or late a tap may be and still count: Expert, Hard, and the rest
+    this.early = Math.floor(early * stretch); this.late = Math.floor(late * stretch);
     this.perfectWithin = Math.floor(70 * stretch * keySize); this.greatWithin = Math.floor(140 * stretch * keySize);
     this.ease = keySize <= 0.5 ? Math.floor(10 * stretch) : 0;      // Expert: a tap that is early gets this much more room for a Perfect and a Great
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
@@ -3189,7 +3190,7 @@ function botStep(bot, now) {
     const tile = e.tiles[i]; if (tile.t - 260 > now) break;
     let plan = plans.get(tile);
     if (!plan) { const [a, b, c] = hurt(tile.t), hard = 1 + tile.slide * 0.6;
-      plans.set(tile, plan = { at: tile.t + Math.max(-250, Math.min(200, bell() * B.off * a)), skip: Math.random() < B.miss * b * hard, stray: Math.random() < B.stray * c, let: tile.hold && Math.random() < B.let * b ? tile.t + tile.hold * (0.3 + 0.5 * Math.random()) : 1e12, off: bell() * B.off * a * 0.6, id: 100 + i }); }
+      plans.set(tile, plan = { at: tile.t + Math.max(-Math.min(250, e.early - 10), Math.min(200, e.late - 10, bell() * B.off * a)), skip: Math.random() < B.miss * b * hard, stray: Math.random() < B.stray * c, let: tile.hold && Math.random() < B.let * b ? tile.t + tile.hold * (0.3 + 0.5 * Math.random()) : 1e12, off: bell() * B.off * a * 0.6, id: 100 + i }); }
     if (plan.stray && now >= tile.t - 200) { plan.stray = false; e.wrongTap((tile.lane + 2) % LANES, now); }
     if (tile.state === PENDING && !plan.skip && now >= plan.at) { plan.skip = true; if (!e.tap(plan.id, tile.lane, now)) e.wrongTap(tile.lane, now); }
     if (tile.state === HOLDING) {
