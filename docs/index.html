@@ -1185,8 +1185,22 @@ async function boot() {
   const q = new URLSearchParams(location.search), shared = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
   if (shared) { history.replaceState(null, '', location.pathname); addFromLink(shared); }
 }
+// Updates by themselves: the page looks for a newer version of itself when it is opened, when it comes back to the
+// front, and every few minutes, and reloads once nothing is going on (never in the middle of a song or an import).
+const mineIs = document.currentScript.textContent; let newer = null;
+const pageNow = () => fetch('index.html', { cache: 'no-store' }).then(r => r.ok ? r.text() : null).catch(() => null);
+async function lookForUpdate() {
+  const text = await pageNow(); if (!text) return;
+  const theirs = text.slice(text.lastIndexOf('<scr' + 'ipt>') + 8, text.lastIndexOf('</scr' + 'ipt>'));
+  if (theirs && theirs !== mineIs) newer = String(text.length) + ':' + theirs.length;
+  // Reload once per new version only, so a copy that will not refresh can never make the page reload over and over.
+  if (newer && sessionStorage.triedFor !== newer && !play && !busy && !test && !lining && !$('signin').classList.contains('on')) { sessionStorage.triedFor = newer; location.reload(); }
+}
+addEventListener('visibilitychange', () => { if (!document.hidden) lookForUpdate(); });
+setInterval(lookForUpdate, 3 * 60000);
 addEventListener('hashchange', () => { if (/[#&]key=/.test(location.hash)) boot(); });   // a sign-in link opened while the app is open
 boot();
+lookForUpdate();
 </script>
 </body>
 </html>
