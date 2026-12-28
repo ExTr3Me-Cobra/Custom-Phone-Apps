@@ -124,7 +124,7 @@
   <h1>Tap test</h1>
   <div class="dim" id="tapNote"></div>
   <button id="tapPad" style="flex:1;margin:16px 0;font-size:22px">Start</button>
-  <button id="tapDone" hidden>Play</button>
+  <button id="tapDone" hidden>Continue</button>
   <button class="line" id="tapAgain" hidden>Do the test again</button>
 </div>
 
@@ -203,7 +203,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 29;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 30;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1238,7 +1238,7 @@ function firstTest() {
   if (sessionStorage.tested) return false;
   tapFirst = true; tapIntro(); return true;
 }
-const tapLeave = () => { tapStop(); test = null; tapTurn++; if (tapFirst) { tapFirst = false; sessionStorage.tested = '1'; showHome(); } else $('openSettings').onclick(); };
+const tapLeave = () => { tapStop(); test = null; tapTurn++; if (tapFirst) { tapFirst = false; sessionStorage.tested = '1'; if (localStorage.tutorialDone) showHome(); else showLesson(0); } else $('openSettings').onclick(); };
 $('tapTest').onclick = () => { tapFirst = false; tapIntro(); }; $('tapAgain').onclick = tapIntro;
 $('tapBack').onclick = tapLeave; $('tapDone').onclick = tapLeave;
 $('tapPad').onpointerdown = ev => {
@@ -1331,9 +1331,9 @@ async function boot() {
     try { await signIn(name, inv.get('key'), inv.get('repo')); } catch (e) { return showSignIn('Could not sign in: ' + e.message + '.'); }
   }
   if (!signedIn()) return showSignIn();
-  if (!localStorage.tutorialDone) return showLesson(0);   // the first visit starts with the tutorial
   const q0 = new URLSearchParams(location.search);
   if (!(q0.get('url') || q0.get('text') || q0.get('title')) && firstTest()) return;     // every fresh open starts with the tap test
+  if (!localStorage.tutorialDone) return showLesson(0);   // the first visit goes on to the tutorial
   await showHome();
   // Shared to Cobra Keys from Spotify or YouTube (Android, once the app is on the home screen).
   const q = new URLSearchParams(location.search), shared = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
@@ -1351,6 +1351,9 @@ async function lookForUpdate() {
   if (newer && sessionStorage.triedFor !== newer && !play && !busy && !test && !lining && !$('signin').classList.contains('on')) { sessionStorage.triedFor = newer; location.reload(); }
 }
 addEventListener('visibilitychange', () => { if (!document.hidden) lookForUpdate(); });
+// The song list looks at the library again every 20 seconds while it is open, and when the app comes back to the front.
+const lookAtLibrary = () => { if (!document.hidden && $('home').classList.contains('on') && !busy && !play) sync(); };
+setInterval(lookAtLibrary, 20000); addEventListener('visibilitychange', lookAtLibrary);
 setInterval(lookForUpdate, 3 * 60000);
 addEventListener('hashchange', () => { if (/[#&]key=/.test(location.hash)) boot(); });   // a sign-in link opened while the app is open
 for (const id of ['home', 'settings', 'signin', 'sheet']) { const v = document.createElement('div'); v.className = 'ver'; v.textContent = 'Version ' + VERSION; $(id).appendChild(v); }
