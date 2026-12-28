@@ -311,6 +311,12 @@
   <label id="buzzRow" style="margin-top:18px"><input type="checkbox" id="buzz" style="width:auto;margin-right:8px">Buzz on a mistake</label>
   </div>
   <div class="set">
+  <label>Gold bar</label>
+  <div class="dim" id="motionNote"></div>
+  <div style="height:8px;border-radius:4px;background:#0a0f0c;margin-top:8px;overflow:hidden;position:relative"><div id="motionBar" style="height:100%;width:0;background:#f5d547"></div><div style="position:absolute;top:0;bottom:0;left:55%;width:2px;background:#fff"></div></div>
+  <button class="line" id="motionAsk" style="margin-top:10px;display:none">Allow motion</button>
+  </div>
+  <div class="set">
   <label style="margin-top:18px">Levels</label>
   <div class="dim">Levels are saved and never change by themselves. After an update that changes how levels are made, this makes every song's levels afresh and clears all best scores.</div>
   <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
@@ -435,7 +441,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 85;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 86;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1288,6 +1294,7 @@ async function startPlay(song, diff) {
 // ---------------------------------------------------------------- the phone's motion sensor (for the gold bar)
 // Android gives it freely. An iPhone asks its owner once, and only from a tap: so the first tap after opening the
 // game asks (the tap on "Sign in" for a new player). Once answered, the iPhone does not show its question again.
+let motionNow = 0, motionPeak = 0;      // for the readout in Settings
 let motionOk = false, motionAsked = false, calm = [0, 0, 0], lastJerk = 0;
 const JERK = 11;      // metres per second squared, with gravity left out: far more than a tap on the glass gives
 function onMotion(ev) {
@@ -1300,7 +1307,8 @@ function onMotion(ev) {
   }
   if (!v) return;
   motionOk = true;
-  if (Math.hypot(v[0], v[1], v[2]) < JERK) return;
+  const mag = Math.hypot(v[0], v[1], v[2]); motionNow = mag; if (mag > motionPeak) motionPeak = mag;
+  if (mag < JERK) return;
   const t = performance.now(); if (t - lastJerk < 250) return; lastJerk = t;
   if (play && !play.paused && !play.over && play.engine.jerk(songNow()) && navigator.vibrate) navigator.vibrate(60);
 }
@@ -2069,7 +2077,22 @@ $('proudPick').onclick = async () => {
   }
   prouds(true);
 };
+// Settings shows whether the motion sensor can be read (the gold bar needs it), with a live meter to try a jerk on.
+let motionTimer = 0;
+const motionShow = () => {
+  if (!$('settings').classList.contains('on')) { clearInterval(motionTimer); motionTimer = 0; return; }
+  const D = window.DeviceMotionEvent, apple = D && typeof D.requestPermission === 'function';
+  $('motionAsk').style.display = !motionOk && apple ? '' : 'none';
+  $('motionNote').textContent = motionOk
+    ? 'Motion sensor: working. A gold bar comes down halfway through each song. Try a jerk now: the bar below has to pass the white mark.' + (motionPeak >= JERK ? ' That one counted.' : '')
+    : apple ? 'Motion sensor: not allowed yet. The gold bar only appears once it is. Tap the button, then Allow.'
+    : D ? 'Motion sensor: this phone is sending no motion readings to the game, so the gold bar will not appear. In your browser, check that this site is allowed to use Motion sensors.'
+    : 'Motion sensor: this browser has none, so the gold bar will not appear.';
+  $('motionBar').style.width = Math.min(100, motionNow / JERK * 55) + '%'; motionNow *= 0.6;
+};
+$('motionAsk').onclick = () => { const D = window.DeviceMotionEvent; D.requestPermission().then(r => { if (r === 'granted') window.addEventListener('devicemotion', onMotion); else $('motionNote').textContent = 'The iPhone said no. To change that, clear this site\'s data in the iPhone\'s Settings, then open the game again.'; }).catch(() => {}); };
 $('openSettings').onclick = () => {
+  motionPeak = 0; clearInterval(motionTimer); motionTimer = setInterval(motionShow, 120); setTimeout(motionShow, 0);
   showProud();
   $('rebuildAll').closest('.set').style.display = boss() ? '' : 'none';     // Cobra only
   show('settings'); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
