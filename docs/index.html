@@ -388,7 +388,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 79;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 80;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1744,15 +1744,15 @@ async function listSongs() {
   $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());
   { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
   const every = (await allSongs()).sort(byTitle);   // always in alphabetical order
-  // The Genre button: All, then the genres that have songs.
-  const have = GENRES.filter(g => every.some(x => named(x.genre || 'Other') === g)), pick = localStorage.genre === 'Favorites' || have.includes(localStorage.genre) ? localStorage.genre : 'All';
+  // The Sort button: All, Favorites, then every genre (whether or not it has songs yet).
+  const have = GENRES, pick = localStorage.genre === 'Favorites' || have.includes(named(localStorage.genre)) ? named(localStorage.genre) : 'All';
   const favs = stored('favs', []);      // the songs this player has put a heart on (hold a song), on this device
-  if (pick === 'All' && localStorage.genre && localStorage.genre !== 'All' && every.length) localStorage.genre = 'All';     // a picked genre that has emptied is forgotten, so it cannot come back by itself when a song lands in it
   $('genre').innerHTML = ['All', 'Favorites', ...have].map(g => `<option value="${esc(g)}"${g === pick ? ' selected' : ''}>${esc(shown(g))}</option>`).join('');
   $('genreBtn').style.background = pick === 'All' ? '#131c17' : '#2ee66b'; $('genreBtn').style.color = pick === 'All' ? '#2ee66b' : '#06301a';     // filled green while a genre is picked
   const songs = pick === 'All' ? every : pick === 'Favorites' ? every.filter(x => favs.includes(x.id)) : every.filter(x => named(x.genre || 'Other') === pick);
   if (!pending && !queue.length) $('homeNote').textContent = songs.length || far.length ? '' : 'No songs yet. Tap the green plus to add one.';
   if (!pending && !queue.length && pick === 'Favorites' && !songs.length) $('homeNote').textContent = 'No songs favorited. To favorite a song, hold your finger on it until a heart appears. Hold it again to take the heart off.';
+  if (!pending && !queue.length && GENRES.includes(pick) && !songs.length && every.length) $('homeNote').textContent = 'No ' + shown(pick) + ' songs yet.';
   if (!pending && queueNotes.length) $('homeNote').textContent = queueNotes.join('\n');      // what went wrong with a queued song stays in view
   $('songs').innerHTML = '';
   for (const p of [...(pending && !pending.key ? [pending] : []), ...queue]) {      // what is being added just now: one row each
