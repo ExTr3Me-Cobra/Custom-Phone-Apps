@@ -25,6 +25,29 @@
   select { background: #131c17; color: #2ee66b; border: 1px solid #2c4034; border-radius: 10px; padding: 7px 2px; font-weight: 600; font-size: 12px; font-family: inherit; max-width: 96px; flex: none; }
   .dim { color: #9fb5a8; font-size: 14px; }
   #homeNote { white-space: pre-line; }
+  .arrow { width: 42px; height: 42px; flex: none; margin: 0; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 35% 30%, #fff6be, #f5d547 45%, #b8860b); box-shadow: 0 0 10px rgba(245,213,71,.55); }
+  .arrow:active { transform: scale(.92); }
+  #rankDots { display: flex; gap: 6px; justify-content: center; margin-top: 6px; }
+  #rankDots i { width: 6px; height: 6px; border-radius: 50%; background: #3a4a40; }
+  #rankDots i.on { background: #f5d547; }
+  .rank { display: flex; align-items: center; gap: 12px; background: #131c17; border-radius: 14px; padding: 10px 14px; margin-top: 8px; animation: rankIn .35s ease-out both; }
+  .rank .pos { width: 22px; flex: none; text-align: center; font-weight: 800; color: #7f9488; }
+  .rank img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; background: #0a0f0c; }
+  .rank b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+  .rank em { font-style: normal; font-weight: 800; font-size: 17px; color: #2ee66b; }
+  .rank.mine { outline: 1px solid #2ee66b; }
+  .rank.first { position: relative; overflow: hidden; flex-direction: column; gap: 6px; padding: 16px 14px 18px; margin-top: 16px; border: 2px solid #f5d547;
+    background: radial-gradient(circle at 50% 0%, #4a3a08, #1d1806 70%); box-shadow: 0 0 22px rgba(245,213,71,.35); }
+  .rank.first::after { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; left: -40%; background: linear-gradient(100deg, transparent, rgba(255,246,190,.22), transparent); animation: rankShine 2.8s ease-in-out infinite; }
+  .rank.first .face1 { position: relative; width: 92px; height: 92px; margin-top: 26px; }
+  .rank.first .face1 img { width: 92px; height: 92px; border: 3px solid #f5d547; box-sizing: border-box; box-shadow: 0 0 16px rgba(245,213,71,.7); }
+  .rank.first .face1 i { position: absolute; left: 50%; top: -26px; width: 46px; height: 34px; margin-left: -23px; background-size: contain; background-repeat: no-repeat; background-position: center; animation: medal 2.4s ease-in-out infinite; }
+  .rank.first b { flex: none; font-size: 22px; color: #fff6be; max-width: 100%; }
+  .rank.first em { font-size: 26px; color: #f5d547; }
+  .rank.first .tag { font-size: 11px; font-weight: 800; letter-spacing: 1.5px; color: #3a2a00; background: #f5d547; border-radius: 999px; padding: 3px 10px; }
+  @keyframes rankShine { 0% { left: -40%; } 60%, 100% { left: 110%; } }
+  @keyframes rankIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
   /* The strip under the phone's own clock and battery stays solid, so a list scrolling up never shows through them. Not in a game, which fills the screen. */
   body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: var(--safe-top, env(safe-area-inset-top)); background: #0a0f0c; z-index: 6; pointer-events: none; }
   body:has(#game.on)::before { display: none; }
@@ -184,7 +207,7 @@
 <body>
 
 <div id="home" class="screen on">
-  <div class="top" style="gap:8px"><h1 style="flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="position:absolute;inset:0;width:100%;height:100%;max-width:none;opacity:0;padding:0;border:0;font-size:16px"></select></label><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
+  <div class="top" style="gap:8px"><!-- The logo is kept but switched off for now: take out display:none to bring it back. --><h1 style="display:none;flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="position:absolute;inset:0;width:100%;height:100%;max-width:none;opacity:0;padding:0;border:0;font-size:16px"></select></label><button id="openFind" title="Search" style="flex:1 1 60px;min-width:44px;height:34px;margin:0;padding:0 10px;border:1px solid #2c4034;background:#131c17;color:#7f9488;border-radius:10px;font-weight:500;font-size:13px;text-align:left;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap"><svg viewBox="0 0 20 20" width="15" height="15" style="flex:none"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#2ee66b" stroke-width="2"/><path d="M13 13l5 5" stroke="#2ee66b" stroke-width="2" stroke-linecap="round"/></svg>Search</button><button id="openRanks" title="Leaderboards" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #6b5410;background:#1d1806;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 48 48" width="22" height="22"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#f5d547"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#f5d547" stroke-width="2.5"/><path d="M21 27h6v6h-6z M16 34h16v4H16z" fill="#f5d547"/></svg></button><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
   <input type="file" id="file" multiple hidden>
@@ -222,6 +245,18 @@
   </div>
 </div>
 
+<div id="find" class="screen">
+  <div class="top" style="gap:8px"><input id="findIn" type="search" enterkeyhint="search" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Search songs and artists" style="flex:1;min-width:0;margin:0;-webkit-appearance:none;appearance:none;background:#131c17;border:1px solid #2ee66b;color:#e8f0ea;border-radius:10px;padding:10px 12px;font-size:16px;outline:none"><button class="plain" id="findBack">Cancel</button></div>
+  <div class="dim" id="findNote" style="margin-top:8px"></div>
+  <div id="findList"></div>
+</div>
+<div id="ranks" class="screen">
+  <div class="top" style="gap:8px"><button class="arrow" id="rankPrev" aria-label="Previous leaderboard"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M15.5 4 7 12l8.5 8" fill="none" stroke="#3a2a00" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div style="text-align:center;min-width:0"><h2 id="rankTitle" style="margin:0;color:#f5d547"></h2><div class="dim" id="rankSub"></div><div id="rankDots"></div></div>
+    <button class="arrow" id="rankNext" aria-label="Next leaderboard"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M8.5 4 17 12l-8.5 8" fill="none" stroke="#3a2a00" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+  <div id="rankList"></div>
+  <button class="line" id="ranksBack" style="margin-top:16px">Back</button>
+</div>
 <div id="sheet" class="screen">
   <div class="top"><button class="plain" id="sheetBack">Back</button><button class="plain" id="remove">Delete</button></div>
   <div id="sheetArt"></div>
@@ -391,7 +426,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 81;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 82;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -475,6 +510,7 @@ let plays = stored('plays', []);        // finished games not yet written to the
 const keep = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) {} };
 let faces = stored('faces', {});          // name -> { sha, url }
 let board = stored('board', {});          // song -> { NORMAL: [{ who, name, score }, ...] }: everyone's best, as last read
+let gamesBy = stored('gamesBy', {});      // player -> finished games, as last read from the game logs
 let leaders = stored('leaders', {});      // song -> { NORMAL: { who, name, score }, ... }
 let scoreDocs = stored('scoreDocs', {});  // fingerprint of a scores file -> what it says
 const faceOf = who => (faces[who] && faces[who].url) || FACE;
@@ -525,6 +561,15 @@ async function people(t) {
     } catch (e) {}
   }
   scoreDocs = docs; keep('scoreDocs', docs);
+  // Finished games, counted from everyone's game logs (plays/<player>/<month>.json), for the leaderboards.
+  { const had = stored('playCounts', {}), now = {}, games = {};
+    for (const path in t) {
+      const m = /^plays\/([a-z0-9-]{1,24})\/\d{4}-\d{2}\.json$/.exec(path); if (!m) continue;
+      let n = had[t[path]];
+      if (n == null) try { const a = await (await gh('/contents/' + path, { raw: true })).json(); n = Array.isArray(a) ? a.filter(e => e && !e.earlier).length : 0; } catch (e) { continue; }
+      now[t[path]] = n; games[m[1]] = (games[m[1]] || 0) + n;
+    }
+    keep('playCounts', now); gamesBy = games; keep('gamesBy', games); }
   const lead = {}, all = {};
   for (const id in files) for (const who in files[id]) {
     const doc = files[id][who]; if (!doc || doc.levels !== t['songs/' + id + '/levels.json']) continue;
@@ -1740,10 +1785,20 @@ let current = null, busy = false;
 async function homeAgain() { if ($('home').classList.contains('on') && !play) await showHome(); }
 let hearing = null;       // the sample being listened to on a song's page
 const hush = () => { if (hearing) { try { hearing.pause(); URL.revokeObjectURL(hearing.src); } catch (e) {} hearing = null; } };
-async function showHome() { hush(); show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); }
+async function showHome() { hush(); backTo = ''; show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); }
 // The favorite mark: a full, rounded heart with a dark edge so it reads on any cover.
 const HEART = '<svg viewBox="0 0 24 23" aria-hidden="true"><path d="M12 21.2C5.4 16.3 1.5 12.6 1.5 7.9 1.5 4.5 4.1 2 7.3 2c1.9 0 3.6.9 4.7 2.4C13.1 2.9 14.8 2 16.7 2c3.2 0 5.8 2.5 5.8 5.9 0 4.7-3.9 8.4-10.5 13.3z" fill="#ff3b5c" stroke="#0a0f0c" stroke-width="1.6" stroke-linejoin="round"/><path d="M6.2 6.9c.3-1.3 1.2-2 2.3-2.1" fill="none" stroke="#ffc2cd" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
+/** One song as a row of a list. */
+function songRow(s, favs) {
+  const top = topOf(s.id), played = Object.keys(s.best || {}).some(k => !/^EASY/.test(k));
+  const row = document.createElement('div'); row.className = s.fresh ? 'row fresh' : 'row';
+  const th = s.levels.theme || [141, 150];
+  row.dataset.song = s.id;
+  row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}</div><div class="grow"><b>${esc(s.title)}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
+  row.onclick = () => showSheet(s);
+  return row;
+}
 async function listSongs() {
   $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());
   { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
@@ -1767,12 +1822,7 @@ async function listSongs() {
   // Songs this player just added stay on top, whatever the genre, until they play a game.
   const fresh = every.filter(x => x.fresh);
   for (const s of [...fresh, ...songs.filter(x => !x.fresh)]) {
-    const top = topOf(s.id), played = Object.keys(s.best || {}).some(k => !/^EASY/.test(k));
-    const row = document.createElement('div'); row.className = s.fresh ? 'row fresh' : 'row';
-    const th = s.levels.theme || [141, 150];
-    row.dataset.song = s.id;
-    row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}</div><div class="grow"><b>${esc(s.title)}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
-    row.onclick = () => showSheet(s);
+    const row = songRow(s, favs);
     $('songs').appendChild(row);
   }
   for (const m of pick === 'All' ? far.slice().sort(byTitle) : []) {
@@ -1843,7 +1893,61 @@ function showSheet(s) {
   $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal');
   $('sheetNote').textContent = 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
 }
-$('sheetBack').onclick = showHome;
+$('sheetBack').onclick = () => { if (backTo === 'find') { backTo = ''; show('find'); current = null; findNow(); } else showHome(); };
+
+// ---------------------------------------------------------------- search
+// Finds as you type. A song is found by the start of any word of its title, or of its artist's name; what is found is
+// listed alphabetically.
+let backTo = '';
+const wordsOf = text => (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+async function findNow() {
+  const terms = wordsOf($('findIn').value), favs = stored('favs', []);
+  const found = (await allSongs()).filter(x => { const words = [...wordsOf(x.title), ...wordsOf(x.artist)], artist = wordsOf(x.artist).join(' ');
+    return terms.every(t => words.some(w => w.startsWith(t))) || (terms.length > 0 && artist.startsWith(terms.join(' '))); }).sort(byTitle);
+  $('findList').innerHTML = '';
+  for (const x of found) { const row = songRow(x, favs); row.classList.remove('fresh'); row.onclick = () => { backTo = 'find'; $('findIn').blur(); showSheet(x); }; $('findList').appendChild(row); }
+  $('findNote').textContent = found.length ? '' : terms.length ? 'No songs found.' : 'No songs yet.';
+}
+$('openFind').onclick = () => { show('find'); $('findIn').value = ''; findNow(); $('findIn').focus(); };
+$('findIn').oninput = findNow;
+$('findBack').onclick = () => { $('findIn').blur(); showHome(); };
+
+// ---------------------------------------------------------------- leaderboards
+// Every player on one page, ranked. The gold arrows (or a swipe) go from one leaderboard to the next.
+const RANKS = [
+  { title: 'Total Score', sub: 'Every best score added up' },
+  { title: 'Most Games Played', sub: 'Finished games only' },
+  { title: 'Most Crowns Held', sub: 'Songs they lead' },
+];
+let rankAt = 0;
+function rankRows(i) {
+  const players = {}, P = (who, name) => { const p = players[who] = players[who] || { who, name: '', n: 0 }; if (name && !p.name) p.name = name; return p; };
+  for (const id in board) for (const k in board[id]) for (const o of board[id][k]) P(o.who, o.name);      // everyone who has a score,
+  for (const who in faces) P(who); for (const who in gamesBy) P(who);                                     // a picture or a game on record
+  if (localStorage.who) P(me(), localStorage.who).name = localStorage.who;
+  if (i === 0) { for (const id in board) for (const k in board[id]) if (!/^EASY/.test(k)) for (const o of board[id][k]) P(o.who).n += o.score; }
+  else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier).length; }      // and this device's games not yet sent
+  else for (const id in board) { const top = topOf(id); if (top) P(top.who).n++; }
+  return Object.values(players).map(p => ({ ...p, name: p.name || p.who.replace(/(^|-)([a-z])/g, (m, a, c) => (a ? ' ' : '') + c.toUpperCase()) }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+}
+function showRanks(i) {
+  rankAt = (i + RANKS.length) % RANKS.length; const R = RANKS[rankAt], rows = rankRows(rankAt);
+  $('rankTitle').textContent = R.title; $('rankSub').textContent = R.sub;
+  $('rankDots').innerHTML = RANKS.map((r, k) => `<i${k === rankAt ? ' class="on"' : ''}></i>`).join('');
+  $('rankList').innerHTML = rows.length ? rows.map((p, k) => k === 0 && p.n > 0
+    ? `<div class="rank first${p.who === me() ? ' mine' : ''}"><span class="tag">1ST PLACE</span><span class="face1"><i style="background-image:url(&quot;${CROWN}&quot;)"></i><img src="${faceOf(p.who)}" alt="" draggable="false"></span><b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`
+    : `<div class="rank${p.who === me() ? ' mine' : ''}" style="animation-delay:${Math.min(k, 12) * 40}ms"><span class="pos">${k + 1}</span><img src="${faceOf(p.who)}" alt="" draggable="false"><b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`).join('')
+    : '<div class="dim" style="margin-top:14px">No players yet.</div>';
+  $('ranks').scrollTo(0, 0);
+}
+$('openRanks').onclick = () => { show('ranks'); showRanks(0); sync(); };
+$('rankPrev').onclick = () => showRanks(rankAt - 1); $('rankNext').onclick = () => showRanks(rankAt + 1);
+$('ranksBack').onclick = showHome;
+{ let x0 = null, y0 = 0;      // a sideways swipe does the same as the arrows
+  $('ranks').addEventListener('touchstart', ev => { x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; }, { passive: true });
+  $('ranks').addEventListener('touchend', ev => { if (x0 == null) return; const dx = ev.changedTouches[0].clientX - x0, dy = ev.changedTouches[0].clientY - y0; x0 = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) showRanks(rankAt + (dx < 0 ? 1 : -1)); }, { passive: true }); }
 $('genre').onchange = ev => { localStorage.genre = ev.target.value; listSongs(); };
 $('remove').onclick = async () => {
   if (!current || busy || !canDelete(current) || !confirm('Delete "' + current.title + '" for everyone? Its sound, levels and scores are wiped from the library and from every device.')) return;
@@ -2169,7 +2273,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     held = false; clearTimeout(timer); tip.style.display = 'none';
     const pic = pictureAt(ev.target);
     if (!pic) {      // a hold on a song (anywhere but its artwork or a player's picture) puts a heart on it, or takes it off
-      const row = ev.target.closest && ev.target.closest('#songs .row[data-song]'); if (!row) { at = null; return; }
+      const row = ev.target.closest && ev.target.closest('.row[data-song]'); if (!row) { at = null; return; }
       at = { x: ev.clientX, y: ev.clientY };
       timer = setTimeout(() => {
         held = true; const id = row.dataset.song, favs = stored('favs', []), was = favs.includes(id);
@@ -2225,6 +2329,8 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if (on === 'game') { if (play && !play.paused && !play.over && play.song.lesson == null) pause(); return; }
     if (on === 'sheet') { $('sheetBack').click(); return; }
     if (on === 'settings') { $('settingsBack').click(); return; }
+    if (on === 'find') { $('findBack').click(); return; }
+    if (on === 'ranks') { $('ranksBack').click(); return; }
     if (on === 'face') { $('faceBack').click(); return; }
     if (on === 'tap') { $('tapBack').click(); return; }
   });
