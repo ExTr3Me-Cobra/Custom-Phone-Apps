@@ -35,6 +35,22 @@
   #rankDots i.on { background: #f5d547; }
   @keyframes heartBreak { 0% { transform: scale(.4); opacity: 0; } 55% { transform: scale(1.15); opacity: 1; } 75% { transform: scale(.95) rotate(-3deg); } 100% { transform: scale(1); } }
   .rank { cursor: pointer; }
+  h3.cap { margin: 22px 0 6px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #7f9488; } h3.cap span { color: #556; letter-spacing: 0; }
+  .mode { display: block; width: 100%; text-align: left; margin-top: 12px; padding: 16px; border-radius: 16px; border: 2px solid #ff8a3c; background: linear-gradient(135deg, #3a1505, #1d0b04); color: #fff; }
+  .mode b { display: block; font-size: 19px; color: #ffb37a; } .mode small { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; color: #d9b9a4; line-height: 1.35; }
+  .mode:disabled { border-color: #3a3f3c; background: #151a17; opacity: .55; } .mode:disabled b { color: #8a938e; } .mode:disabled small { color: #6f7873; }
+  .rank b small { display: block; font-size: 12px; font-weight: 500; color: #9fb0a7; overflow: hidden; text-overflow: ellipsis; }
+  #roomBody .vs { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 18px 0 8px; }
+  #roomBody .vs div { flex: 1; min-width: 0; text-align: center; font-weight: 800; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #roomBody .vs img { display: block; width: 92px; height: 92px; margin: 0 auto 8px; border-radius: 50%; object-fit: cover; border: 3px solid #3a4a41; background: #0a0f0c; transition: border-color .2s, box-shadow .2s; }
+  #roomBody .vs img.ready { border-color: #2ee66b; box-shadow: 0 0 18px rgba(46,230,107,.6); }
+  #roomBody .vs i { flex: none; font-style: normal; font-weight: 900; font-size: 22px; color: #ff8a3c; }
+  .versus { width: 100%; max-width: 380px; } .versus .heads { display: flex; justify-content: space-around; margin: 6px 0 10px; }
+  .versus .heads div { width: 44%; text-align: center; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .versus .heads img { display: block; width: 60px; height: 60px; margin: 0 auto 6px; border-radius: 50%; object-fit: cover; border: 3px solid #3a4a41; background: #0a0f0c; }
+  .versus .heads .win img { border-color: #f5d547; box-shadow: 0 0 18px rgba(245,213,71,.6); } .versus .heads em { display: block; font-style: normal; font-size: 11px; letter-spacing: .08em; color: #f5d547; height: 14px; }
+  .versus .line { display: flex; align-items: center; padding: 6px 6px; border-top: 1px solid #1f2a24; font-variant-numeric: tabular-nums; }
+  .versus .line b { width: 30%; text-align: center; font-size: 17px; color: #cfd8d3; } .versus .line b.up { color: #2ee66b; } .versus .line span { flex: 1; text-align: center; font-size: 12px; color: #8a9a91; }
   #profileBody .hero { display: flex; flex-direction: column; align-items: center; margin: 6px 0 18px; animation: rankIn .35s ease-out both; }
   #profileBody .hero img { width: 120px; height: 120px; border-radius: 50%; object-fit: cover; border: 3px solid #2ee66b; background: #0a0f0c; }
   #profileBody .hero h1 { margin: 12px 0 0; font-size: 26px; }
@@ -218,7 +234,7 @@
 <body>
 
 <div id="home" class="screen on">
-  <div class="top" style="gap:8px"><!-- The logo is kept but switched off for now: take out display:none to bring it back. --><h1 style="display:none;flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="display:none"></select></label><button id="openFind" title="Search" style="flex:1 1 60px;min-width:44px;height:34px;margin:0;padding:0 10px;border:1px solid #2c4034;background:#131c17;color:#7f9488;border-radius:10px;font-weight:500;font-size:13px;text-align:left;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap"><svg viewBox="0 0 20 20" width="15" height="15" style="flex:none"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#2ee66b" stroke-width="2"/><path d="M13 13l5 5" stroke="#2ee66b" stroke-width="2" stroke-linecap="round"/></svg>Search</button><button id="openRanks" title="Leaderboards" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #6b5410;background:#1d1806;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 48 48" width="22" height="22"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#f5d547"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#f5d547" stroke-width="2.5"/><path d="M21 27h6v6h-6z M16 34h16v4H16z" fill="#f5d547"/></svg></button><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
+  <div class="top" style="gap:8px"><!-- The logo is kept but switched off for now: take out display:none to bring it back. --><h1 style="display:none;flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="display:none"></select></label><button id="openFind" title="Search" style="flex:1 1 60px;min-width:44px;height:34px;margin:0;padding:0 10px;border:1px solid #2c4034;background:#131c17;color:#7f9488;border-radius:10px;font-weight:500;font-size:13px;text-align:left;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap"><svg viewBox="0 0 20 20" width="15" height="15" style="flex:none"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#2ee66b" stroke-width="2"/><path d="M13 13l5 5" stroke="#2ee66b" stroke-width="2" stroke-linecap="round"/></svg>Search</button><button id="openDuel" title="1v1" style="position:relative;width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #8a3410;background:#210e05;display:flex;align-items:center;justify-content:center;overflow:visible"><svg viewBox="0 0 48 48" width="30" height="30"><defs><linearGradient id="fl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path d="M25 2c1 8 13 13 13 26 0 9-6 17-14 17S10 37 10 28c0-6 3-10 6-13 0 4 1 6 3 7 0-8 3-14 6-20z" fill="url(#fl)"/><path d="M24 22c1 4 6 7 6 13 0 4-3 8-6 8s-6-4-6-8c0-5 4-8 6-13z" fill="#ffe27a" opacity=".85"/><text x="24" y="40" text-anchor="middle" font-family="-apple-system,Roboto,sans-serif" font-size="17" font-weight="900" fill="#fff" stroke="#4a1200" stroke-width="3.2" paint-order="stroke" stroke-linejoin="round">1v1</text></svg><span id="duelBadge" style="display:none;position:absolute;top:-6px;right:-6px;min-width:17px;height:17px;border-radius:9px;background:#ff3b3b;color:#fff;font-size:11px;font-weight:800;align-items:center;justify-content:center;padding:0 4px;box-sizing:border-box"></span></button><button id="openRanks" title="Leaderboards" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #6b5410;background:#1d1806;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 48 48" width="22" height="22"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#f5d547"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#f5d547" stroke-width="2.5"/><path d="M21 27h6v6h-6z M16 34h16v4H16z" fill="#f5d547"/></svg></button><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
   <input type="file" id="file" multiple hidden>
@@ -274,6 +290,18 @@
     <button class="arrow" id="rankNext" aria-label="Next leaderboard"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M8.5 4 17 12l-8.5 8" fill="none" stroke="#3a2a00" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
   <div id="rankList"></div>
   <button class="line" id="ranksBack" style="margin-top:16px">Back</button>
+</div>
+<div id="duels" class="screen">
+  <div class="top"><button class="plain" id="duelsBack">Back</button><b style="font-size:19px;color:#ff8a3c">1v1 Mode</b><span style="width:52px"></span></div>
+  <button class="mode" id="duelNew"><b>Traditional 1v1</b><small>You pick the song. Both play it at the same time. Highest score wins, and the match ends early if someone dies.</small></button>
+  <button class="mode" disabled><b>Battle 1v1</b><small>Coming later</small></button>
+  <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
+  <h3 class="cap">Invites for you <span id="duelInN"></span></h3><div id="duelIn"></div>
+  <h3 class="cap">Invites you sent <span id="duelOutN"></span></h3><div id="duelOut"></div>
+</div>
+<div id="room" class="screen">
+  <div class="top"><button class="plain" id="roomBack">Back</button><button class="plain" id="roomDrop" style="color:#ff6b6b"></button></div>
+  <div id="roomBody"></div>
 </div>
 <div id="profile" class="screen">
   <div class="top"><button class="plain" id="profileBack">Back</button></div>
@@ -459,13 +487,13 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 101;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 102;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
   let r;
   try {
-    r = await fetch('https://api.github.com/repos/' + repo() + path, { method: opt.method, body: opt.body, cache: 'no-store',
+    r = await fetch('https://api.github.com/repos/' + repo() + path, { method: opt.method, body: opt.body, cache: 'no-store', keepalive: !!opt.keepalive,
       headers: { Authorization: 'Bearer ' + (opt.key || localStorage.libKey), Accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json' } });
   } catch (e) { throw new Error('there is no connection'); }
   if (!r.ok && !(opt.ok || []).includes(r.status)) {
@@ -503,6 +531,7 @@ function sumPlays(list) {
   const S = { sure: 0, by: {}, n: 0, failed: 0, perfect: 0, great: 0, good: 0, missed: 0, wrong: 0, streak: 0, ms: 0, fives: 0, songs: {}, keys: {} };
   for (const e of Array.isArray(list) ? list : []) {
     if (!e || e.earlier) continue;
+    if (e.duel) { S.duels = (S.duels || 0) + 1; if (e.won === true) S.duelWon = (S.duelWon || 0) + 1; else if (e.won === false) S.duelLost = (S.duelLost || 0) + 1; continue; }      // a 1v1's outcome, apart from the game itself
     if (e.failed) { S.failed++; continue; }
     if (e.ms != null) S.sure += e.ms >= LONG_MS ? 1 : 0; else S.by[e.song] = (S.by[e.song] || 0) + 1;
     S.n++; S.perfect += e.perfect || 0; S.great += e.great || 0; S.good += e.good || 0; S.missed += e.missed || 0; S.wrong += e.wrong || 0;
@@ -515,7 +544,7 @@ function sumPlays(list) {
 /** Two such summaries added together. */
 function addSums(a, b) {
   if (!a) return JSON.parse(JSON.stringify(b));
-  for (const k of ['sure', 'n', 'failed', 'perfect', 'great', 'good', 'missed', 'wrong', 'ms', 'fives']) a[k] = (a[k] || 0) + (b[k] || 0);
+  for (const k of ['sure', 'n', 'failed', 'perfect', 'great', 'good', 'missed', 'wrong', 'ms', 'fives', 'duels', 'duelWon', 'duelLost']) a[k] = (a[k] || 0) + (b[k] || 0);
   a.streak = Math.max(a.streak || 0, b.streak || 0);
   for (const id in b.by || {}) a.by[id] = (a.by[id] || 0) + b.by[id];
   for (const id in b.songs || {}) { const at = a.songs[id] = a.songs[id] || [0, b.songs[id][1]]; at[0] += b.songs[id][0]; }
@@ -529,7 +558,7 @@ async function flushPlays(t) {
   for (const month in months) try {
     const path = 'plays/' + me() + '/' + month + '.json';
     const had = t[path] ? await (await gh('/contents/' + path, { raw: true })).json() : [];
-    const known = new Set(had.map(e => e.at + '|' + e.score + '|' + (e.earlier ? 1 : 0))), add = months[month].filter(e => !known.has(e.at + '|' + e.score + '|' + (e.earlier ? 1 : 0)));
+    const known = new Set(had.map(e => e.at + '|' + e.score + '|' + (e.earlier ? 1 : 0) + (e.duel ? 'd' : ''))), add = months[month].filter(e => !known.has(e.at + '|' + e.score + '|' + (e.earlier ? 1 : 0) + (e.duel ? 'd' : '')));
     if (add.length && !(await putFile(path, textBytes(JSON.stringify(had.concat(add))), t[path]))) continue;      // not taken this time: tried again at the next sync
     const done = new Set(months[month]); plays = plays.filter(e => !done.has(e)); keep('plays', plays);
   } catch (e) {}
@@ -937,6 +966,7 @@ async function sync() {
       } catch (e) {}
     }
     try { await people(t); } catch (e) {}
+    try { await duelsRead(t); } catch (e) {}
     try { await flushPlays(t); } catch (e) {}
     try { await genres(t); } catch (e) {}
     const list = [];
@@ -1337,7 +1367,8 @@ async function startPlay(song, diff) {
   if (!song.vol) song.vol = evenOut(buffer);      // every song plays at about the same loudness
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
   if (song.lesson == null && song.fresh) { delete song.fresh; const x = (await allSongs()).find(x => x.id === song.id); if (x) { const { fresh, ...rest } = x; await putSong(rest); } }
-  const rate = song.lesson == null && prefs.fast ? 1.5 : 1;
+  const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 is always at normal speed
+  const rate = song.lesson == null && prefs.fast && !duel ? 1.5 : 1;
   if (rate !== 1 && !song.fast) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>');
     await new Promise(ok => setTimeout(ok, 30));
@@ -1360,6 +1391,7 @@ async function startPlay(song, diff) {
     play.beats.forEach((b, i) => { if (((i - off) % n + n) % n === 0 && b > ts[0].t && b < ts[ts.length - 1].t && (at == null || Math.abs(b - mid) < Math.abs(at - mid))) at = b; });
     play.engine.goldAt = Math.round(at == null ? mid : at);
   }
+  if (duel) { play.duel = duel; if (!(await duelLineUp(play))) return; }      // both phones start the song together
   shade(null);
   begin(0);
   resize(); requestAnimationFrame(frame);
@@ -1482,6 +1514,7 @@ function songNow() {
 function stopSound() { try { play.source.onended = null; play.source.stop(); } catch (e) {} }
 function pause() {
   const p = play; if (!p || p.paused || p.over) return;
+  if (p.duel) { duelAsk(); return; }      // a 1v1 cannot be paused, only left
   p.paused = true; p.pausedAt = songNow(); stopSound();
   shade('<h2>Paused</h2><button id="go">Carry on</button><button class="line" id="again">Start again</button><button class="line" id="quit">Back to songs</button>');
   $('go').onclick = () => { shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); requestAnimationFrame(frame); };
@@ -1501,6 +1534,7 @@ function runFailed() {
     score: e.score, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps,
     tiles: (((p.song.levels || {}).levels || {})[p.diff] || []).length, by: localStorage.who || '', at: Date.now() });
   try { if (prefs.buzz && navigator.vibrate) navigator.vibrate([80, 60, 160]); } catch (x) {}
+  if (p.duel) { duelMine('dead'); return; }
   // A red heart split by a jagged crack, its two halves leaning apart.
   const broken = `<svg viewBox="0 0 100 92" width="104" height="96" style="margin-bottom:6px;animation:heartBreak .5s ease-out both">
     <g transform="rotate(-7 50 88) translate(-3 0)"><path d="M50 88C20 64 4 46 4 28 4 13 15 4 27 4c9 0 17 5 23 14l-8 14 12 12-10 14 9 12z" fill="#ff4d4d"/></g>
@@ -1529,9 +1563,10 @@ async function finish() {
   const placeOf = score => 1 + others.filter(o => o.score >= score).length;
   const was = old ? placeOf(old.score) : others.length + 1, now = placeOf(e.score);
   const passed = others.filter(o => o.score < e.score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score);
-  if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
+  if (p.duel) {} else if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
   else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
   if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true } }); const { decoded, fast, ...rest } = p.song; await putSong(rest); sync(); }
+  if (p.duel) { duelMine('done'); return; }
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
   shade(`<h2>Song complete</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div><div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
@@ -1805,12 +1840,36 @@ function draw(p, now) {
   g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '800 34px -apple-system,Roboto,sans-serif';
   g.fillText(String(e.score), W / 2, y0 + 46);
   if (e.combo >= 3) { g.font = '700 16px -apple-system,Roboto,sans-serif'; g.fillStyle = GOLD(); g.fillText(e.combo + ' in a row', W / 2, y0 + 68); }
-  if (p.song.lesson == null) {      // life, top left: green, then yellow, then red and throbbing when it is nearly gone
-    const life = Math.max(0, Math.min(1, e.life / 100)), low = life < 0.3, lx = 16, ly = y0 + 31, lw = Math.min(84, W * 0.2);
-    g.fillStyle = 'rgba(255,255,255,.14)'; rr(lx, ly, lw, 8, 4);
+  if (p.song.lesson == null) {      // life, along the very bottom of the screen: green, then yellow, then red and throbbing when it is nearly gone
+    const life = Math.max(0, Math.min(1, e.life / 100)), low = life < 0.3, lh = 7, cy = H - safeBot - 12, ly = cy - lh / 2, lx = 30, lw = W - 60;
+    g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, cy - 12, W, H - cy + 12);
+    g.fillStyle = 'rgba(255,255,255,.16)'; rr(lx, ly, lw, lh, 3.5);
     g.fillStyle = low ? '#ff4d4d' : life < 0.6 ? '#ffd23c' : '#2ee66b'; g.globalAlpha = low ? 0.65 + 0.35 * Math.sin(clock * 0.015) : 1;
-    if (life > 0) rr(lx, ly, Math.max(8, lw * life), 8, 4); g.globalAlpha = 1;
+    if (life > 0) rr(lx, ly, Math.max(lh, lw * life), lh, 3.5); g.globalAlpha = 1;
+    // A skull at the empty end, a heart at the full end.
+    { const sx = 15, k = low ? 1 + 0.12 * Math.sin(clock * 0.015) : 1; g.save(); g.translate(sx, cy); g.scale(k, k);
+      g.fillStyle = low ? '#ff6b6b' : '#e8eee9'; g.beginPath(); g.arc(0, -1.5, 6.5, 0, 6.3); g.fill(); rr(-3.8, 2, 7.6, 5, 1.5);
+      g.fillStyle = '#0a0f0c'; g.beginPath(); g.arc(-2.6, -1.6, 1.9, 0, 6.3); g.arc(2.6, -1.6, 1.9, 0, 6.3); g.fill();
+      g.beginPath(); g.moveTo(0, 0.6); g.lineTo(-1.1, 2.6); g.lineTo(1.1, 2.6); g.fill(); g.fillRect(-1.7, 4.2, 0.9, 2.8); g.fillRect(0.8, 4.2, 0.9, 2.8); g.restore(); }
+    { const hx = W - 15, k = 1 + 0.07 * Math.sin(clock * 0.006); g.save(); g.translate(hx, cy - 0.5); g.scale(k * 0.62, k * 0.62);
+      g.fillStyle = '#ff3b5c'; g.beginPath(); g.moveTo(0, 10); g.bezierCurveTo(-13, 1, -11, -10, -5, -10); g.bezierCurveTo(-2, -10, 0, -8, 0, -6); g.bezierCurveTo(0, -8, 2, -10, 5, -10); g.bezierCurveTo(11, -10, 13, 1, 0, 10); g.fill(); g.restore(); }
     if (low) { const edge = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.75); edge.addColorStop(0, 'rgba(255,0,0,0)'); edge.addColorStop(1, `rgba(255,0,0,${(0.3 - life) * (0.7 + 0.3 * Math.sin(clock * 0.015))})`); g.fillStyle = edge; g.fillRect(0, 0, W, H); }
+  }
+  if (p.duel) {      // 1v1: a bar with a marker that leans toward whoever is ahead. Right is the opponent.
+    const d = p.duel, mine = e.score, theirs = d.them.score || 0, by = 94, bx = 40, bw = W - 80, mid = W / 2;
+    const want = Math.max(-1, Math.min(1, (theirs - mine) / Math.max(4000, 0.2 * Math.max(mine, theirs)))); d.lean += (want - d.lean) * 0.08;
+    const mx = mid + d.lean * (bw / 2 - 6), col = d.lean > 0.01 ? '#ff5a3c' : '#2ee66b';
+    g.fillStyle = 'rgba(0,0,0,.6)'; rr(8, y0 + by - 15, W - 16, 30, 15);
+    g.fillStyle = 'rgba(255,255,255,.16)'; rr(bx, y0 + by - 4, bw, 8, 4);
+    if (d.live) {
+      g.fillStyle = col; g.fillRect(Math.min(mid, mx), y0 + by - 4, Math.abs(mx - mid), 8);
+      g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(mid - 1, y0 + by - 7, 2, 14);
+      g.shadowColor = col; g.shadowBlur = 10; g.fillStyle = '#fff'; g.beginPath(); g.arc(mx, y0 + by, 7, 0, 6.3); g.fill(); g.shadowBlur = 0;
+    } else { g.fillStyle = '#a9b8b0'; g.font = '600 11px -apple-system,Roboto,sans-serif'; g.fillText('No live link: scores are compared at the end', mid, y0 + by + 4); }
+    [[d.imgMe, 23, '#2ee66b'], [d.imgThem, W - 23, '#ff5a3c']].forEach(([img, cx, ring]) => {
+      g.save(); g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.closePath(); g.fillStyle = '#0a0f0c'; g.fill(); g.clip();
+      try { if (img && img.complete && img.naturalWidth) g.drawImage(img, cx - 11, y0 + by - 11, 22, 22); } catch (x) {}
+      g.restore(); g.strokeStyle = ring; g.lineWidth = 2; g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.stroke(); });
   }
   if (boost || gold) {      // what points are worth now, and a ten-second bar for each bonus that is running
     const shadeC = boostColor(clock, 0, false), GOLDC = '#ffd23c';
@@ -1876,7 +1935,7 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
 }
 
 // ---------------------------------------------------------------- touch
-let safeTop = 0;
+let safeTop = 0, safeBot = 0;
 function laneOf(x) { return Math.max(0, Math.min(LANES - 1, Math.floor(x / W * LANES))); }
 canvas.addEventListener('pointerdown', ev => {
   ev.preventDefault();
@@ -1900,7 +1959,8 @@ canvas.addEventListener('pointermove', ev => {
 });
 for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, songNow()); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) return; if (play && play.duel) duelMine('left'); else pause(); if (room) roomUnready(true); });
+addEventListener('pagehide', () => { if (play && play.duel) duelMine('left'); if (room) roomUnready(true); });
 
 // ---------------------------------------------------------------- the tutorial
 // Short lessons on a little made-up piano tune: taps, holds, wobbling a hold, and slides.
@@ -2112,6 +2172,7 @@ const RANKS = [
   { title: 'Total Score', sub: 'Every best score added up' },
   { title: 'Most Games Played', sub: 'Every finished game' },
   { title: 'Most Crowns Held', sub: 'Song crowns and difficulty crowns' },
+  { title: 'Most 1v1 Wins', sub: 'Matches won against another player' },
 ];
 let rankAt = 0;
 function rankRows(i) {
@@ -2120,7 +2181,8 @@ function rankRows(i) {
   for (const who in faces) P(who); for (const who in gamesBy) P(who);                                     // a picture or a game on record
   if (localStorage.who) P(me(), localStorage.who).name = localStorage.who;
   if (i === 0) { for (const id in board) for (const k in board[id]) if (!/^EASY/.test(k)) for (const o of board[id][k]) P(o.who).n += o.score; }
-  else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier && !e.failed).length; }      // and this device's games not yet sent
+  else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier && !e.failed && !e.duel).length; }      // and this device's games not yet sent
+  else if (i === 3) { for (const who in statsBy) P(who).n = statsBy[who].duelWon || 0; if (localStorage.who) P(me()).n += sumPlays(plays).duelWon || 0; }
   else for (const id in board) {      // a crown for each difficulty of each song a player leads, and one more for the song itself
     const top = topOf(id); if (top) P(top.who).n++;
     for (const k in board[id]) if (!/^EASY/.test(k)) { let best = null; for (const o of board[id][k]) if (!best || o.score > best.score) best = o; if (best) P(best.who).n++; }
@@ -2138,6 +2200,231 @@ function showRanks(i) {
     : '<div class="dim" style="margin-top:14px">No players yet.</div>';
   $('ranks').scrollTo(0, 0);
 }
+// ---------------------------------------------------------------- 1v1
+// A 1v1 lives in the library as a folder, duels/<from>.<to>.<id>/: invite.json (who, which song, which difficulty)
+// and one small file per player (ready, and what the two phones need to find each other). The library is the lobby.
+// The match itself runs over a direct link between the two phones, so the lead bar moves at once; where the phones
+// cannot reach each other directly the match still runs, and the scores are compared through the library at the end.
+const DUEL_MOST = 20, DUEL_DIR = /^duels\/(([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24}))\/invite\.json$/;
+let duels = stored('duels', []);      // this player's 1v1s, newest first: { dir, from, to, invite }
+let duelNext = null, room = null;     // the match the next game belongs to; the 1v1 that is open on screen
+const duelDocs = new Map();
+async function dropFile(path, sha) { if (sha) try { await gh('/contents/' + path, { method: 'DELETE', ok: [404, 409, 422], body: JSON.stringify({ message: 'Cobra Keys: delete ' + path, branch: 'main', sha }) }); } catch (e) {} }
+async function duelDrop(dir) { try { const t = await tree(); await dropFile(dir + '/invite.json', t[dir + '/invite.json']); for (const path in t) if (path.startsWith(dir + '/') && !path.endsWith('/invite.json')) await dropFile(path, t[path]); } catch (e) {} }
+const duelBadge = () => { const n = duels.filter(d => d.to === me()).length; $('duelBadge').textContent = n || ''; $('duelBadge').style.display = n ? 'flex' : 'none'; };
+async function duelsRead(t) {
+  const list = [];
+  for (const path in t) {
+    const m = DUEL_DIR.exec(path); if (!m || (m[2] !== me() && m[3] !== me())) continue;
+    if (stored('duelDone', []).includes('duels/' + m[1])) { duelDrop('duels/' + m[1]); continue; }      // played already: its files were still there
+    try { if (!duelDocs.has(t[path])) duelDocs.set(t[path], await (await gh('/contents/' + path, { raw: true })).json()); } catch (e) { continue; }
+    list.push({ dir: 'duels/' + m[1], from: m[2], to: m[3], invite: duelDocs.get(t[path]) });
+  }
+  list.sort((a, b) => (b.invite.at || 0) - (a.invite.at || 0));
+  duels = list; keep('duels', list); duelBadge();
+  if ($('duels').classList.contains('on')) duelsShow();
+}
+function duelsShow() {
+  const row = d => { const mine = d.from === me(), who = mine ? d.to : d.from, name = mine ? d.invite.toName : d.invite.fromName;
+    return `<div class="rank" data-dir="${esc(d.dir)}"><img src="${faceOf(who)}" alt="" draggable="false"><b>${esc(mine ? name : name + ' invited you to a 1v1')}<small>${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
+  const inc = duels.filter(d => d.to === me()), out = duels.filter(d => d.from === me());
+  $('duelIn').innerHTML = inc.map(row).join('') || '<div class="dim">No one has invited you yet.</div>';
+  $('duelOut').innerHTML = out.map(row).join('') || '<div class="dim">You have not invited anyone.</div>';
+  $('duelInN').textContent = inc.length + ' of ' + DUEL_MOST; $('duelOutN').textContent = out.length + ' of ' + DUEL_MOST;
+}
+const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
+function showDuels(note) { show('duels'); $('duelNote').textContent = note || ''; duelBadge(); duelsShow(); duelsLook(); }
+$('openDuel').onclick = () => showDuels();
+$('duelsBack').onclick = showHome;
+for (const id of ['duelIn', 'duelOut']) $(id).onclick = ev => { const at = ev.target.closest('.rank[data-dir]'), d = at && duels.find(x => x.dir === at.dataset.dir); if (d) showRoom(d); };
+// Setting one up: who, which song, which difficulty. Then the invite goes into both players' queues.
+$('duelNew').onclick = async () => {
+  const note = text => { $('duelNote').textContent = text; };
+  if (!signedIn() || !localStorage.who) return note('Sign in first.');
+  const others = rankRows(0).filter(p => p.who !== me());
+  if (!others.length) return note('There is no one else to invite yet.');
+  if (duels.filter(d => d.from === me()).length >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
+  const songs = (await allSongs()).filter(x => x.levels && x.levels.levels).sort((a, b) => a.title.localeCompare(b.title));
+  if (!songs.length) return note('There are no songs to play yet.');
+  pickFrom('Invite who?', others.map(p => [p.who, p.name]), null, who => { const them = others.find(p => p.who === who);
+    pickFrom('Which song?', songs.map(x => [x.id, x.title + (x.artist ? ' · ' + x.artist : '')]), null, id => { const song = songs.find(x => x.id === id);
+      const diffs = DIFFS.filter(k => (song.levels.levels[k] || []).length >= 4);
+      pickFrom('Which difficulty?', diffs.map(k => [k, LABEL[k] + ' · ' + song.levels.levels[k].length + ' tiles']), null, async key => {
+        note('Sending the invite');
+        try {
+          const t = await tree(); let out = 0, theirs = 0;
+          for (const path in t) { const m = DUEL_DIR.exec(path); if (m) { if (m[2] === me()) out++; if (m[3] === who) theirs++; } }
+          if (out >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
+          if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
+          const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+          await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: localStorage.who, toName: them.name, song: song.id, title: song.title, key, at: Date.now() })));
+          await duelsRead(await tree()); note('Invite sent to ' + them.name + '. It is in your queue below.');
+        } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
+      }); }); });
+};
+// ---- the room: one 1v1, open on screen. Both players have to be here and ready for it to begin.
+function showRoom(d) {
+  const host = d.from === me();
+  room = { d, host, opp: host ? d.to : d.from, oppName: host ? d.invite.toName : d.invite.fromName, ready: false, mine: {}, theirs: {}, theirsSha: null, pc: null, note: '' };
+  show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
+  $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(localStorage.who)}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
+    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · Traditional 1v1</div>
+    <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
+    <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">The match starts by itself once you are both ready. Leaving this screen or the app takes your ready away.</div>`;
+  $('roomReady').onclick = async () => { const r = room; if (!r || r.started) return; if (r.ready) return roomUnready(false);
+    if (!(await allSongs()).some(x => x.id === r.d.invite.song)) { r.note = 'This song is not on this phone yet. Open the main page and let it download, then come back.'; return roomSay(); }
+    r.ready = true; r.note = ''; r.bothAt = 0; roomSay(); try { await roomWrite(r, { ready: Date.now() }); } catch (e) {} roomTick(); };
+  roomSay(); room.timer = setInterval(roomTick, 2500); roomTick();
+}
+function roomSay() {
+  const r = room; if (!r) return; const theirs = !!r.theirs.ready;
+  $('roomMe').classList.toggle('ready', r.ready); $('roomThem').classList.toggle('ready', theirs);
+  $('roomReady').textContent = r.ready ? 'Not ready' : 'Ready up'; $('roomReady').className = r.ready ? 'line' : '';
+  $('roomState').textContent = r.note || (r.ready && theirs ? 'Both ready. Connecting your phones' : r.ready ? 'You are ready. Waiting for ' + r.oppName : theirs ? r.oppName + ' is ready and waiting for you' : 'Neither of you is ready yet');
+}
+const roomPath = (r, who) => r.d.dir + '/' + who + '.json';
+async function roomWrite(r, doc, keepalive) {
+  r.mine = doc;
+  const send = sha => gh('/contents/' + roomPath(r, me()), { method: 'PUT', keepalive, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify(doc))), sha }) });
+  let res = await send(r.mineSha);
+  if (!res.ok && !keepalive) { try { r.mineSha = (await tree())[roomPath(r, me())]; } catch (e) {} res = await send(r.mineSha); }
+  if (res.ok) r.mineSha = (await res.json()).content.sha;
+}
+function roomClose(r) { try { if (r.ch) r.ch.close(); } catch (e) {} try { if (r.pc) r.pc.close(); } catch (e) {} r.pc = null; r.ch = null; r.answered = false; r.n = null; r.bothAt = 0; }
+/** Takes this player's ready away: asked for, or because the app went to the back or closed. */
+function roomUnready(leaving) { const r = room; if (!r || r.started || !r.ready) return; r.ready = false; r.note = leaving ? 'Your ready was taken away because you left the app.' : ''; roomClose(r); roomSay(); roomWrite(r, {}, leaving).catch(() => {}); }
+function roomLeave() { const r = room; if (!r) return; roomUnready(false); clearInterval(r.timer); roomClose(r); room = null; }
+$('roomBack').onclick = () => { roomLeave(); showDuels(); };
+$('roomDrop').onclick = async () => { const r = room; if (!r || r.started) return; const dir = r.d.dir; r.ready = false; clearInterval(r.timer); roomClose(r); room = null;
+  duels = duels.filter(x => x.dir !== dir); keep('duels', duels); showDuels(r.host ? 'Invite cancelled.' : 'Invite declined.'); await duelDrop(dir); duelsLook(); };
+const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] };
+/** Waits until the phone has listed the ways it can be reached (a few seconds at most), then gives its side of the link. */
+const gathered = pc => new Promise(ok => { if (pc.iceGatheringState === 'complete') return ok(); const t = setTimeout(ok, 3000); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } }); });
+function roomWire(r, ch) { r.ch = ch; ch.onopen = () => { if (room === r && !r.started) roomStart(r, true); }; }
+async function roomTick() {
+  const r = room; if (!r || r.busy || r.started) return; r.busy = true;
+  try {
+    const t = await tree(); if (room !== r || r.started) return;
+    if (!t[r.d.dir + '/invite.json']) { clearInterval(r.timer); roomClose(r); room = null; duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels(r.oppName + (r.host ? ' declined that 1v1.' : ' cancelled that 1v1.')); }
+    r.mineSha = t[roomPath(r, me())]; const ts = t[roomPath(r, r.opp)] || null;
+    if (ts !== r.theirsSha) { r.theirs = ts ? await (await gh('/contents/' + roomPath(r, r.opp), { raw: true })).json() : {}; r.theirsSha = ts; }
+    if (room !== r || r.started) return;
+    const now = Date.now(), away = async () => {      // their ready is left over from before: they are not here
+      await gh('/contents/' + roomPath(r, r.opp), { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes('{}')), sha: r.theirsSha || undefined }) });
+      r.theirs = {}; roomClose(r); r.note = r.oppName + ' is not here right now. You are still ready, and the match starts when they ready up.'; };
+    if (!r.ready || !r.theirs.ready) { if (r.pc) roomClose(r); if (r.theirs.ready || !r.ready) r.note = r.note && !r.ready ? r.note : ''; }
+    else {
+      r.note = ''; if (!r.bothAt) r.bothAt = now;
+      if (r.host) {
+        if (!r.pc) { r.pc = new RTCPeerConnection(ICE); roomWire(r, r.pc.createDataChannel('duel')); r.n = now.toString(36);
+          await r.pc.setLocalDescription(await r.pc.createOffer()); await gathered(r.pc); await roomWrite(r, { ready: r.mine.ready, offer: r.pc.localDescription.sdp, n: r.n }); r.offerAt = Date.now(); }
+        else if (!r.answered && r.theirs.answer && r.theirs.n === r.n) { r.answered = true; r.answerAt = now; await r.pc.setRemoteDescription({ type: 'answer', sdp: r.theirs.answer }); }
+        else if (!r.answered && now - r.offerAt > 25000) await away();
+        else if (r.answered && now - r.answerAt > 15000) { await roomWrite(r, { ...r.mine, go: r.n }); roomStart(r, false); }      // both are here, but the phones cannot reach each other directly
+      } else {
+        if (r.theirs.offer && r.theirs.n !== r.n) { roomClose(r); r.bothAt = now; r.n = r.theirs.n; r.pc = new RTCPeerConnection(ICE); r.pc.ondatachannel = ev => roomWire(r, ev.channel);
+          await r.pc.setRemoteDescription({ type: 'offer', sdp: r.theirs.offer }); await r.pc.setLocalDescription(await r.pc.createAnswer()); await gathered(r.pc);
+          await roomWrite(r, { ready: r.mine.ready, answer: r.pc.localDescription.sdp, n: r.n }); }
+        else if (r.theirs.go && r.theirs.go === r.n) roomStart(r, false);
+        else if (!r.theirs.offer && now - r.bothAt > 25000) await away();
+      }
+    }
+  } catch (e) {} finally { r.busy = false; if (room === r) roomSay(); }
+}
+/** Both are ready and here: the match begins. [live]: the phones are linked directly. */
+async function roomStart(r, live) {
+  if (r.started) return; r.started = true; clearInterval(r.timer); room = null;
+  const song = (await allSongs()).find(x => x.id === r.d.invite.song), img = who => { const i = new Image(); i.src = faceOf(who); return i; };
+  if (!song) { roomClose(r); return showDuels('That song is not on this phone.'); }
+  const d = duelNext = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key,
+    me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(r.opp) };
+  if (live) { d.ch.onmessage = ev => { try { duelGot(JSON.parse(ev.data)); } catch (e) {} }; d.ch.onclose = () => duelGot({ left: 1 }); }
+  else roomClose(r);
+  startPlay(song, r.d.invite.key.split('@')[0]);
+}
+// ---- the match
+const duelStats = p => { const e = p.engine; return { score: e.score, accuracy: e.accuracy, stars: e.stars, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps, life: Math.round(e.life), far: Math.min(100, Math.round(100 * e.resolved / Math.max(1, e.tiles.length))) }; };
+const duelPath = (d, who) => d.dir + '/' + who + '.json';
+function duelSend(m) {
+  const d = play && play.duel; if (!d) return;
+  if (d.live) { try { if (d.ch.readyState === 'open') d.ch.send(JSON.stringify(m)); } catch (e) {} return; }
+  if (!m.r) return;      // without a direct link only the ending goes across, through the library
+  (async () => { try { let sha = d.mineSha; for (let turn = 0; turn < 3; turn++) {
+    const res = await gh('/contents/' + duelPath(d, me()), { method: 'PUT', keepalive: !!m.left, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify({ result: m }))), sha }) });
+    if (res.ok) { d.mineSha = (await res.json()).content.sha; return; } sha = (await tree())[duelPath(d, me())]; } } catch (e) {} })();
+}
+/** Before the song starts: each phone says when it has the song ready, and they start together. Says whether the match is still on. */
+async function duelLineUp(p) {
+  const d = p.duel, till = async (test, ms) => { const end = Date.now() + ms; while (!test() && Date.now() < end && !d.ended && d.them.state === 'playing') await new Promise(ok => setTimeout(ok, 50)); };
+  // The beat of the match: this player's score goes across four times a second; a link gone quiet means they left.
+  d.beat = setInterval(() => { if (d.ended) return;
+    if (d.live) { if (d.me.state === 'playing' && d.begun) duelSend({ s: p.engine.score }); else duelSend({ k: 1 });
+      if (d.them.state === 'playing' && Date.now() - d.lastAt > 8000) duelGot({ left: 1 }); }
+    else if (!d.looking && Date.now() - (d.lookedAt || 0) > 4000) { d.looking = true;
+      (async () => { try { const t = await tree(), sha = t[duelPath(d, d.opp)]; if (sha && sha !== d.theirsSha) { d.theirsSha = sha; const doc = await (await gh('/contents/' + duelPath(d, d.opp), { raw: true })).json(); if (doc.result) duelGot(doc.result); } } catch (e) {} d.looking = false; d.lookedAt = Date.now(); })(); }
+  }, 250);
+  if (d.live) {
+    shade(`<h2>1v1</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`);
+    duelSend({ loaded: 1 }); await till(() => d.themLoaded, 12000);
+    if (d.host) duelSend({ go: 1 }); else await till(() => d.go, 3000);
+  }
+  if (d.ended) return false;
+  if (d.them.state !== 'playing') { p.over = true; d.me.state = 'won'; d.me.stats = duelStats(p); duelEnd(); return false; }
+  d.begun = true; return true;
+}
+/** Something came from the other phone. */
+function duelGot(m) {
+  const p = play, d = p && p.duel; if (!d || d.ended) return;
+  d.lastAt = Date.now();
+  if (m.loaded) d.themLoaded = true; if (m.go) d.go = true;
+  if (m.s != null && d.them.state === 'playing') d.them.score = m.s;
+  const state = m.dead ? 'dead' : m.left ? 'left' : m.done ? 'done' : m.end ? 'won' : null;
+  if (m.r && (state || !d.them.stats)) { d.them.stats = m.r; d.them.score = m.r.score; }
+  if (!state || d.them.state !== 'playing') return;
+  d.them.state = state;
+  if ((state === 'dead' || state === 'left') && d.me.state === 'playing') {      // they are out: this player's game stops here, won
+    d.me.state = 'won'; d.me.stats = duelStats(p); p.over = true; stopSound(); duelSend({ end: 1, r: d.me.stats });
+  }
+  if (d.me.state !== 'playing') duelEnd();
+}
+/** This player's own game came to an end: the song was finished ('done'), life ran out ('dead'), or they left ('left'). */
+function duelMine(state) {
+  const p = play, d = p && p.duel; if (!d || d.ended || d.me.state !== 'playing') return;
+  if (state === 'left') { p.over = true; stopSound(); }
+  d.me.state = state; d.me.stats = duelStats(p); duelSend({ [state]: 1, r: d.me.stats });
+  if (state === 'left' || d.them.state !== 'playing') return duelEnd();
+  if (state === 'dead') { shade('<h2 style="color:#ff6b6b">You died</h2><div class="dim">Getting the result</div>'); d.wait = setTimeout(duelEnd, d.live ? 3000 : 15000); }
+  else { shade(`<h2>Song complete</h2><div class="dim">Waiting for ${esc(d.oppName)} to finish</div>`); d.wait = setTimeout(duelEnd, 45000); }
+}
+function duelAsk() {
+  if ($('shade').classList.contains('on')) return;
+  shade('<h2>Leave the match?</h2><div class="dim">The song keeps playing. Leaving counts as a loss.</div><button id="go">Keep playing</button><button class="line" id="quit">Leave and lose</button>');
+  $('go').onclick = () => shade(null); $('quit').onclick = () => duelMine('left');
+}
+/** The match is over: both sides, side by side. */
+function duelEnd() {
+  const p = play, d = p && p.duel; if (!d || d.ended) return; d.ended = true; clearTimeout(d.wait); clearInterval(d.beat); p.over = true; stopSound();
+  const a = d.me.stats || duelStats(p), b = d.them.stats || { score: d.them.score || 0 }, out = s => s === 'dead' || s === 'left';
+  const won = out(d.me.state) ? false : out(d.them.state) ? true : d.them.state === 'playing' ? null : a.score === b.score ? 'draw' : a.score > b.score;
+  const why = d.me.state === 'left' ? 'You left the match' : d.me.state === 'dead' ? 'Your life ran out' : d.them.state === 'left' ? esc(d.oppName) + ' left the match' : d.them.state === 'dead' ? esc(d.oppName) + ' ran out of life'
+    : won === null ? 'No result came from ' + esc(d.oppName) : won === 'draw' ? 'The same score' : 'Highest score wins';
+  // The outcome goes into the log of games as a record of its own: played, and won or lost. (A song played to its end
+  // was already written down as a finished game, with its best score, like any other.)
+  logPlay({ duel: 1, won: won === 'draw' ? 'draw' : won, vs: d.opp, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: b.score, ended: d.me.state + '/' + d.them.state, by: localStorage.who || '', at: Date.now() });
+  setTimeout(() => { try { if (d.ch) d.ch.close(); } catch (e) {} try { if (d.pc) d.pc.close(); } catch (e) {} }, 1500);
+  duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40));
+  setTimeout(() => duelDrop(d.dir), d.live ? 500 : 25000);      // the 1v1 leaves both queues
+  const rows = [['Score', 'score'], ['Accuracy', 'accuracy', '%'], ['Stars', 'stars'], ['Longest streak', 'streak'], ['Perfect', 'perfect'], ['Great', 'great'], ['Good', 'good'], ['Missed', 'missed', '', true], ['Wrong taps', 'wrong', '', true], ['Life left', 'life', '%'], ['Song played', 'far', '%']];
+  const N = (v, unit) => v == null ? '·' : v.toLocaleString() + (unit || '');
+  shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${esc(keyName(d.key))}</div>
+    <div class="versus"><div class="heads"><div class="${won === true ? 'win' : ''}"><em>${won === true ? 'WINNER' : ''}</em><img src="${faceOf(me())}" alt="">${esc(localStorage.who)}</div><div class="${won === false ? 'win' : ''}"><em>${won === false ? 'WINNER' : ''}</em><img src="${faceOf(d.opp)}" alt="">${esc(d.oppName)}</div></div>
+    ${rows.map(([label, k, unit, low]) => { const x = a[k], y = b[k], better = x == null || y == null || x === y ? 0 : (x > y) !== !!low ? 1 : 2;
+      return `<div class="line"><b class="${better === 1 ? 'up' : ''}">${N(x, unit)}</b><span>${label}</span><b class="${better === 2 ? 'up' : ''}">${N(y, unit)}</b></div>`; }).join('')}</div>
+    <button id="quit" style="margin-top:14px">Back to 1v1</button></div>`);
+  $('shade').scrollTop = 0;
+  const btn = $('quit'); btn.disabled = true; btn.style.opacity = '.4'; setTimeout(() => { btn.disabled = false; btn.style.opacity = ''; }, 1000);
+  btn.onclick = () => { shade(null); play = null; showDuels(); sync(); };
+}
 $('openRanks').onclick = () => { show('ranks'); showRanks(0); sync(); };
 // A player's profile, opened by touching them on a leaderboard: picture, name, proudest score, then all their numbers.
 const MEDAL = '<svg viewBox="0 0 48 48" width="34" height="34"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#5a3d00"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#5a3d00" stroke-width="2.6"/><rect x="22" y="26" width="4" height="6" fill="#5a3d00"/><rect x="16" y="32" width="16" height="4" rx="1.5" fill="#5a3d00"/></svg>';
@@ -2145,7 +2432,7 @@ const placeWord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st',
 const spanOf = ms => { const min = Math.round(ms / 60000); return min >= 60 ? Math.floor(min / 60) + ' h ' + (min % 60) + ' min' : min + ' min'; };
 async function showProfile(who) {
   const N = n => (n || 0).toLocaleString(), songs = await allSongs(), mine = who === me();
-  const rows = [0, 1, 2].map(rankRows), at = rows.map(r => r.find(p => p.who === who) || { n: 0, name: who }), place = rows.map(r => 1 + r.findIndex(p => p.who === who));
+  const rows = [0, 1, 2, 3].map(rankRows), at = rows.map(r => r.find(p => p.who === who) || { n: 0, name: who }), place = rows.map(r => 1 + r.findIndex(p => p.who === who));
   // Proudest score: their pick, with the score as the library has it (their own device knows its own best first).
   const pick = mine ? stored('proud', null) || (cards[who] || {}).proud : (cards[who] || {}).proud; let badge = '<div class="dim">No proudest score chosen yet.</div>';
   if (pick) {
@@ -2167,6 +2454,7 @@ async function showProfile(who) {
     <h3 style="margin-top:0">Proudest score</h3>${badge}
     <h3>Scores</h3><div>${stat('Total score', ranked(at[0].n, place[0]))}${stat('Crowns held', ranked(at[2].n, place[2]))}${stat('Songs with a score', N(played))}${stat('Highest score', top ? N(top.score) : '0')}${top ? stat('Scored on', esc((topSong ? topSong.title : 'A deleted song') + ' · ' + keyName(top.k))) : ''}</div>
     <h3>Games</h3><div>${stat('Games finished', ranked(S.n, place[1]))}${stat('Runs failed', N(S.failed))}${stat('Time played', spanOf(S.ms))}${stat('Longest streak', N(S.streak))}${stat('Five star games', N(S.fives))}${mostSong ? stat('Most played song', esc(mostSong.title) + ' · ' + N(most[1][0])) : ''}${fav ? stat('Favorite difficulty', esc(keyName(fav[0]))) : ''}</div>
+    <h3>1v1</h3><div>${stat('Matches played', N(S.duels))}${stat('Won', ranked(S.duelWon || 0, place[3]))}${stat('Lost', N(S.duelLost))}</div>
     <h3>Tiles</h3><div>${stat('Tiles hit', N(hits))}${stat('Perfect', N(S.perfect) + (hits ? ' · ' + Math.round(100 * S.perfect / hits) + '%' : ''))}${stat('Great', N(S.great))}${stat('Good', N(S.good))}${stat('Tiles missed', N(S.missed))}${stat('Wrong taps', N(S.wrong))}${stat('Hit rate', hits + S.missed ? Math.round(1000 * hits / (hits + S.missed)) / 10 + '%' : '0%')}</div>
     <div class="dim" style="margin-top:12px">Failed runs are counted on their own line and add to nothing else.</div>`;
   show('profile'); $('profile').scrollTo(0, 0);
@@ -2467,7 +2755,7 @@ function edges() {
     else if (upright) top = Math.max(top, 20);
   }
   const sum = top + ':' + bottom + ':' + tall; if (sum === edgesNow) return; edgesNow = sum;
-  safeTop = top;
+  safeTop = top; safeBot = bottom;
   const root = document.documentElement.style;
   root.setProperty('--tall', tall + 'px'); root.setProperty('--safe-top', top + 'px'); root.setProperty('--safe-bottom', bottom + 'px');
   resize();
@@ -2595,6 +2883,8 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if (on === 'settings') { $('settingsBack').click(); return; }
     if (on === 'find') { $('findBack').click(); return; }
     if (on === 'profile') { $('profileBack').click(); return; }
+    if (on === 'room') { $('roomBack').click(); return; }
+    if (on === 'duels') { $('duelsBack').click(); return; }
     if (on === 'ranks') { $('ranksBack').click(); return; }
     if (on === 'face') { $('faceBack').click(); return; }
     if (on === 'tap') { $('tapBack').click(); return; }
