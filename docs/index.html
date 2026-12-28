@@ -97,7 +97,8 @@
   <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
   <label style="margin-top:18px">Account</label>
   <div class="dim" id="whoNote"></div>
-  <button class="line" id="invite" style="margin-top:6px">Copy a sign-in link for another device</button>
+  <button class="line" id="invite" style="margin-top:6px">Copy a sign-in link for my other device</button>
+  <button class="line" id="inviteOther" style="margin-top:6px">Copy an invite link for someone else</button>
   <button class="line" id="signOut" style="margin-top:6px">Sign out</button>
   <label style="margin-top:18px">Tutorial</label>
   <button class="line" id="tutorial" style="margin-top:6px">Play the tutorial again</button>
@@ -224,10 +225,12 @@ async function tree() {
   return out;
 }
 async function signIn(name, key, repoName) {
-  key = (key || '').trim(); if (!key) throw new Error('fill in the key');
+  key = (key || '').trim(); name = (name || '').trim().slice(0, 24);
+  if (!key) throw new Error('fill in the key');
+  if (!name) throw new Error('choose a name. It is how your scores will be told apart from other players');
   if (repoName && repoName.trim()) localStorage.repo = repoName.trim(); else localStorage.removeItem('repo');
   await gh('', { key });
-  localStorage.libKey = key; localStorage.who = (name || '').trim() || 'me';
+  localStorage.libKey = key; localStorage.who = name;
 }
 function showSignIn(note) {
   show('signin'); $('signNote').textContent = note || '';
@@ -1017,11 +1020,12 @@ $('remove').onclick = async () => { if (current && confirm('Remove "' + current.
 $('add').onclick = () => $('file').click();
 $('addLink').onclick = () => { const t = prompt('Paste a Spotify or YouTube link'); if (t) addFromLink(t); };
 $('signOut').onclick = () => { if (confirm('Sign out on this device? Your songs stay on it.')) { localStorage.removeItem('libKey'); showSignIn(); } };
-$('invite').onclick = async () => {
-  const link = SITE + '#name=' + encodeURIComponent(localStorage.who || '') + '&key=' + encodeURIComponent(localStorage.libKey) + (localStorage.repo ? '&repo=' + encodeURIComponent(localStorage.repo) : '');
-  try { await navigator.clipboard.writeText(link); $('whoNote').textContent = 'Copied. Open the link on your other device. It holds your key, so only send it to yourself.'; }
-  catch (e) { prompt('Copy this link and open it on your other device', link); }
+const inviteLink = mine => async () => {
+  const link = SITE + '#' + (mine ? 'name=' + encodeURIComponent(localStorage.who || '') + '&' : '') + 'key=' + encodeURIComponent(localStorage.libKey) + (localStorage.repo ? '&repo=' + encodeURIComponent(localStorage.repo) : '');
+  try { await navigator.clipboard.writeText(link); $('whoNote').textContent = mine ? 'Copied. Open the link on your other device.' : 'Copied. Whoever opens it picks their own name and gets the same songs. Only send it to people you want in.'; }
+  catch (e) { prompt('Copy this link', link); }
 };
+$('invite').onclick = inviteLink(true); $('inviteOther').onclick = inviteLink(false);
 $('file').onchange = async ev => {
   if (busy) return;
   busy = true; $('add').disabled = true;
@@ -1147,6 +1151,7 @@ async function boot() {
   if (inv.get('key')) {
     history.replaceState(null, '', location.pathname + location.search);
     $('nameIn').value = inv.get('name') || ''; $('keyIn').value = inv.get('key'); $('repoIn').value = inv.get('repo') || '';
+    if (!inv.get('name')) return showSignIn('Choose a name, then sign in.');     // an invite for someone else: they pick their own name
     try { await signIn(inv.get('name'), inv.get('key'), inv.get('repo')); } catch (e) { return showSignIn('Could not sign in: ' + e.message + '.'); }
   }
   if (!signedIn()) return showSignIn();
