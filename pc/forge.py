@@ -29,6 +29,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -1142,6 +1143,41 @@ def stage_of(job: Job) -> str:
     return 'Finding it' if 'ook' in (job.message or '') else 'Downloading'
 
 
+PREVIEW_ID = re.compile(r'[A-Za-z0-9_-]{4,20}')
+PREVIEW_SECONDS = 30
+
+
+def make_previews(song: dict):
+    """A short sample of each other source a song could have come from, kept in the library as
+    previews/<video>.m4a, so a phone can hear them before choosing one. (YouTube's own player often
+    refuses to play inside the game.) Only the sound, thirty seconds from a little way in. Nothing here
+    may fail the request: the song itself is already in the library."""
+    have = None
+    for src in song.get('sources') or []:
+        video = src.get('video') if isinstance(src, dict) else None
+        if not isinstance(video, str) or not PREVIEW_ID.fullmatch(video) or video == song.get('video'):
+            continue
+        folder = None
+        try:
+            if have is None:
+                have = gh_list('previews')[0]
+            if video + '.m4a' in have:
+                continue
+            folder = Path(tempfile.mkdtemp(prefix='preview-', dir=str(home())))
+            file = download('https://www.youtube.com/watch?v=' + video, folder, lambda *a: None, m4a=True)
+            seconds = src.get('seconds') if isinstance(src.get('seconds'), (int, float)) else 0
+            start = max(0, min(seconds * 0.3, seconds - PREVIEW_SECONDS)) if seconds else 0
+            out = folder / 'preview.m4a'
+            run_ffmpeg(['-ss', str(round(start, 1)), '-t', str(PREVIEW_SECONDS), '-i', str(file), '-vn', '-map', '0:a:0',
+                        '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-movflags', '+faststart', str(out)])
+            gh_write(f'previews/{video}.m4a', out.read_bytes(), f'Preview of {video}', replace=True, timeout=120)
+        except Exception as e:  # noqa: BLE001 - a preview is a nicety
+            log('no preview of', video, type(e).__name__)
+        finally:
+            if folder:
+                shutil.rmtree(folder, ignore_errors=True)
+
+
 def handle_request(reqid: str, sha):
     """One request from a phone, start to finish. Raises GitHubError when GitHub got in the way
     (the request is then left where it is and tried again)."""
@@ -1215,6 +1251,8 @@ def handle_request(reqid: str, sha):
         return finish('done', f'{len(songs)} of {len(jobs)} songs are in your library. Could not get: '
                       + '; '.join(failed)[:600] + '.' + left_out)
     finish('done', ('Your song is in your library.' if len(jobs) == 1 else f'All {len(songs)} songs are in your library.') + left_out)
+    if len(jobs) == 1:                          # one song: samples of its other sources, for the phone's "Listen"
+        make_previews(songs[0])
 
 
 RETRY_AFTER = (30, 120, 600, 1800)     # seconds before a request that GitHub got in the way of is tried again
@@ -1264,6 +1302,15 @@ def clean_old_status():
         at = doc.get('at') if isinstance(doc, dict) else None
         if isinstance(at, (int, float)) and not isinstance(at, bool) and at < limit:
             gh_delete('status/' + name, sha, f'{reqid}: tidied')
+            # The samples of its other sources go with it: the choice was only open for a few minutes.
+            previews = None
+            for song in doc.get('songs') if isinstance(doc.get('songs'), list) else []:
+                for src in (song.get('sources') or []) if isinstance(song, dict) else []:
+                    video = src.get('video') if isinstance(src, dict) else None
+                    if isinstance(video, str) and PREVIEW_ID.fullmatch(video):
+                        previews = gh_list('previews')[0] if previews is None else previews
+                        if video + '.m4a' in previews:
+                            gh_delete(f'previews/{video}.m4a', previews[video + '.m4a'], f'{reqid}: tidied')
 
 
 def check_mailbox(threads: bool = True) -> float:

@@ -373,7 +373,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 70;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 71;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1135,6 +1135,7 @@ let play = null;
 const canvas = $('c'), g = canvas.getContext('2d');
 
 async function startPlay(song, diff) {
+  hush();
   show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1261,13 +1262,9 @@ async function finish() {
   if (boss() && p.delayHigh - p.delayLow >= 15) $('lean').textContent = 'This phone reported its sound delay moving between ' + Math.round(p.delayLow) + ' and ' + Math.round(p.delayHigh) + ' ms during the song. ';
   const offs = (e.offs || []).slice().sort((a, b) => a - b);
   if (boss() && offs.length >= 20) {
-    const lean = Math.round(offs[offs.length >> 1] / p.rate), by = Math.round(lean / 5) * 5;
+    const lean = Math.round(offs[offs.length >> 1] / p.rate);
     $('lean').textContent += Math.abs(lean) < 15 ? 'Your taps sat right on the music (' + (lean >= 0 ? '+' : '') + lean + ' ms).' :
-      'Your taps were typically ' + Math.abs(lean) + ' ms ' + (lean > 0 ? 'late' : 'early') + '. If the tiles felt off from the music, this fixes it:';
-    if (Math.abs(lean) >= 15) {
-      $('fix').hidden = false; $('fix').textContent = 'Move the tiles ' + Math.abs(by) + ' ms ' + (by > 0 ? 'later' : 'earlier');
-      $('fix').onclick = () => { prefs.offset = Math.max(-300, Math.min(400, prefs.offset + by)); $('fix').disabled = true; $('fix').textContent = 'Done. Play again to feel it'; };
-    }
+      'Your taps were typically ' + Math.abs(lean) + ' ms ' + (lean > 0 ? 'late' : 'early') + '.';
   }
 }
 const NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
@@ -1603,7 +1600,9 @@ let current = null, busy = false;
 /** For work that finishes in the background (a song added, deleted, rebuilt): refreshes the main page only if the player is
  *  still on it. Someone who has gone into a song or a game meanwhile is left where they are. */
 async function homeAgain() { if ($('home').classList.contains('on') && !play) await showHome(); }
-async function showHome() { show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); }
+let hearing = null;       // the sample being listened to on a song's page
+const hush = () => { if (hearing) { try { hearing.pause(); URL.revokeObjectURL(hearing.src); } catch (e) {} hearing = null; } };
+async function showHome() { hush(); show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); }
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
 async function listSongs() {
   $('meName').textContent = localStorage.who || 'Settings'; $('meFace').src = faceOf(me());
@@ -1669,10 +1668,18 @@ function showSheet(s) {
       const len = x.seconds ? ' · ' + Math.floor(x.seconds / 60) + ':' + String(Math.round(x.seconds % 60)).padStart(2, '0') : '';
       d.innerHTML = `<b>${esc(x.title || 'Video')}</b><div class="dim">${esc(x.channel || '')}${len}${using ? ' · in use now' : ''}</div><button class="line">Listen</button>${using ? '' : '<button>Use this one</button>'}`;
       const [listen, use] = d.querySelectorAll('button');
-      listen.onclick = () => {
-        for (const f of box.querySelectorAll('iframe')) f.remove();
-        const f = document.createElement('iframe'); f.allow = 'autoplay; encrypted-media'; f.src = 'https://www.youtube-nocookie.com/embed/' + x.video + '?autoplay=1&playsinline=1';
-        d.appendChild(f);
+      // Listen plays sound only: the song itself for the source in use, and for the others a half-minute sample
+      // the PC put in the library. (YouTube's own player is not used: it often refuses to play inside the game.)
+      listen.onclick = async () => {
+        hush(); for (const n of box.querySelectorAll('.hear')) n.remove();
+        const note = document.createElement('div'); note.className = 'dim hear'; note.style.marginTop = '8px'; note.textContent = 'Getting the sound'; d.appendChild(note);
+        try {
+          const blob = using ? new Blob([s.audio], { type: s.audioType || 'audio/mp4' })
+            : new Blob([await (await gh('/contents/previews/' + x.video + '.m4a', { raw: true })).arrayBuffer()], { type: 'audio/mp4' });
+          if (!note.isConnected) return;
+          const a = document.createElement('audio'); a.controls = true; a.src = URL.createObjectURL(blob); a.style.cssText = 'width:100%;margin-top:8px'; a.className = 'hear';
+          note.remove(); d.appendChild(a); hearing = a; a.play().catch(() => {});
+        } catch (e) { note.textContent = 'Its sample is not ready yet. Your PC makes one a few seconds after the song is added. Try again shortly.'; }
       };
       if (use) use.onclick = () => { if (confirm('Use this source instead? This changes the song for everyone. It is fetched again and its levels are made afresh.')) useSource(s, x); };
       box.appendChild(d);

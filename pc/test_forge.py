@@ -1282,3 +1282,32 @@ def test_an_invalid_replaces_is_ignored_and_the_same_song_is_not_deleted(pc, fak
     hub.put('requests/gone.json', {'link': 'https://youtu.be/abcdefghijk', 'by': 'Sam', 'at': 1, 'replaces': 'webdeadbeefdeadbeef'})
     forge.check_mailbox(threads=False)
     assert 'replaced' not in hub.get('status/gone.json')['songs'][0] and hub.get('status/gone.json')['state'] == 'done'
+
+
+def test_a_single_song_gets_samples_of_its_other_sources(pc, fakes, hub, monkeypatch):
+    monkeypatch.setattr(forge, 'spotify_get', lambda a: (a, json.dumps({'title': 'Halo'}) if '/oembed' in a else embed_page(TRACK)))
+    hub.put('requests/prev-1.json', {'link': 'https://open.spotify.com/track/' + TRACK_ID, 'by': 'Sam', 'at': 1})
+    forge.check_mailbox(threads=False)
+    song = hub.get('status/prev-1.json')['songs'][0]
+    assert song['video'] == 'Halo'
+    # The two sources that are not in use each have a sample; the one in use does not need one.
+    assert sorted(p for p in hub.files if p.startswith('previews/')) == ['previews/Halo-live.m4a', 'previews/Halo-vid.m4a']
+    assert ('https://www.youtube.com/watch?v=Halo-live', True) in fakes.downloads
+    cut = [a for a in fakes.ffmpeg if a[-1].endswith('preview.m4a')]
+    assert len(cut) == 2 and cut[0][cut[0].index('-t') + 1] == '30' and cut[0][cut[0].index('-ss') + 1] == '75.0'   # 30% into 250 s
+    assert cut[1][cut[1].index('-ss') + 1] == '0'                        # a source of unknown length: from its start
+    assert not list(forge.home().glob('preview-*'))                         # nothing is left on the PC
+    # Asking again makes no second copy.
+    before = len(fakes.downloads)
+    forge.make_previews(song)
+    assert len(fakes.downloads) == before
+    # A preview that cannot be made does not fail anything.
+    monkeypatch.setattr(forge, 'download', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('no')))
+    forge.make_previews({'video': 'a1b2', 'sources': [{'video': 'zzzz9', 'seconds': 10}, {'video': '../bad'}, 'junk']})
+    assert 'previews/zzzz9.m4a' not in hub.files
+    # When the note about the request is tidied away a day later, its samples go too.
+    doc = hub.get('status/prev-1.json')
+    hub.put('status/prev-1.json', {**doc, 'at': int(time.time() * 1000) - 25 * 3600 * 1000})
+    forge._BOX['cleaned'] = 0
+    forge.check_mailbox(threads=False)
+    assert not [p for p in hub.files if p.startswith('previews/') or p.startswith('status/')]
