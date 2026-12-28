@@ -1075,12 +1075,12 @@ if (!navigator.vibrate) $('buzzRow').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
 
 // The tap test: clicks play at a steady beat and the player taps along; how late the taps come is how late the sound is heard.
-const CLICK_MS = 600, CLICKS = 20;
+const CLICK_MS = 600, LISTEN = 4, TEST_TAPS = 12, CLICKS = LISTEN + TEST_TAPS;     // four clicks to listen to, then twelve to tap
 let test = null;
 function tapIntro() {
   test = null; show('tap'); $('tapPad').textContent = 'Start'; $('tapPad').disabled = false; $('tapAgain').hidden = true;
-  $('tapCount').textContent = '0/' + CLICKS; $('tapCount').style.color = '#9fb5a8';
-  $('tapNote').textContent = 'You will hear ' + CLICKS + ' clicks. Tap the big button exactly on each click, as if you were playing. Use the earbuds or speaker you play with.';
+  $('tapCount').textContent = '0/' + TEST_TAPS; $('tapCount').style.color = '#9fb5a8';
+  $('tapNote').textContent = 'You will hear ' + CLICKS + ' clicks. Listen to the first ' + LISTEN + ' to get the beat, then tap the big button exactly on each of the next ' + TEST_TAPS + ', as if you were playing. Use the earbuds or speaker you play with.';
 }
 $('tapTest').onclick = tapIntro; $('tapAgain').onclick = tapIntro;
 $('tapBack').onclick = () => { if (test) test.nodes.forEach(o => { try { o.stop(); } catch (e) {} }); test = null; $('openSettings').onclick(); };
@@ -1090,25 +1090,30 @@ $('tapPad').onpointerdown = ev => {
   if ($('tapPad').disabled) return;
   if (!test) {
     ctx.resume();
-    const first = ctx.currentTime + 1; test = { first, taps: [], nodes: [] };
+    const first = ctx.currentTime + 1; const mineNow = test = { first, taps: [], nodes: [], counted: 0 };
+    // A hum too quiet to hear keeps Bluetooth earbuds awake, so they do not swallow the short clicks.
+    const hum = ctx.createOscillator(), low = ctx.createGain(); hum.frequency.value = 80; low.gain.value = 0.002;
+    hum.connect(low); low.connect(ctx.destination); hum.start(); hum.stop(first + CLICKS * CLICK_MS / 1000 + 0.5); test.nodes.push(hum);
     for (let k = 0; k < CLICKS; k++) {
       const o = ctx.createOscillator(), v = ctx.createGain(), at = first + k * CLICK_MS / 1000;
-      o.frequency.value = k % 4 === 0 ? 1500 : 1000; v.gain.setValueAtTime(0.5, at); v.gain.exponentialRampToValueAtTime(0.001, at + 0.05);
-      o.connect(v); v.connect(ctx.destination); o.start(at); o.stop(at + 0.06); test.nodes.push(o);
+      o.frequency.value = k % 4 === 0 ? 1500 : 1000; v.gain.setValueAtTime(0, 0); v.gain.setValueAtTime(0.6, at); v.gain.exponentialRampToValueAtTime(0.001, at + 0.09);
+      o.connect(v); v.connect(ctx.destination); o.start(at); o.stop(at + 0.1); test.nodes.push(o);
     }
-    $('tapPad').textContent = 'Tap on every click'; $('tapNote').textContent = 'Listen, then tap along.';
+    $('tapPad').textContent = 'Listen...'; $('tapNote').textContent = 'Listen to ' + LISTEN + ' clicks, then tap along.';
+    setTimeout(() => { if (test === mineNow) $('tapPad').textContent = 'Tap on every click'; }, (1 + (LISTEN - 0.5) * CLICK_MS / 1000) * 1000);
     const mine = test; setTimeout(() => { if (test === mine) tapResult(); }, (1 + CLICKS * CLICK_MS / 1000 + 0.5) * 1000);
     return;
   }
   if (test.done) return;
   const lag = Math.max(0, Math.min(100, performance.now() - ev.timeStamp));
-  test.taps.push((ctx.currentTime - test.first) * 1000 - lag);
-  $('tapCount').textContent = Math.min(CLICKS, test.taps.length) + '/' + CLICKS;
-  if (test.taps.length >= CLICKS) $('tapCount').style.color = '#2ee66b';
+  const t = (ctx.currentTime - test.first) * 1000 - lag; test.taps.push(t);
+  if (Math.round(t / CLICK_MS) >= LISTEN) test.counted = Math.min(TEST_TAPS, test.counted + 1);
+  $('tapCount').textContent = test.counted + '/' + TEST_TAPS;
+  if (test.counted >= TEST_TAPS) $('tapCount').style.color = '#2ee66b';
 };
 function tapResult() {
   const late = [];
-  for (const t of test.taps) { const k = Math.round(t / CLICK_MS); if (k >= 4 && k < CLICKS) late.push(t - k * CLICK_MS); }
+  for (const t of test.taps) { const k = Math.round(t / CLICK_MS); if (k >= LISTEN && k < CLICKS) late.push(t - k * CLICK_MS); }
   test.done = true; $('tapPad').disabled = true; $('tapPad').textContent = 'Finished'; $('tapAgain').hidden = false;      // greyed, so another test cannot start by accident
   if (late.length < 8) { $('tapNote').textContent = 'Not enough taps to measure (' + late.length + '). Tap on every click.'; $('tapCount').style.color = '#ff6b6b'; test = null; return; }
   late.sort((a, b) => a - b);
