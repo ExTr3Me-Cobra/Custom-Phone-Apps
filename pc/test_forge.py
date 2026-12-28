@@ -513,6 +513,11 @@ class FakeGitHub:
         if rest == '':
             about = {'full_name': self.repo, **({} if self.hide_permissions else {'permissions': {'push': not self.read_only}})}
             return 200, {}, json.dumps(about).encode()
+        if rest.startswith('/git/blobs/') and method == 'GET':
+            for data in self.files.values():
+                if self.sha(data) == rest[len('/git/blobs/'):]:
+                    return 200, {}, json.dumps({'encoding': 'base64', 'content': base64.encodebytes(data).decode()}).encode()
+            return 404, {}, b'{"message": "Not Found"}'
         assert rest.startswith('/contents'), rest
         name = rest[len('/contents'):].split('?')[0].lstrip('/')
         deep = name + '/' if name else ''
@@ -1497,3 +1502,43 @@ def test_the_code_cannot_be_found_by_trying_them_all(pc):
     # A size that is not a number is refused, not crashed on.
     assert pc.ask('POST', '/jobs', code=pc.code, headers={'Content-Length': 'abc'})[0] == 400
     forge.WRONG.clear()
+
+
+def test_a_song_in_the_library_is_split_into_its_instruments_for_cobra(pc, fakes, hub, monkeypatch, tmp_path):
+    made = {}
+
+    def stems(src, folder, say):
+        made['bytes'] = src.read_bytes()
+        say('Splitting into instruments on the test bench', None)
+        out = []
+        for name in ('drums', 'vocals'):
+            (folder / f'{name}.opus').write_bytes(b'OggS-' + name.encode() * 50)
+            out.append({'name': name, 'file': f'{name}.opus', 'level': 0.5})
+        return out
+    monkeypatch.setattr(forge, 'make_stems', stems)
+    song = b'm4a' * 700_000                                      # bigger than GitHub hands over in one ordinary read
+    hub.put('songs/webaaaa1111/audio.m4a', song)
+    # Someone else asking is turned down.
+    hub.put('requests/r0000001.json', {'stems': 'webaaaa1111', 'by': 'Puffy'})
+    forge.check_mailbox(threads=False)
+    assert hub.get('status/r0000001.json')['state'] == 'error' and 'Only Cobra' in hub.get('status/r0000001.json')['error']
+    assert not any(p.startswith('stems/') for p in hub.files)
+    # Cobra asking: the whole song reaches the splitter, and each instrument lands in the library, the index last.
+    hub.put('requests/r0000002.json', {'stems': 'webaaaa1111', 'by': 'Cobra'})
+    forge.check_mailbox(threads=False)
+    assert hub.get('status/r0000002.json')['state'] == 'done' and made['bytes'] == song
+    assert sorted(p for p in hub.files if p.startswith('stems/')) == ['stems/webaaaa1111/drums.opus', 'stems/webaaaa1111/index.json', 'stems/webaaaa1111/vocals.opus']
+    assert [s['name'] for s in hub.get('stems/webaaaa1111/index.json')['stems']] == ['drums', 'vocals']
+    assert [c for c in hub.commits if c[1].startswith('stems/')][-1] == ('PUT', 'stems/webaaaa1111/index.json')
+    assert hub.files['songs/webaaaa1111/audio.m4a'] == song and 'requests/r0000002.json' not in hub.files
+    assert not (tmp_path / 'stems' / 'webaaaa1111').exists()                          # nothing is left on the PC
+    # Asked again: nothing is split a second time.
+    made.clear()
+    hub.put('requests/r0000003.json', {'stems': 'webaaaa1111', 'by': 'cobra'})
+    forge.check_mailbox(threads=False)
+    assert hub.get('status/r0000003.json')['state'] == 'done' and not made
+    # A song that is not there, and a request that is not a song at all.
+    hub.put('requests/r0000004.json', {'stems': 'webnothere00', 'by': 'Cobra'})
+    hub.put('requests/r0000005.json', {'stems': '../../etc', 'by': 'Cobra'})
+    forge.check_mailbox(threads=False)
+    assert hub.get('status/r0000004.json')['state'] == 'error' and hub.get('status/r0000005.json')['state'] == 'error'

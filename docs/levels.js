@@ -604,8 +604,8 @@
   }
 
   /** The tiles of one difficulty, as [t, lane, hold] or, for a slide, [t, lane, hold, to]. */
-  function generate(a, difficultyName, durationMs) {
-    var notes = generateNotes(a, difficultyName, durationMs);
+  function generate(a, difficultyName, durationMs, parts) {
+    var notes = generateNotes(a, difficultyName, durationMs, parts);
     var out = [];
     for (var i = 0; i < notes.length; i++) {
       var nt = notes[i];
@@ -615,7 +615,11 @@
   }
 
   // The Kotlin generate() with part = ALL, stem = null, whole = a (what the app uses for "Everything").
-  function generateNotes(a, difficulty, durationMs) {
+  // An experiment ("Accurate"): with parts, the song split into its instruments (each one listened to by
+  // analyze, and lined up with the whole song by lineUp), every instrument's notes are found by themselves
+  // and then put together. Everything after that (how close tiles may be, the beat, lanes, holds, slides)
+  // is the same as without, so each difficulty keeps its own pace.
+  function generateNotes(a, difficulty, durationMs, parts) {
     if (DIFFICULTIES.indexOf(difficulty) < 0) throw new Error('Unknown difficulty: ' + difficulty);
     var EASY = difficulty === 'EASY', NORMAL = difficulty === 'NORMAL', HARD = difficulty === 'HARD', EXPERT = difficulty === 'EXPERT';
     var n = a.size;
@@ -625,8 +629,11 @@
     var i, k, j;
 
     // Smooth a little, then compare each moment with the half second around it.
-    var raw = a.flux[0];
-    var brightness = a.bright[0];
+    // Smooth a little, then compare each moment with the half second around it.
+    function listen(src) {
+    var energy = src.energy;
+    var raw = src.flux[0];
+    var brightness = src.bright[0];
     var env = new Float32Array(n);
     for (i = 0; i < n; i++) {
       var p0 = raw[max(0, i - 1)];
@@ -654,7 +661,36 @@
       lo = max(0, i - half);
       hi = min(n, i + half + 1);
       var local = f((prefix[hi] - prefix[lo]) / (hi - lo));
-      if (v > f(f(local * clear) + f(globalMean * loud))) hits.push({ frame: i, strength: f(v - local), bright: brightness[i] });
+      if (v > f(f(local * clear) + f(globalMean * loud))) hits.push({ frame: i, strength: f(v - local), bright: brightness[i], src: src });
+    }
+    return hits;
+    }
+    var lo, hi;
+    var hits = listen(a);
+    if (parts && parts.length) {
+      // What counts as a note in one instrument: at least this much of a typical note of the whole song.
+      // Expert takes the faintest, then Hard, then the rest.
+      var typicalWhole = hits.length ? sortedFloats(hits.map(function (h) { return h.strength; }))[trunc(hits.length / 2)] : 0;
+      var least = f(typicalWhole * (EXPERT ? 0.12 : (HARD ? 0.2 : 0.35)));
+      var all = [];
+      for (k = 0; k < parts.length; k++) {
+        var found = listen(parts[k]);
+        for (j = 0; j < found.length; j++) if (found[j].strength >= least) all.push(found[j]);
+      }
+      all.sort(function (x, y) { return x.frame - y.frame || compareFloat(y.strength, x.strength); });
+      // Instruments that start a note at the same moment (within two steps) make one note, and a stronger one.
+      var merged = [];
+      for (j = 0; j < all.length; j++) {
+        var lastHit = merged.length ? merged[merged.length - 1] : null;
+        if (lastHit && all[j].frame - lastHit.first <= 2) {
+          if (all[j].strength > lastHit.top) {
+            lastHit.top = all[j].strength; lastHit.frame = all[j].frame; lastHit.bright = all[j].bright; lastHit.src = all[j].src;
+          }
+          lastHit.strength = f(lastHit.strength + f(all[j].strength * 0.5));
+        } else merged.push({ frame: all[j].frame, first: all[j].frame, top: all[j].strength, strength: all[j].strength, bright: all[j].bright, src: all[j].src });
+      }
+      // A song whose instruments gave next to nothing keeps the notes of the whole song.
+      if (merged.length >= hits.length * 0.5) hits = merged;
     }
     if (hits.length === 0) return [];
 
@@ -663,7 +699,7 @@
       var typical = sortedFloats(hits.map(function (h) { return h.strength; }))[trunc(hits.length / 2)];
       var back3s = toInt(f(3000 / hop));
       hits = hits.filter(function (h) {
-        var before = 0, after = 0, recent = 0, x;
+        var before = 0, after = 0, recent = 0, x, energy = h.src.energy;
         for (x = max(0, h.frame - 6); x <= max(0, h.frame - 2); x++) before = max(before, energy[x]);
         for (x = h.frame; x <= min(n - 1, h.frame + 4); x++) after = max(after, energy[x]);
         for (x = max(0, h.frame - back3s); x <= max(0, h.frame - 2); x++) recent = max(recent, energy[x]);
@@ -765,13 +801,12 @@
     var prevTime = -100000;
     var lane, length, e, ff;
     var step120 = toInt(f(120 / hop));
-    var ring = a.bright[1];
     /**
      * How long the note that starts at hit h goes on sounding, in ms: the longest of the notes the analyzer
      * followed from the steps around the hit. -1 when the analysis is an old one that followed none.
      */
     function lasts(h) {
-      var end = -1;
+      var end = -1, ring = h.src.bright[1];
       for (var x = max(0, h.frame - 1); x <= min(n - 1, h.frame + 2); x++) {
         if (ring[x] < 0) end = max(end, x + toInt(-ring[x]) - 1);
       }
@@ -780,6 +815,7 @@
     for (i = 0; i < count; i++) {
       h = chosen[i];
       t = times[i];
+      energy = h.src.energy;
 
       // Lower sounds lean left, higher sounds lean right, compared with the notes around this one.
       lo = max(0, i - 6);
@@ -818,7 +854,7 @@
         var sounded = lasts(h);
         if (sounded >= 400 && sounded < length) length = sounded;
         holds[i] = length;
-      } else if (h.strength >= big && a.flux[2][h.frame] > 0) {
+      } else if (h.strength >= big && h.src.flux[2][h.frame] > 0) {
         // A sung or played note (not a drum) that rings on is held until the next big sound or until it
         // has faded to half, whichever comes first.
         k = i + 1;
@@ -987,7 +1023,7 @@
     // ---- The other difficulties take some of Expert's slides: Hard every second one, Normal every third,
     // Easy every fourth. A slide stands in place of the tiles that were there, with a clear gap either side.
     var oneIn = HARD ? 2 : (NORMAL ? 3 : 4);
-    var slides = generateNotes(a, 'EXPERT', durationMs).filter(function (x) { return x.to !== x.lane; });
+    var slides = generateNotes(a, 'EXPERT', durationMs, parts).filter(function (x) { return x.to !== x.lane; });
     var clearMs = toInt(minGap);
     for (k = 0; k < slides.length; k++) {
       if (k % oneIn !== 0) continue;
@@ -1038,22 +1074,49 @@
   var MAKER = 4;
 
   /** The saved level document for a song, as Levels.encode writes it (parsed). */
-  function makeDoc(a, durationMs, themeText) {
+  /**
+   * One instrument's analysis, laid over the whole song's: the same number of steps, moved by the few steps
+   * (if any) by which the instruments' files start earlier or later than the song's own file.
+   */
+  function lineUp(a, stems) {
+    var n = a.size, best = 0, bestSum = -1, lag, i, k;
+    for (lag = -10; lag <= 10; lag++) {
+      var sum = 0;
+      for (k = 0; k < stems.length; k++) {
+        var fl = stems[k].flux[0], m = stems[k].size;
+        for (i = max(0, -lag); i < n && i + lag < m; i += 2) sum += a.flux[0][i] * fl[i + lag];
+      }
+      if (sum > bestSum) { bestSum = sum; best = lag; }
+    }
+    function moved(src, m) {
+      var out = new Float32Array(n);
+      for (var x = max(0, -best); x < n && x + best < m; x++) out[x] = src[x + best];
+      return out;
+    }
+    return stems.map(function (st) {
+      return { hopMs: a.hopMs, size: n, energy: moved(st.energy, st.size),
+        flux: [moved(st.flux[0], st.size), moved(st.flux[1], st.size), moved(st.flux[2], st.size)],
+        bright: [moved(st.bright[0], st.size), moved(st.bright[1], st.size), moved(st.bright[2], st.size)] };
+    });
+  }
+
+  function makeDoc(a, durationMs, themeText, stems) {
     var levels = {};
-    for (var d = 0; d < DIFFICULTIES.length; d++) levels[DIFFICULTIES[d]] = generate(a, DIFFICULTIES[d], durationMs);
+    var parts = stems && stems.length ? lineUp(a, stems) : null;
+    for (var d = 0; d < DIFFICULTIES.length; d++) levels[DIFFICULTIES[d]] = generate(a, DIFFICULTIES[d], durationMs, parts);
     var grid = beats(a);
     var ticks = [];
     for (var i = 0; i < grid.length; i++) ticks.push(roundToInt(grid[i]));
     var b = bar(a, grid);
     return {
       format: 1, maker: MAKER, lanes: LANES, beats: ticks, bar: [b[0], b[1]],
-      theme: themeFromText(String(themeText)), levels: levels
+      theme: parts ? [0, 200] : themeFromText(String(themeText)), levels: levels      // an experiment's keys are red
     };
   }
 
   var api = {
     MAKER: MAKER, LANES: LANES, SAMPLE_RATE: SAMPLE_RATE, DIFFICULTIES: DIFFICULTIES,
-    analyze: analyze, makeDoc: makeDoc, generate: generate,
+    analyze: analyze, makeDoc: makeDoc, generate: generate, lineUp: lineUp,
     tempo: tempo, beats: beats, bar: bar, themeFromText: themeFromText, clearHue: clearHue
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

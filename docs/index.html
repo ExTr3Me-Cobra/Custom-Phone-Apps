@@ -280,6 +280,9 @@
   @keyframes bar { 0%, 100% { height: 22%; } 50% { height: 100%; } }
   /* A song this player just added: pinned on top and lit green until they play a game. */
   .row.fresh { background: #14351f; border: 2px solid #2ee66b; }
+  .row.acc { background: #2a0e0e; border: 1px solid #ff4a4a; }
+  .row.acc b { color: #ff8d8d; }
+  .accTag { display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 5px; background: #ff4a4a; color: #2a0505; font-size: 9px; font-weight: 800; letter-spacing: .04em; vertical-align: middle; }
   .new { background: #2ee66b; color: #06301a; font-size: 11px; font-weight: 800; border-radius: 6px; padding: 1px 6px; margin-left: 8px; vertical-align: 2px; }
   .done { color: #2ee66b; font-weight: 800; font-size: 20px; flex: none; width: 22px; text-align: center; }      /* keeps its place when empty, so the leaders line up */
   .diff .who { margin: 0 6px 0 0; }
@@ -291,7 +294,7 @@
 <body>
 
 <div id="home" class="screen on">
-  <div class="top" style="gap:8px"><!-- The logo is kept but switched off for now: take out display:none to bring it back. --><h1 style="display:none;flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="display:none"></select></label><button id="openFind" title="Search" style="flex:1 1 60px;min-width:44px;height:34px;margin:0;padding:0 10px;border:1px solid #2c4034;background:#131c17;color:#7f9488;border-radius:10px;font-weight:500;font-size:13px;text-align:left;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap"><svg viewBox="0 0 20 20" width="15" height="15" style="flex:none"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#2ee66b" stroke-width="2"/><path d="M13 13l5 5" stroke="#2ee66b" stroke-width="2" stroke-linecap="round"/></svg>Search</button><button id="openDuel" title="1v1"><svg class="fire" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><defs><linearGradient id="fl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#fl)"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg><b>1v1</b><span id="duelBadge"></span></button><button id="openRanks" title="Leaderboards" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #6b5410;background:#1d1806;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 48 48" width="22" height="22"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#f5d547"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#f5d547" stroke-width="2.5"/><path d="M21 27h6v6h-6z M16 34h16v4H16z" fill="#f5d547"/></svg></button><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
+  <div class="top" style="gap:8px"><!-- The logo is kept but switched off for now: take out display:none to bring it back. --><h1 style="display:none;flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="display:none"></select></label><button id="openFind" title="Search" style="flex:none;width:34px;height:34px;margin:0;padding:0;justify-content:center;border:1px solid #2c4034;background:#131c17;color:#7f9488;border-radius:10px;font-weight:500;font-size:13px;text-align:left;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap"><svg viewBox="0 0 20 20" width="15" height="15" style="flex:none"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#2ee66b" stroke-width="2"/><path d="M13 13l5 5" stroke="#2ee66b" stroke-width="2" stroke-linecap="round"/></svg></button><button id="openDuel" title="1v1"><svg class="fire" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><defs><linearGradient id="fl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#fl)"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg><b>1v1</b><span id="duelBadge"></span></button><button id="openRanks" title="Leaderboards" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #6b5410;background:#1d1806;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 48 48" width="22" height="22"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#f5d547"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#f5d547" stroke-width="2.5"/><path d="M21 27h6v6h-6z M16 34h16v4H16z" fill="#f5d547"/></svg></button><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
   <div id="pickBar"><b id="pickSay"></b><button class="line" id="pickStop">Cancel</button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
@@ -376,6 +379,7 @@
   <div id="sources"></div>
   <div class="dim" id="sheetNote" style="margin-top:12px"></div>
   <button class="line" id="rebuildOne" style="margin-top:14px">Rebuild this song's levels</button>
+  <button class="line" id="accOne" style="display:none;margin-top:10px;border-color:#ff4a4a;color:#ff8d8d">Make an Accurate copy (experiment)</button>
 </div>
 
 <div id="settings" class="screen">
@@ -429,6 +433,11 @@
   <label style="margin-top:18px">Levels</label>
   <div class="dim">Levels are saved and never change by themselves. After an update that changes how levels are made, this makes every song's levels afresh and clears all best scores.</div>
   <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
+  <div id="devBox" style="display:none;margin-top:18px">
+  <label>Experiment</label>
+  <div class="dim">Accurate levels: your PC splits a song into its instruments, a level is made for each one, and they are put together into one. The result is added as a second, red copy of the song that only you see. With this on, adding a song asks Fast or Accurate, and every song's page has a button to make its Accurate copy.</div>
+  <button class="line" id="devSet" style="margin-top:10px;border-color:#ff4a4a;color:#ff8d8d"></button>
+  </div>
   </div>
   <div class="set">
   <label style="margin-top:18px">Account</label>
@@ -631,7 +640,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 114;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 115;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -699,7 +708,8 @@ function addSums(a, b) {
   for (const k in b.keys || {}) a.keys[k] = (a.keys[k] || 0) + b.keys[k];
   return a;
 }
-function logPlay(entry) { plays.push(entry); if (plays.length > 2000) plays = plays.slice(-2000); keep('plays', plays); }
+function logPlay(entry) { if (isAcc(entry.song || '')) return;      // an experiment's plays stay out of everyone's numbers
+  plays.push(entry); if (plays.length > 2000) plays = plays.slice(-2000); keep('plays', plays); }
 async function flushPlays(t) {
   if (!plays.length || !localStorage.who) return;
   const months = {}; for (const e of plays) (months[new Date(e.at).toISOString().slice(0, 7)] = months[new Date(e.at).toISOString().slice(0, 7)] || []).push(e);
@@ -808,7 +818,7 @@ async function people(t) {
   if (!unread) await liftFast(files);      // decided only on a pass in which every score file could be read
   // This player's own scores: the best of what this device and the library know, written to both.
   for (const x of await allSongs()) {
-    const now = t['songs/' + x.id + '/levels.json']; if (!now || now !== x.levelsHash) continue;
+    const now = t['songs/' + x.id + '/levels.json']; if (!now || now !== x.levelsHash || isAcc(x)) continue;
     const theirs = (files[x.id] || {})[me()], marked = theirs && theirs.era >= ERA;
     const far = theirs && theirs.levels === now ? Object.fromEntries(Object.entries(theirs.best || {}).filter(([k]) => marked || !OLD_KEY.test(k))) : {};
     const best = Object.assign({}, x.best); let learnt = false, news = !!theirs && !marked && theirs.levels === now;      // a file from before the mark is written again, with it
@@ -1096,6 +1106,8 @@ const artTag = x => { const u = artOf(x); return u ? `<img src="${esc(u)}" alt="
 /** The owner's name: only Cobra can rebuild levels, and delete songs other people added. */
 const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
 const boss = () => same(localStorage.who, 'Cobra');
+// The experiment (Cobra only): a second copy of a song, with levels made from its separate instruments.
+const isAcc = s => /-acc$/.test(typeof s === 'string' ? s : (s && s.id) || ''), devOn = () => boss() && localStorage.dev === '1';
 const canDelete = song => boss() || (!!song.by && same(song.by, localStorage.who));
 const metaOf = song => ({ id: song.id, title: song.title, artist: song.artist, durationMs: song.durationMs, audioType: song.audioType, added: song.added || Date.now(), by: song.by || localStorage.who || '',
   video: song.video || undefined, cover: song.cover || undefined, genre: song.genre || undefined });
@@ -1180,7 +1192,7 @@ async function sync() {
     try { await genres(t); } catch (e) {}
     const list = [];
     for (const path in t) {
-      const m = /^songs\/([A-Za-z0-9_-]{4,64})\/audio\.m4a$/.exec(path); if (!m || mine.has(m[1])) continue;
+      const m = /^songs\/([A-Za-z0-9_-]{4,64})\/audio\.m4a$/.exec(path); if (!m || mine.has(m[1]) || (isAcc(m[1]) && !devOn())) continue;
       const metaSha = t['songs/' + m[1] + '/meta.json']; if (!metaSha) continue;
       if (!metaCache.has(metaSha)) try { metaCache.set(metaSha, await (await gh('/contents/songs/' + m[1] + '/meta.json', { raw: true })).json()); } catch (e) { continue; }
       const meta = metaCache.get(metaSha); if (!meta || typeof meta !== 'object') continue;      // not a song's details
@@ -1269,6 +1281,8 @@ const noteOn = (item, text) => { item.note = text; const at = document.querySele
 async function addFromLink(text) {
   const m = LINK.exec(text || ''); if (!m) { say('That is not a Spotify or YouTube link.'); return; }
   if ((busy && !queue.length) || queue.length >= QUEUE_MOST) return;
+  const had = await accAsk();
+  if ((busy && !queue.length) || queue.length >= QUEUE_MOST) return;
   const item = { key: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: /spotify/i.test(m[0]) ? 'Adding from Spotify' : 'Adding from YouTube', note: '' };
   if (!queue.length) queueNotes = [];
   queue.push(item); busy = true; $('add').disabled = true; $('homeNote').textContent = '';
@@ -1279,6 +1293,7 @@ async function addFromLink(text) {
   if (!queue.length) { busy = false; $('add').disabled = false; }
   if (note) queueNotes.push(note);
   await homeAgain();
+  await accNew(had);
 }
 /** Swaps a song for another of the YouTube sources the PC found for it. The old one leaves the library and this device. */
 async function useSource(song, src) {
@@ -1336,11 +1351,11 @@ function makeLevels(job, onProgress) {
     const w = new Worker('maker.js');
     w.onmessage = ev => {
       const m = ev.data;
-      if (m.progress != null) onProgress && onProgress(m.progress);
+      if (m.progress != null) onProgress && onProgress(m.progress, m);
       else { w.terminate(); m.done ? ok(m) : no(new Error(m.error)); }
     };
     w.onerror = e => { w.terminate(); no(new Error(e.message || 'the level maker would not start')); };
-    w.postMessage(job, job.samples ? [job.samples.buffer] : []);
+    w.postMessage(job, [...(job.samples ? [job.samples.buffer] : []), ...(job.stems || []).map(x => x.buffer)]);
   });
 }
 async function idOf(bytes) {
@@ -1372,6 +1387,62 @@ async function addSound(bytes, audioType, names, knownId, extra) {
   if (signedIn()) { say('Saving ' + names.title + ' to your library'); try { await push(song); } catch (e) {} }
 }
 /** Makes a song's levels afresh with the level maker this page has now. Best scores go, since the levels change. */
+/** The experiment: makes (or makes again) the red Accurate copy of a song. The PC splits the song into its
+ *  instruments once (stems/<song>/ in the library); this phone listens to each and puts one level together. */
+async function accurate(song, tell) {
+  if (!devOn()) throw new Error('the experiment is switched off');
+  if (!signedIn()) throw new Error('sign in first');
+  if (isAcc(song)) { const base = (await allSongs()).find(x => x.id === song.id.slice(0, -4)); if (!base) throw new Error('the song it was made from is not on this phone any more'); song = base; }
+  let t = await tree(); const at = 'stems/' + song.id + '/';
+  if (!t['songs/' + song.id + '/audio.m4a']) { await push(song, false, t); t = await tree(); if (!t['songs/' + song.id + '/audio.m4a']) throw new Error('it is not in the library yet'); }
+  if (!t[at + 'index.json']) {
+    tell('Asking your PC to split it into instruments');
+    const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    await putFile('requests/' + id + '.json', textBytes(JSON.stringify({ stems: song.id, by: localStorage.who || '', at: Date.now() })));
+    let seen = null, last = Date.now(), heard = false;
+    for (;;) {
+      await new Promise(ok => setTimeout(ok, 3000));
+      let sha = null; try { sha = (await tree())['status/' + id + '.json'] || null; } catch (e) { if (e.status === 401) throw e; }
+      if (sha && sha !== seen) { const r = await gh('/contents/status/' + id + '.json', { raw: true, ok: [404] });
+        if (r.ok) { seen = sha; last = Date.now(); heard = true; const st = await r.json();
+          if (st.state === 'error') throw new Error(st.error || st.message || 'your PC could not split it');
+          if (st.state === 'done') break; tell('Your PC: ' + (st.message || 'working on it')); } }
+      if (Date.now() - last > (heard ? 30 : 2) * 60000) throw new Error(heard ? 'your PC stopped answering' : 'your PC has not answered. Is it switched on, and updated?');
+    }
+    t = await tree(); if (!t[at + 'index.json']) throw new Error('the instruments did not arrive');
+  }
+  const index = await (await gh('/contents/' + at + 'index.json', { raw: true })).json(), stems = [];
+  for (const st of (index.stems || []).slice(0, 8)) { if (!/^[a-z]{2,12}\.opus$/.test(st.file || '')) continue;
+    tell('Listening to the ' + st.name);
+    try { stems.push((await listenable(await (await gh('/contents/' + at + st.file, { raw: true })).arrayBuffer())).samples); } catch (e) {} }
+  if (!stems.length) throw new Error('this phone could not read the instruments');
+  const kept = song.audio && song.analysis ? song : await soundOf(song.id), audio = song.audio || kept.audio;
+  if (!audio) throw new Error('its sound is not on this phone');
+  let job = { analysis: song.analysis || kept.analysis, durationMs: song.durationMs, themeText: song.title + '|' + song.artist + '|' + song.id, stems };
+  if (!job.analysis) { const heard = await listenable(audio); job = { ...job, samples: heard.samples, durationMs: heard.durationMs }; }
+  const made = await makeLevels(job, (p, m) => tell('Making the Accurate levels: ' + (m.part ? 'instrument ' + m.part + ' of ' + m.parts : 'the whole song') + ' (' + Math.round(p * 100) + '%)'));
+  tell('Saving the Accurate copy');
+  const { decoded, fast, fresh, video, sources, levelsHash, ...keep } = song;
+  const copy = { ...keep, id: song.id + '-acc', durationMs: job.durationMs, levels: made.doc, analysis: made.analysis, audio, best: {}, added: Date.now(), pushed: false, by: localStorage.who || '' };
+  await putSong(copy);
+  await push(copy, true);
+  return copy;
+}
+/** Runs the experiment on some songs, one after the other, saying how it goes on the main screen. */
+let accLine = Promise.resolve();
+function accRun(songs) {
+  const go = async () => { const was = busy; busy = true; const bad = [];
+    for (const s of songs) try { await accurate(s, text => say(s.title + '\n' + text)); } catch (e) { bad.push('No Accurate copy of ' + s.title + ': ' + (e.message || e) + '.'); }
+    busy = was && !!queue.length; $('add').disabled = busy; await homeAgain(); say(bad.join('\n')); };
+  return (accLine = accLine.then(go, go));
+}
+/** With the experiment on, adding a song asks first. Accurate: the answer is the songs that were here before, so the new ones can be told. */
+async function accAsk() {
+  if (!devOn() || !signedIn()) return null;
+  const acc = await askBox('How should its levels be made?', 'Fast is how it is today. Accurate adds the song the usual way, then has your PC split it into instruments and adds a second, red copy made from them. That takes a few minutes.', 'Accurate', 'Fast');
+  return acc ? new Set((await allSongs()).map(x => x.id)) : null;
+}
+const accNew = async had => { if (!had) return; const fresh = (await allSongs()).filter(x => !had.has(x.id) && !isAcc(x)); if (fresh.length) await accRun(fresh); };
 async function rebuild(song, note) {
   let job = { analysis: song.analysis, durationMs: song.durationMs, themeText: song.title + '|' + song.artist + '|' + song.id };
   const kept = song.audio && song.analysis ? song : await soundOf(song.id);
@@ -2365,10 +2436,10 @@ const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined
 /** One song as a row of a list. */
 function songRow(s, favs) {
   const top = topOf(s.id), played = Object.keys(s.best || {}).some(k => !/^EASY/.test(k));
-  const row = document.createElement('div'); row.className = s.fresh ? 'row fresh' : 'row';
+  const row = document.createElement('div'); row.className = (s.fresh ? 'row fresh' : 'row') + (isAcc(s) ? ' acc' : '');
   const th = s.levels.theme || [141, 150];
   row.dataset.song = s.id;
-  row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
+  row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${isAcc(s) ? '<span class="accTag">ACCURATE</span>' : ''}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
   row.onclick = () => { prefs.fast = false; showSheet(s); };      // a song's page always opens at normal speed
   row.querySelector('.playTap').onclick = ev => { ev.stopPropagation(); if (sample && sample.id === s.id) sampleStop(); else sampleStart(s); };
   return row;
@@ -2377,7 +2448,7 @@ async function listSongs() {
   await wipeOldExpert();
   $('meName').textContent = myName() || 'Settings'; $('meFace').src = faceOf(me());
   { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
-  const every = (await allSongs()).sort(byTitle);   // always in alphabetical order
+  const every = (await allSongs()).filter(x => devOn() || !isAcc(x)).sort(byTitle);   // always in alphabetical order (the experiment's copies only while it is on)
   // The Sort button: All, Favorites, then every genre (whether or not it has songs yet).
   const have = GENRES_AZ, pick = localStorage.genre === 'Favorites' || have.includes(named(localStorage.genre)) ? named(localStorage.genre) : 'All';
   const favs = stored('favs', []);      // the songs this player has put a heart on (hold a song), on this device
@@ -2430,7 +2501,7 @@ function showSheet(s) {
       $('genreSet').onclick = () => pickFrom('Genre', GENRES_AZ.map(g => [g, shown(g)]), named(s.genre || 'Other'), async v => { s.genre = v; paint(); genreTried.add(s.id); await setGenre(s.id, v, null, 'hand'); }); };
     paint();
   } else $('sheetGenre').textContent = 'Genre: ' + shown(named(s.genre || 'Other'));
-  $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() ? '' : 'none';
+  $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() && !isAcc(s) ? '' : 'none'; $('accOne').style.display = devOn() ? '' : 'none'; $('accOne').textContent = isAcc(s) ? 'Make this Accurate copy again' : 'Make an Accurate copy (experiment)';
   $('sheetArt').innerHTML = artTag(s); $('sheetArt').style.display = artOf(s) ? 'block' : 'none';
   // For a minute after a song is added from a search, the other sources that were found can be listened to and used instead.
   const box = $('sources'); box.innerHTML = '';
@@ -3099,9 +3170,10 @@ const inviteLink = mine => async () => {
 $('invite').onclick = inviteLink(true); $('inviteOther').onclick = inviteLink(false);
 $('file').onchange = async ev => {
   if (busy) return;
-  busy = true; $('add').disabled = true;
   const files = [...ev.target.files], bad = [];
   ev.target.value = '';
+  const had = await accAsk(); if (busy) return;
+  busy = true; $('add').disabled = true;
   marking = true;
   for (const f of files) {
     await working(namesFrom(f.name).title || 'Adding your song');
@@ -3115,7 +3187,16 @@ $('file').onchange = async ev => {
   busy = false; $('add').disabled = false;
   await homeAgain();
   if (bad.length) say(bad.join('\n'));
+  await accNew(had);
 };
+$('accOne').onclick = async () => {
+  if (!devOn() || !current || busy) return;
+  const song = current, again = isAcc(song) || (await allSongs()).some(x => x.id === song.id + '-acc');
+  if (!(await askBox(again ? 'Make the Accurate copy again?' : 'Make an Accurate copy?', again ? 'Its levels are made afresh from the instruments, and its best scores are cleared.' : 'Your PC splits "' + song.title + '" into its instruments, and a second, red copy of the song is added with levels made from them. Only you see it. The song itself is not changed.', 'Yes', 'No'))) return;
+  show('home'); await accRun([song]);
+};
+$('devSet').onclick = async () => { if (!boss()) return; if (localStorage.dev === '1') localStorage.removeItem('dev'); else localStorage.dev = '1'; devShow(); sync(); };
+function devShow() { $('devBox').style.display = boss() ? '' : 'none'; $('devSet').textContent = 'Accurate levels: ' + (devOn() ? 'On' : 'Off'); }
 $('rate').onclick = () => { prefs.fast = !prefs.fast; showSheet(current); };
 $('rebuildOne').onclick = async () => {
   if (!boss()) return;
@@ -3129,7 +3210,7 @@ $('rebuildAll').onclick = async () => {
   if (!boss()) return;
   if (busy || !confirm('Make every song\'s levels afresh? All best scores are cleared.')) return;
   busy = true; show('home');
-  const songs = (await allSongs()).sort((a, b) => (a.added || 0) - (b.added || 0)); let failed = 0;
+  const songs = (await allSongs()).filter(x => !isAcc(x)).sort((a, b) => (a.added || 0) - (b.added || 0)); let failed = 0;      // the experiment's copies keep their own levels
   for (let i = 0; i < songs.length; i++) { say('Rebuilding levels: ' + (i + 1) + ' of ' + songs.length + '\n' + songs[i].title); try { await rebuild(songs[i]); } catch (e) { failed++; } }
   busy = false; await homeAgain();
   say((songs.length - failed) + ' rebuilt.' + (failed ? ' ' + failed + ' could not be.' : ''));
@@ -3176,7 +3257,7 @@ $('openSettings').onclick = () => {
   motionPeak = 0; clearInterval(motionTimer); motionTimer = setInterval(motionShow, 120); setTimeout(motionShow, 0);
   showProud();
   $('rebuildAll').closest('.set').style.display = boss() ? '' : 'none';     // Cobra only
-  show('settings'); pushShow(''); modShow(); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
+  show('settings'); pushShow(''); modShow(); devShow(); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
   $('myFace').src = faceOf(me());
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {

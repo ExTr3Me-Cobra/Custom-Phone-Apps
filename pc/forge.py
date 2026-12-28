@@ -1213,6 +1213,72 @@ def make_previews(song: dict):
                 shutil.rmtree(folder, ignore_errors=True)
 
 
+def gh_blob(sha: str, timeout: float = 240):
+    """A file of the library by its fingerprint, whatever its size. None when it is not there."""
+    import base64
+    status, _, doc = gh('GET', f'/git/blobs/{sha}', timeout=timeout)
+    if status != 200 or not isinstance(doc, dict) or doc.get('encoding') != 'base64':
+        return None
+    try:
+        return base64.b64decode(doc.get('content') or '')
+    except ValueError:
+        return None
+
+
+def handle_stems(reqid: str, doc: dict, tell, finish):
+    """An experiment, for Cobra only: splits a song that is already in the library into its instruments and
+    puts one small sound file per instrument beside it, as stems/<song>/<instrument>.opus with an index.json.
+    The phone listens to each of them to make its levels. The song itself is not touched."""
+    def no(why: str):
+        return finish('error', why, why)
+    song = doc['stems']
+    if not SONG_ID.fullmatch(song):
+        return no('That request could not be read.')
+    if str(doc.get('by') or '').strip().lower() != 'cobra':
+        return no('Only Cobra can ask for a song to be split into instruments.')
+    log('library request', reqid, 'instruments of', song)
+    if 'index.json' in gh_list('stems/' + song)[0]:
+        return finish('done', 'The instruments are in your library.')
+    files = gh_list('songs/' + song)[0]
+    if 'audio.m4a' not in files:
+        return no('That song is not in the library.')
+    tell('working', 'Getting the song')
+    data = gh_blob(files['audio.m4a'])
+    if not data or len(data) > MAX_LIBRARY_AUDIO:
+        return no('The song could not be read from the library.')
+    folder = home() / 'stems' / song
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        src = folder / 'audio.m4a'
+        src.write_bytes(data)
+        said = {'last': ''}
+
+        def say(message, progress=None):
+            # Not every step of the way: each word written to the library is a change to it.
+            if message and message != said['last'] and time.time() - said.get('at', 0) > 8:
+                said['last'], said['at'] = message, time.time()
+                tell('working', message)
+        try:
+            stems = make_stems(src, folder, say)
+        except ImportError:
+            return no('The instrument splitter is not installed on this PC. Run the installer again.')
+        except RuntimeError as e:
+            return no('The song could not be split: ' + str(e)[:200])
+        if not stems:
+            return no('No instruments could be told apart in this song.')
+        tell('working', 'Saving the instruments to your library')
+        for stem in stems:
+            gh_write(f'stems/{song}/{stem["file"]}', (folder / stem['file']).read_bytes(), f'Instruments of {song}: {stem["name"]}',
+                     replace=True, timeout=240)
+        # The index goes last: it is what says the instruments are all there.
+        gh_write(f'stems/{song}/index.json', json.dumps({'stems': stems, 'model': MODEL, 'at': now_ms()}).encode('utf-8'),
+                 f'Instruments of {song}', replace=True)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    finish('done', 'The instruments are in your library.')
+
+
 def handle_request(reqid: str, sha):
     """One request from a phone, start to finish. Raises GitHubError when GitHub got in the way
     (the request is then left where it is and tried again)."""
@@ -1233,6 +1299,8 @@ def handle_request(reqid: str, sha):
     doc, sha = gh_read(f'requests/{reqid}.json')
     if sha is None:
         return                                  # the phone took it back
+    if isinstance(doc, dict) and isinstance(doc.get('stems'), str):
+        return handle_stems(reqid, doc, tell, finish)       # an experiment: a song already in the library, split into its instruments
     link = doc.get('link') if isinstance(doc, dict) else None
     if not isinstance(link, str) or not link.strip():
         return finish('error', 'That request could not be read.', 'That request could not be read.')
