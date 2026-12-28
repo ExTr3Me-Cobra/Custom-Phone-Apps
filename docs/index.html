@@ -92,6 +92,9 @@
   <label>Perfect line: <span id="lineV"></span>% of the way down</label>
   <input type="range" id="line" min="50" max="90" step="1">
   <button class="line" id="moveLine" style="margin-top:6px">Move the perfect line on the screen</button>
+  <label style="margin-top:18px">Perfect line thickness: <span id="thickV"></span></label>
+  <input type="range" id="thick" min="1" max="12" step="1">
+  <div id="thickShow" style="background:#2ee66b;opacity:.75;border-radius:1px;margin:8px 0 2px"></div>
   <label>Sound timing: <span id="offsetV"></span></label>
   <input type="range" id="offset" min="-300" max="400" step="5">
   <div class="dim">If tiles reach the line before you hear the note (common with Bluetooth earbuds), slide right. If they arrive after it, slide left.</div>
@@ -157,6 +160,7 @@ const LANES = 4;
 // ---------------------------------------------------------------- settings (kept on this device)
 const prefs = {
   get line() { return +(localStorage.line || 80); }, set line(v) { localStorage.line = v; },
+  get thick() { return Math.max(1, Math.min(12, +(localStorage.thick || 2))); }, set thick(v) { localStorage.thick = v; },     // the Perfect line, in pixels
   get offset() { return +(localStorage.offset || 0); }, set offset(v) { localStorage.offset = v; },
   get fast() { return localStorage.fast === '1'; }, set fast(v) { localStorage.fast = v ? '1' : '0'; },
   get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
@@ -203,7 +207,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 32;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 33;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -828,7 +832,7 @@ function draw(p, now) {
     if (age >= 0 && age <= 220) { g.fillStyle = e.flashBad[l] ? RED(0.16 * (1 - age / 220)) : hsv(keyHue, 0.78, 0.92, 0.16 * (1 - age / 220)); g.fillRect(l * laneW, 0, laneW, H); }
   }
   g.fillStyle = 'rgba(255,255,255,.19)'; for (let l = 1; l < LANES; l++) g.fillRect(l * laneW - 0.5, 0, 1, H);
-  g.fillStyle = hsv(keyHue, 0.78, 0.92, 0.55); g.fillRect(0, hitY - 1, W, 2);
+  g.fillStyle = hsv(keyHue, 0.78, 0.92, 0.55); g.fillRect(0, hitY - prefs.thick / 2, W, prefs.thick);
 
   // Beat lines: one for every beat, a brighter one where a bar starts.
   const firstT = e.tiles.length ? e.tiles[0].t : 0;
@@ -1184,10 +1188,10 @@ $('openSettings').onclick = () => {
   show('settings'); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {
-    $('lineV').textContent = prefs.line;
+    $('lineV').textContent = prefs.line; $('thickV').textContent = prefs.thick; $('thickShow').style.height = prefs.thick + 'px';
     const o = prefs.offset; $('offsetV').textContent = o === 0 ? 'no change' : o > 0 ? `tiles ${o} ms later` : `tiles ${-o} ms earlier`;
   };
-  for (const k of ['line', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { prefs[k] = +ev.target.value; sync(); }; }
+  for (const k of ['line', 'thick', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { prefs[k] = +ev.target.value; sync(); }; }
   sync();
 };
 $('settingsBack').onclick = showHome;
