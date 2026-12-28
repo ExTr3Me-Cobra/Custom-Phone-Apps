@@ -133,7 +133,17 @@
   .heart.out { animation: heartOut .3s ease-in forwards; }
   @keyframes heartIn { 0% { transform: scale(0) rotate(-25deg); } 60% { transform: scale(1.6) rotate(8deg); } 100% { transform: scale(1); } }
   @keyframes heartOut { 0% { transform: scale(1); opacity: 1; } 35% { transform: scale(1.5); opacity: 1; } 100% { transform: scale(0) rotate(25deg); opacity: 0; } }
-  .swatch { width: 46px; height: 46px; border-radius: 10px; flex: none; overflow: hidden; }
+  .swatch { width: 46px; height: 46px; border-radius: 10px; flex: none; overflow: hidden; position: relative; }
+  /* The see-through play button over a song's cover: plays half a minute of the song, right in the list. */
+  .playTap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.22); cursor: pointer; }
+  .playTap svg { width: 26px; height: 26px; fill: rgba(255,255,255,.82); filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
+  .playTap .stop { display: none; } .row.sampling .playTap .stop { display: block; } .row.sampling .playTap .go { display: none; }
+  /* While it plays, the panel fills with neon green from the left, and the words get a thin black outline exactly where the green has reached. */
+  .row.sampling { isolation: isolate; }
+  .row .fill { position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: #39ff14; clip-path: inset(0 100% 0 0); pointer-events: none; }
+  .row .inked { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: inherit; box-sizing: border-box; clip-path: inset(0 100% 0 0); pointer-events: none; }
+  .row .inked b, .row .inked span { color: #fff; -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; stroke-linejoin: round; }
+  .row .inked .swatch, .row .inked .heart { visibility: hidden; }
   .swatch img, #sheetArt img { width: 100%; height: 100%; object-fit: cover; display: block; }
   #sheetArt { width: 120px; height: 120px; border-radius: 16px; overflow: hidden; margin: 4px 0 12px; display: none; }
   .src { border: 1px solid #2c4034; border-radius: 12px; padding: 10px; margin-top: 8px; }
@@ -477,7 +487,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let picking = null;      // set while the main page is used to pick the song for a 1v1: { them }
-const show = id => { if (id !== 'home' && id !== 'find') picking = null; for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
+const show = id => { if (id !== 'home' && id !== 'find') { picking = null; if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
   document.getElementById('home').classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = 'Pick the song for your 1v1 with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT'];      // Easy is only used by the tutorial
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert' };
@@ -609,7 +619,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 111;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 112;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2263,6 +2273,55 @@ let current = null, busy = false;
 /** For work that finishes in the background (a song added, deleted, rebuilt): refreshes the main page only if the player is
  *  still on it. Someone who has gone into a song or a game meanwhile is left where they are. */
 async function homeAgain() { if ($('home').classList.contains('on') && !play) await showHome(); }
+// ---- Half a minute of a song, played in the list by the button on its cover. It starts at the busiest half
+// minute of the song (where its hardest level has the most tiles), which is nearly always the chorus.
+const SAMPLE_MS = 30000;
+let sample = null;      // { id, el, url, from (seconds), tick }
+function busiestFrom(song) {
+  const all = Object.values((song.levels || {}).levels || {}).filter(Array.isArray), tiles = all.sort((a, b) => b.length - a.length)[0] || [];
+  const total = song.durationMs || (tiles.length ? tiles[tiles.length - 1][0] + 5000 : 0), last = Math.max(0, total - SAMPLE_MS - 1500);
+  if (!tiles.length || !last) return Math.max(0, Math.min(last, total * 0.4));
+  let best = 0, bestN = -1, lo = 0, hi = 0;      // a window of half a minute slid along the song, a second at a time
+  for (let from = 0; from <= last; from += 1000) { while (lo < tiles.length && tiles[lo][0] < from) lo++; while (hi < tiles.length && tiles[hi][0] < from + SAMPLE_MS) hi++; if (hi - lo > bestN) { bestN = hi - lo; best = from; } }
+  return best;
+}
+function sampleStop() {
+  const m = sample; if (!m) return; sample = null; cancelAnimationFrame(m.tick);
+  try { m.el.pause(); m.el.removeAttribute('src'); URL.revokeObjectURL(m.url); } catch (e) {}
+  for (const row of document.querySelectorAll('.row.sampling')) { row.classList.remove('sampling'); for (const n of row.querySelectorAll(':scope > .fill, :scope > .inked')) n.remove(); }
+  lookAtLibrary();      // the library was left alone meanwhile
+}
+async function sampleStart(song) {
+  sampleStop(); hush();
+  const mine = sample = { id: song.id, el: new Audio(), url: '', from: busiestFrom(song) / 1000, tick: 0, began: false };
+  try {
+    const audio = (await soundOf(song.id)).audio; if (sample !== mine) return; if (!audio) throw 0;
+    mine.url = URL.createObjectURL(new Blob([audio], { type: song.audioType || 'audio/mp4' }));
+    const el = mine.el; el.preload = 'auto'; el.volume = 0; el.src = mine.url;
+    await new Promise((ok, no) => { el.onloadedmetadata = ok; el.onerror = no; setTimeout(no, 8000); }); if (sample !== mine) return;
+    if (isFinite(el.duration) && el.duration > 0) mine.from = Math.max(0, Math.min(mine.from, el.duration - SAMPLE_MS / 1000 - 0.5));
+    el.currentTime = mine.from; await el.play(); if (sample !== mine) return; mine.began = true;
+  } catch (e) { if (sample === mine) sampleStop(); return; }
+  const step = () => {
+    if (sample !== mine) return;
+    const el = mine.el, at = (el.currentTime - mine.from) * 1000, p = Math.max(0, Math.min(1, at / SAMPLE_MS));
+    // Anything that takes the list away or covers it ends the sample.
+    if (p >= 1 || el.ended || document.hidden || play || !['home', 'find'].some(id => $(id).classList.contains('on')) || $('duelPop').classList.contains('on')) return sampleStop();
+    el.volume = Math.max(0, Math.min(1, at / 350, (SAMPLE_MS - at) / 600));      // in and out softly
+    // The panel is looked up afresh every time, so the green carries on in a list that was drawn again meanwhile.
+    for (const row of document.querySelectorAll('.row[data-song="' + CSS.escape(mine.id) + '"]')) {
+      if (!row.classList.contains('sampling')) { row.classList.add('sampling');
+        const fill = document.createElement('div'); fill.className = 'fill'; const ink = document.createElement('div'); ink.className = 'inked';
+        for (const c of row.children) if (!c.classList.contains('fill') && !c.classList.contains('inked')) ink.appendChild(c.cloneNode(true));
+        row.prepend(fill); row.appendChild(ink); }
+      const cut = 'inset(0 ' + (100 - p * 100).toFixed(2) + '% 0 0)';
+      row.querySelector(':scope > .fill').style.clipPath = cut; row.querySelector(':scope > .inked').style.clipPath = cut;
+    }
+    mine.tick = requestAnimationFrame(step);
+  };
+  step();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) sampleStop(); }); addEventListener('pagehide', () => sampleStop());
 let hearing = null;       // the sample being listened to on a song's page
 const hush = () => { if (hearing) { try { hearing.pause(); URL.revokeObjectURL(hearing.src); } catch (e) {} hearing = null; } };
 async function showHome() { hush(); backTo = ''; show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); }
@@ -2275,8 +2334,9 @@ function songRow(s, favs) {
   const row = document.createElement('div'); row.className = s.fresh ? 'row fresh' : 'row';
   const th = s.levels.theme || [141, 150];
   row.dataset.song = s.id;
-  row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}</div><div class="grow"><b>${esc(s.title)}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
+  row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
   row.onclick = () => { prefs.fast = false; showSheet(s); };      // a song's page always opens at normal speed
+  row.querySelector('.playTap').onclick = ev => { ev.stopPropagation(); if (sample && sample.id === s.id) sampleStop(); else sampleStart(s); };
   return row;
 }
 async function listSongs() {
@@ -2424,7 +2484,7 @@ function rankRows(i) {
 }
 function showRanks(i) {
   rankAt = (i + RANKS.length) % RANKS.length; const R = RANKS[rankAt], rows = rankRows(rankAt);
-  $('rankTitle').textContent = R.title; $('rankSub').textContent = R.sub;
+  $('rankTitle').textContent = R.title; $('rankSub').style.display = 'none';
   $('rankDots').innerHTML = RANKS.map((r, k) => `<i${k === rankAt ? ' class="on"' : ''}></i>`).join('');
   $('rankList').innerHTML = rows.length ? rows.map((p, k) => k === 0 && p.n > 0
     ? `<div data-who="${esc(p.who)}" class="rank first${p.who === me() ? ' mine' : ''}"><span class="tag">1ST PLACE</span><span class="face1"><i style="background-image:url(&quot;${CROWN}&quot;)"></i><img src="${faceOf(p.who)}" alt="" draggable="false"></span><b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`
@@ -3380,7 +3440,7 @@ async function lookForUpdate() {
 }
 addEventListener('visibilitychange', () => { if (!document.hidden) lookForUpdate(); });
 // The song list looks at the library again every 20 seconds while it is open, and when the app comes back to the front.
-const lookAtLibrary = () => { if (!document.hidden && $('home').classList.contains('on') && !busy && !play) sync(); };
+const lookAtLibrary = () => { if (!document.hidden && $('home').classList.contains('on') && !busy && !play && !sample) sync(); };      // not while a sample plays
 setInterval(lookAtLibrary, 20000); addEventListener('visibilitychange', lookAtLibrary);
 setInterval(lookForUpdate, 3 * 60000);
 addEventListener('hashchange', () => { if (/[#&]key=/.test(location.hash)) boot(); });   // a sign-in link opened while the app is open
