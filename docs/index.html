@@ -330,7 +330,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 58;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 59;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -454,6 +454,11 @@ async function people(t) {
     if (learnt) await putSong({ ...x, best });
     if (news) try {
       const doc = { name: localStorage.who || '', levels: now, best: Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.score])), at: Date.now() };
+      // The file still holds bests from before the song was rebuilt: they are kept for lifetime stats before it is written over.
+      if (theirs && theirs.levels && theirs.levels !== now && Object.keys(theirs.best || {}).length) {
+        const keepAt = 'plays/' + me() + '/rebuilt-' + x.id + '-' + String(theirs.levels).slice(0, 8) + '.json';
+        if (!t[keepAt] && !(await putFile(keepAt, textBytes(JSON.stringify({ song: x.id, title: x.title, artist: x.artist || '', name: theirs.name || localStorage.who || '', best: theirs.best, levels: theirs.levels, rebuilt: Date.now() }))))) throw 0;
+      }
       const path = 'scores/' + x.id + '/' + me() + '.json', sha = await putFile(path, textBytes(JSON.stringify(doc)), t[path]);
       (files[x.id] = files[x.id] || {})[me()] = doc; if (sha) docs[sha] = doc;
     } catch (e) {}
@@ -908,6 +913,16 @@ async function rebuild(song, note) {
   const fresh = { ...keep, durationMs: job.durationMs, levels: made.doc, analysis: made.analysis, best: {}, added: Date.now(), pushed: false };
   await putSong(fresh);
   if (signedIn()) try { await push(fresh, true); } catch (e) {}     // the rebuilt levels become everyone's
+  // Everyone's bests on the old levels are kept for lifetime stats: plays/<player>/rebuilt-<song>-<old levels>.json.
+  if (signedIn()) try {
+    const t = await tree(), now = t['songs/' + song.id + '/levels.json'];
+    for (const path in t) {
+      const m = new RegExp('^scores/' + song.id + '/([a-z0-9-]{1,24})\\.json$').exec(path); if (!m) continue;
+      const doc = await (await gh('/contents/' + path, { raw: true })).json(); if (!doc.levels || doc.levels === now || !Object.keys(doc.best || {}).length) continue;
+      const keepAt = 'plays/' + m[1] + '/rebuilt-' + song.id + '-' + String(doc.levels).slice(0, 8) + '.json';
+      if (!t[keepAt]) await putFile(keepAt, textBytes(JSON.stringify({ song: song.id, title: song.title, artist: song.artist || '', name: doc.name || m[1], best: doc.best, levels: doc.levels, rebuilt: Date.now() })));
+    }
+  } catch (e) {}
 }
 
 // ---------------------------------------------------------------- colours
