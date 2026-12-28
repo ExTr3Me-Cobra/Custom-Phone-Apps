@@ -69,6 +69,17 @@
   .who { position: relative; display: inline-block; width: 30px; height: 30px; flex: none; vertical-align: middle; }
   .who img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; background: #1c2a22; }
   .who i { position: absolute; left: 50%; top: -11px; width: 20px; height: 15px; margin-left: -10px; background: center / contain no-repeat; }
+  /* A song that is being added: pinned on top in a green outline, with bars that dance and a light that sweeps across. */
+  .row.proc { border: 2px solid #2ee66b; position: relative; overflow: hidden; }
+  .row.proc::after { content: ''; position: absolute; top: 0; bottom: 0; width: 45%; left: -45%; background: linear-gradient(90deg, transparent, rgba(46,230,107,.22), transparent); animation: sweep 1.6s linear infinite; }
+  @keyframes sweep { to { left: 100%; } }
+  .bars { display: flex; align-items: flex-end; justify-content: center; gap: 4px; background: #10271a; padding: 9px 0; }
+  .bars i { width: 6px; background: #2ee66b; border-radius: 3px; animation: bar 0.9s ease-in-out infinite; }
+  .bars i:nth-child(2) { animation-delay: .15s; } .bars i:nth-child(3) { animation-delay: .3s; } .bars i:nth-child(4) { animation-delay: .45s; }
+  @keyframes bar { 0%, 100% { height: 22%; } 50% { height: 100%; } }
+  /* A song this player just added: pinned on top and lit green until they play a game. */
+  .row.fresh { background: #14351f; border: 2px solid #2ee66b; }
+  .new { background: #2ee66b; color: #06301a; font-size: 11px; font-weight: 800; border-radius: 6px; padding: 1px 6px; margin-left: 8px; vertical-align: 2px; }
   .done { color: #2ee66b; font-weight: 800; font-size: 20px; flex: none; width: 22px; text-align: center; }      /* keeps its place when empty, so the leaders line up */
   .diff .who { margin: 0 6px 0 0; }
   .diff em { font-style: normal; font-weight: 800; font-size: 15px; }
@@ -242,7 +253,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 44;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 45;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -585,7 +596,7 @@ async function getFar(m, quiet) {
   if (m.levelsHash) {
     const levels = await (await gh('/contents/songs/' + m.id + '/levels.json', { raw: true })).json();
     await putSong({ id: m.id, title: m.title, artist: m.artist || '', durationMs: m.durationMs || 0, levels, audio, audioType: m.audioType || 'audio/mp4',
-      best: {}, added: Date.now(), pushed: true, levelsHash: m.levelsHash, ...extra });
+      best: {}, added: Date.now(), pushed: true, levelsHash: m.levelsHash, ...extra, fresh: marking || undefined });
   } else await addSound(audio, m.audioType || 'audio/mp4', { title: m.title, artist: m.artist || '' }, m.id, extra);
   far = far.filter(x => x.id !== m.id);
 }
@@ -630,7 +641,9 @@ async function addFromLink(text) {
   if (busy) return;
   const m = LINK.exec(text || ''); if (!m) { say('That is not a Spotify or YouTube link.'); return; }
   busy = true; $('add').disabled = $('addLink').disabled = true; let note = '';
+  marking = true; await working('Adding your song');
   try { note = await askPc({ link: m[0] }); } catch (e) { note = 'Could not ask your PC: ' + e.message + '.'; }
+  marking = false; pending = null;
   busy = false; $('add').disabled = $('addLink').disabled = false;
   await showHome();
   if (note) say(note);
@@ -639,8 +652,10 @@ async function addFromLink(text) {
 async function useSource(song, src) {
   if (busy) return;
   busy = true; show('home'); let note = '';
+  marking = true; await working(song.title);
   try { note = await askPc({ link: 'https://youtu.be/' + src.video, replaces: song.id, by: song.by || localStorage.who || '', title: song.title, artist: song.artist, cover: song.cover || undefined }, { sources: song.sources, video: src.video }); }
   catch (e) { note = 'Could not ask your PC: ' + e.message + '.'; }
+  marking = false; pending = null;
   busy = false; await showHome();
   if (note) say(note);
 }
@@ -648,7 +663,14 @@ const PICK_MS = 5 * 60000;      // how long after a song is added its source can
 
 // ---------------------------------------------------------------- making a song from a music file
 const MAX_MS = 600000, RATE = 22050;
-const say = text => { $('homeNote').textContent = text; };
+let pending = null;       // the song being added just now: { title, note }
+const say = text => {
+  if (!pending) { $('homeNote').textContent = text; return; }
+  pending.note = text; const at = document.getElementById('procNote'); if (at) at.textContent = text || 'Working on it';
+};
+/** Shows or takes away the pinned row of the song being added. */
+const working = async on => { pending = on ? { title: on, note: '' } : null; if (on) $('homeNote').textContent = ''; if ($('home').classList.contains('on')) await listSongs(); };
+let marking = false;      // true while this player's own addition is being fetched and made
 /** The sound of a music file as one channel at 22050 Hz, which is what the level maker listens to. */
 async function listenable(bytes) {
   const AC = window.AudioContext || window.webkitAudioContext, OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -705,7 +727,7 @@ async function addSound(bytes, audioType, names, knownId, extra) {
   const made = await makeLevels({ samples: heard.samples, durationMs: heard.durationMs, themeText: names.title + '|' + names.artist + '|' + id },
     p => say('Making the levels for ' + names.title + ' (' + Math.round(p * 100) + '%)'));
   const song = { id, title: names.title, artist: names.artist, durationMs: heard.durationMs, levels: made.doc, analysis: made.analysis,
-    audio: bytes, audioType, best: {}, added: Date.now(), by: localStorage.who || '', ...(extra || {}) };
+    audio: bytes, audioType, best: {}, added: Date.now(), by: localStorage.who || '', ...(extra || {}), fresh: marking || undefined };
   const old = (await allSongs()).find(x => x.id === id);
   if (old) { song.levels = old.levels; song.best = old.best || {}; song.pushed = old.pushed; song.levelsHash = old.levelsHash; }   // already here: its levels stay
   await putSong(song);
@@ -892,6 +914,7 @@ async function startPlay(song, diff) {
     return;
   }
   song.decoded = buffer;
+  if (song.lesson == null) for (const x of await allSongs()) if (x.fresh) { const { fresh, ...rest } = x; await putSong(rest); if (x.id === song.id) delete song.fresh; }     // a game is played: new songs are filed in their place
   const rate = song.lesson == null && prefs.fast ? 1.5 : 1;
   if (rate !== 1 && !song.fast) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>');
@@ -1297,13 +1320,20 @@ async function listSongs() {
   const have = GENRES.filter(g => every.some(x => (x.genre || 'Other') === g)), pick = have.includes(localStorage.genre) ? localStorage.genre : 'All';
   $('genre').innerHTML = ['All', ...have].map(g => `<option value="${esc(g)}"${g === pick ? ' selected' : ''}>${g === 'All' ? (pick === 'All' ? 'Genre: All' : 'All') : esc(g)}</option>`).join('');
   const songs = pick === 'All' ? every : every.filter(x => (x.genre || 'Other') === pick);
-  $('homeNote').textContent = songs.length || far.length ? '' : 'No songs yet. Tap the green plus to add one.';
+  if (!pending) $('homeNote').textContent = songs.length || far.length ? '' : 'No songs yet. Tap the green plus to add one.';
   $('songs').innerHTML = '';
-  for (const s of songs) {
+  if (pending) {
+    const row = document.createElement('div'); row.className = 'row proc';
+    row.innerHTML = `<div class="swatch bars"><i></i><i></i><i></i><i></i></div><div class="grow"><b>${esc(pending.title)}</b><span class="dim" id="procNote">${esc(pending.note || 'Working on it')}</span></div>`;
+    $('songs').appendChild(row);
+  }
+  // Songs this player just added stay on top, whatever the genre, until they play a game.
+  const fresh = every.filter(x => x.fresh);
+  for (const s of [...fresh, ...songs.filter(x => !x.fresh)]) {
     const top = topOf(s.id), played = Object.keys(s.best || {}).some(k => !/^EASY/.test(k));
-    const row = document.createElement('div'); row.className = 'row';
+    const row = document.createElement('div'); row.className = s.fresh ? 'row fresh' : 'row';
     const th = s.levels.theme || [141, 150];
-    row.innerHTML = `<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}</div><div class="grow"><b>${esc(s.title)}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
+    row.innerHTML = `<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}</div><div class="grow"><b>${esc(s.title)}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
     row.onclick = () => showSheet(s);
     $('songs').appendChild(row);
   }
@@ -1393,13 +1423,16 @@ $('file').onchange = async ev => {
   busy = true; $('add').disabled = true;
   const files = [...ev.target.files], bad = [];
   ev.target.value = '';
+  marking = true;
   for (const f of files) {
+    await working(namesFrom(f.name).title || 'Adding your song');
     try {
       // A song file shared from Cobra Keys is a JSON document; anything else is taken as music.
       const pack = /\.cobrakeys$/i.test(f.name) || (await f.slice(0, 1).text()) === '{';
       if (pack) await importPack(f); else await importMusic(f);
     } catch (e) { bad.push(f.name + ': ' + (e && e.message || 'could not be added')); }
   }
+  marking = false; pending = null;
   busy = false; $('add').disabled = false;
   await showHome();
   if (bad.length) say(bad.join('\n'));
