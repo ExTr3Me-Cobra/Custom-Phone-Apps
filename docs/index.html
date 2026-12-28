@@ -657,13 +657,17 @@ function begin(fromMs) {
   const src = ctx.createBufferSource(); src.buffer = p.rate === 1 ? p.song.decoded : p.song.fast; src.connect(ctx.destination);
   const at = ctx.currentTime + LEAD_MS / 1000, from = Math.max(0, fromMs) / 1000 / p.rate;
   src.start(at, from);
-  p.source = src; p.startAt = at - from;
+  p.source = src; p.startAt = at - from; p.delay = null; p.delaySet = false;
 }
 /** Where the song is now, in ms, as the ear hears it: the sound clock, less the delay of the output and the player's own setting. */
 function songNow() {
   const p = play;
-  const delay = ((ctx.outputLatency || ctx.baseLatency || 0) * 1000);
-  return ((ctx.currentTime - p.startAt) * 1000 - delay - p.offset) * p.rate;
+  // The delay the browser reports for its sound output wanders while a song plays on some phones, which would make
+  // the tiles creep against the music. So it is read once the sound has settled and then held for the whole song.
+  const told = (ctx.outputLatency || ctx.baseLatency || 0) * 1000, since = ctx.currentTime - p.startAt;
+  if (p.delay == null || (!p.delaySet && since > -0.4)) { p.delay = told; p.delaySet = since > -0.4; }
+  p.delayLow = Math.min(p.delayLow == null ? told : p.delayLow, told); p.delayHigh = Math.max(p.delayHigh || 0, told);
+  return ((ctx.currentTime - p.startAt) * 1000 - p.delay - p.offset) * p.rate;
 }
 function stopSound() { try { play.source.onended = null; play.source.stop(); } catch (e) {} }
 function pause() {
@@ -694,10 +698,11 @@ async function finish() {
   $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
   // How the taps sat against the music over the whole song: if they lean one way, the sound timing is off by that much.
+  if (p.delayHigh - p.delayLow >= 15) $('lean').textContent = 'This phone reported its sound delay moving between ' + Math.round(p.delayLow) + ' and ' + Math.round(p.delayHigh) + ' ms during the song. ';
   const offs = (e.offs || []).slice().sort((a, b) => a - b);
   if (offs.length >= 20) {
     const lean = Math.round(offs[offs.length >> 1] / p.rate), by = Math.round(lean / 5) * 5;
-    $('lean').textContent = Math.abs(lean) < 15 ? 'Your taps sat right on the music (' + (lean >= 0 ? '+' : '') + lean + ' ms).' :
+    $('lean').textContent += Math.abs(lean) < 15 ? 'Your taps sat right on the music (' + (lean >= 0 ? '+' : '') + lean + ' ms).' :
       'Your taps were typically ' + Math.abs(lean) + ' ms ' + (lean > 0 ? 'late' : 'early') + '. If the tiles felt off from the music, this fixes it:';
     if (Math.abs(lean) >= 15) {
       $('fix').hidden = false; $('fix').textContent = 'Move the tiles ' + Math.abs(by) + ' ms ' + (by > 0 ? 'later' : 'earlier');
