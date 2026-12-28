@@ -141,12 +141,21 @@ const show = id => { for (const s of document.querySelectorAll('.screen')) s.cla
 const DIFFS = ['EASY', 'NORMAL', 'HARD', 'EXPERT'];
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert' };
 const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5 };
-const APPROACH = [1700, 1400, 1150, 950, 780];
+/**
+ * How long a tile takes from the top of the screen to the Perfect line: two and a half of the song's own beats, so a
+ * fast song falls fast and a slow one slowly, and the beat lines are the same distance apart in every song.
+ */
+const FALL_BEATS = 2.5, FALL_LEAST = 700, FALL_MOST = 1800;
+function fallMs(beats) {
+  const gaps = []; for (let i = 1; i < beats.length; i++) gaps.push(beats[i] - beats[i - 1]);
+  gaps.sort((a, b) => a - b);
+  const beat = gaps.length ? gaps[gaps.length >> 1] : 500;
+  return Math.round(Math.max(FALL_LEAST, Math.min(FALL_MOST, (beat > 150 && beat < 2000 ? beat : 500) * FALL_BEATS)));
+}
 const LANES = 4;
 
 // ---------------------------------------------------------------- settings (kept on this device)
 const prefs = {
-  speed: 3,       // how fast tiles fall: the same for everyone
   get line() { return +(localStorage.line || 80); }, set line(v) { localStorage.line = v; },
   get offset() { return +(localStorage.offset || 0); }, set offset(v) { localStorage.offset = v; },
   get fast() { return localStorage.fast === '1'; }, set fast(v) { localStorage.fast = v ? '1' : '0'; },
@@ -194,7 +203,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 24;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 25;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -659,7 +668,7 @@ async function startPlay(song, diff) {
   play = {
     song, diff, rate, scoreKey: diff + (rate === 1 ? '' : '@1.5'), engine: new Engine(notes, KEY_SIZE[diff], rate), keySize: KEY_SIZE[diff],
     beats: doc.beats || [], bar: doc.bar || [4, 0], theme,
-    approach: APPROACH[prefs.speed - 1], line: prefs.line / 100, offset: prefs.offset,
+    approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset,
     hint: song.hint || '', totalMs: Math.round(buffer.duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
   };
   shade(null);
