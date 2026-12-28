@@ -116,7 +116,7 @@ def test_upload_split_and_fetch():
         folder = os.path.join(work, 'songs', 'yt-abc')
         os.makedirs(folder)
         shutil.copy(src, os.path.join(folder, 'song.wav'))
-        json.dump({'song': 'song.wav', 'stems': [], 'split': False}, open(os.path.join(folder, 'done.json'), 'w'))
+        json.dump({'song': 'song.wav', 'stems': [], 'split': False, 'video': 'abc', 'sources': []}, open(os.path.join(folder, 'done.json'), 'w'))
         body = {'title': 'T', 'artist': 'A', 'key': 'abc', 'split': False}
         plain = json.loads(http('POST', base + '/jobs', code, json.dumps(body).encode()))
         time.sleep(0.5)
@@ -1110,13 +1110,13 @@ def test_a_searched_job_reports_its_sources(pc, fakes):
     # A direct YouTube link: that video, and no choice.
     s, direct = pc.json('POST', '/jobs', pc.code, {'url': 'https://youtu.be/dQw4w9WgXcQ', 'split': False})
     assert direct['video'] == 'dQw4w9WgXcQ' and direct['sources'] == []
-    # Something kept from before this was added has neither field, and is handed back as it is.
+    # Something kept from before this was added has neither field: it is looked for afresh, so it gets them.
     folder = os.path.join(pc.folder, 'songs', 'yt-old')
     os.makedirs(folder)
     open(os.path.join(folder, 'song.webm'), 'wb').write(b'x')
     json.dump({'song': 'song.webm', 'stems': [], 'split': False}, open(os.path.join(folder, 'done.json'), 'w'))
     s, old = pc.json('POST', '/jobs', pc.code, {'title': 'Old', 'key': 'old', 'split': False})
-    assert old['state'] == 'done' and 'sources' not in old and 'video' not in old
+    assert old['state'] == 'done' and old['video'] and 'sources' in old and len(fakes.downloads) == 3
 
 
 COVER = 'https://i.scdn.co/image/ab67616d00001e02abcdef'

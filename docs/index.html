@@ -203,7 +203,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 30;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 31;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -309,6 +309,7 @@ async function push(song, replace, known) {
 }
 let far = [], syncing = false;       // far: songs in the library that are not on this device yet
 const metaCache = new Map();
+const failed = new Set();      // songs that would not download this time; tapping one tries again
 /** Brings this device and the library in step: sends what the library lacks, takes changed levels, lists what is only there. */
 async function sync() {
   if (!signedIn() || syncing || busy) return;
@@ -340,12 +341,15 @@ async function sync() {
       list.push({ ...metaCache.get(metaSha), id: m[1], levelsHash: t['songs/' + m[1] + '/levels.json'] || null });
     }
     far = list.sort((a, b) => (b.added || 0) - (a.added || 0));
-    // A song that was swapped for another source comes back by itself: the new one has the same title and artist.
-    for (const x of gone) {
-      const again = far.find(m => m.title === x.title && (m.artist || '') === (x.artist || ''));
-      if (again && !busy) { busy = true; try { await getFar(again); } catch (e) {} busy = false; }
-    }
     if ($('home').classList.contains('on') && !busy) await listSongs();
+    // Every song in the library is downloaded by itself, newest first: whatever anyone adds lands on every device.
+    for (const m of far.slice()) {
+      if (busy || play || failed.has(m.id)) continue;
+      busy = true;
+      try { await getFar(m); far = far.filter(x => x.id !== m.id); } catch (e) { failed.add(m.id); }
+      busy = false;
+      if ($('home').classList.contains('on')) { await listSongs(); say(''); }
+    }
   } catch (e) {} finally { syncing = false; }
 }
 /** Gets a song from the library onto this device. One with no levels yet (fresh from the PC) gets them made here. */
@@ -361,7 +365,7 @@ async function getFar(m, quiet) {
   far = far.filter(x => x.id !== m.id);
 }
 async function fetchFar(m) {
-  if (busy) return; busy = true;
+  if (busy) return; busy = true; failed.delete(m.id);
   try { await getFar(m); busy = false; await showHome(); }
   catch (e) { busy = false; await listSongs(); say('Could not get that song: ' + e.message + '.'); }
 }
@@ -1073,7 +1077,7 @@ async function listSongs() {
   }
   for (const m of far) {
     const row = document.createElement('div'); row.className = 'row far';
-    row.innerHTML = `<div class="swatch" style="background:#1c2a22">${artTag(m)}</div><div class="grow"><b>${esc(m.title)}</b><span class="dim">${esc(m.artist || '')} · in your library, tap to get it</span></div>`;
+    row.innerHTML = `<div class="swatch" style="background:#1c2a22">${artTag(m)}</div><div class="grow"><b>${esc(m.title)}</b><span class="dim">${esc(m.artist || '')} · ${failed.has(m.id) ? 'could not download, tap to try again' : 'downloading'}</span></div>`;
     row.onclick = () => fetchFar(m);
     if (canDelete(m)) {       // a song that is only in the library can be deleted from there without getting it first
       const del = document.createElement('button'); del.className = 'plain'; del.textContent = 'Delete'; del.style.cssText = 'width:auto;flex:none;padding:8px 10px';

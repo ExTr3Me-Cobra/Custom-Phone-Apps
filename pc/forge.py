@@ -726,6 +726,9 @@ def cached(folder: Path):
 
 def run(job: Job):
     done = cached(job.folder)
+    if done and not job.upload and not job.video and not done.get('video'):
+        # Kept from before the sources were noted: the song is looked for afresh, so there is a choice of sources.
+        done = None
     if done and job.video and done.get('match'):
         job.title, job.artist = done['match'].get('title') or job.title, done['match'].get('channel') or job.artist
     if done and (done.get('split', True) or not job.split):
