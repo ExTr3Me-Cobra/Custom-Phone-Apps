@@ -24,6 +24,7 @@
   h1 { font-size: 26px; margin: 4px 0 2px; }
   .dim { color: #9fb5a8; font-size: 14px; }
   #homeNote { white-space: pre-line; }
+  .ver { margin-top: auto; padding-top: 18px; text-align: center; color: #5d7366; font-size: 12px; }
   input[type=text], input[type=url] { font: inherit; color: #e9f3ec; background: #121b16; border: 1px solid #2c4034; border-radius: 12px; padding: 12px; width: 100%; box-sizing: border-box; }
   .row.far { opacity: .7; }
   button:disabled { opacity: .5; }
@@ -188,6 +189,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
+const VERSION = 15;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1204,6 +1206,7 @@ async function lookForUpdate() {
 addEventListener('visibilitychange', () => { if (!document.hidden) lookForUpdate(); });
 setInterval(lookForUpdate, 3 * 60000);
 addEventListener('hashchange', () => { if (/[#&]key=/.test(location.hash)) boot(); });   // a sign-in link opened while the app is open
+for (const id of ['home', 'settings', 'signin', 'sheet']) { const v = document.createElement('div'); v.className = 'ver'; v.textContent = 'Version ' + VERSION; $(id).appendChild(v); }
 boot();
 lookForUpdate();
 </script>
