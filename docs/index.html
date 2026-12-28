@@ -196,7 +196,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 16;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 17;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -617,7 +617,7 @@ class Engine {
 }
 
 // ---------------------------------------------------------------- one play of a song
-const FIRST_TILE_MS = 2000, LEAD_MS = 1200;
+const FIRST_TILE_MS = 2000, LEAD_MS = 1200, COUNT_MS = 3000;
 let ctx = null;          // the sound output, made on the first tap (phones only allow sound after a touch)
 let play = null;
 const canvas = $('c'), g = canvas.getContext('2d');
@@ -688,7 +688,8 @@ function quicker(buffer, rate) {
 function begin(fromMs) {
   const p = play;
   const src = ctx.createBufferSource(); src.buffer = p.rate === 1 ? p.song.decoded : p.song.fast; src.connect(ctx.destination);
-  const at = ctx.currentTime + LEAD_MS / 1000, from = Math.max(0, fromMs) / 1000 / p.rate;
+  p.counting = fromMs <= 0;            // a fresh start gets the count; carrying on after a pause only a short run-up
+  const at = ctx.currentTime + (p.counting ? COUNT_MS : LEAD_MS) / 1000, from = Math.max(0, fromMs) / 1000 / p.rate;
   src.start(at, from);
   p.source = src; p.startAt = at - from; p.delay = null; p.delaySet = false;
 }
@@ -899,13 +900,11 @@ function draw(p, now) {
   }
   g.fillStyle = WHITE(0.8); g.fillRect(W - 34, y0 + 26, 5, 20); g.fillRect(W - 24, y0 + 26, 5, 20);
 
-  // 3, 2, 1 on the beats before the first tile.
-  if (now < firstT) {
-    const beat = beatLength(p, firstT), n = Math.ceil((firstT - now) / beat);
-    if (n >= 1 && n <= 3) {
-      const into = 1 - ((firstT - now) / beat - (n - 1));
-      g.fillStyle = WHITE(0.9 * (1 - into * 0.6)); g.font = `800 ${110 + 30 * into}px -apple-system,Roboto,sans-serif`; g.fillText(String(n), W / 2, H * 0.42);
-    }
+  // 3, 2, 1 in silence, one a second; the song starts from its beginning when the count is over.
+  const left = p.startAt - ctx.currentTime;
+  if (p.counting && left > 0) {
+    const n = Math.ceil(left), into = 1 - (left - (n - 1));
+    if (n <= 3) { g.textAlign = 'center'; g.fillStyle = WHITE(0.9 * (1 - into * 0.6)); g.font = `800 ${110 + 30 * into}px -apple-system,Roboto,sans-serif`; g.fillText(String(n), W / 2, H * 0.42); }
   }
   // Perfect, Great, Good, Miss.
   const age = now - e.lastJudgeAt;
