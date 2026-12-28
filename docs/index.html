@@ -500,27 +500,87 @@ const prefs = {
 };
 
 // ---------------------------------------------------------------- saved songs (IndexedDB, on this device only)
+// A song is kept in two parts: its details (title, levels, best scores) in "songs", and what is heavy (the sound
+// itself, and what the level maker heard in it) in "sound". Lists, scores and syncing only ever read the details;
+// the sound is read when a song is played, uploaded or rebuilt. Songs saved before this split still have their
+// sound inside their details: they work as they are, every write moves the one it touches, and splitSongs moves
+// the rest one song at a time. Each move is a single step for the phone's storage: it happens whole or not at all.
+const HEAVY = ['audio', 'analysis'];
 let dbp = null;
 function db() {
   return dbp || (dbp = new Promise((ok, no) => {
-    const r = indexedDB.open('cobra-keys', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('songs', { keyPath: 'id' });
-    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+    const r = indexedDB.open('cobra-keys', 2);
+    r.onupgradeneeded = () => { const d = r.result;       // only adds what is missing: nothing saved is touched here
+      if (!d.objectStoreNames.contains('songs')) d.createObjectStore('songs', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('sound')) d.createObjectStore('sound', { keyPath: 'id' }); };
+    // The game is open a second time, in a copy from before this change: this one waits until that one is closed.
+    r.onblocked = () => { if ($('dbWait')) return; const n = document.createElement('div'); n.id = 'dbWait';
+      n.style.cssText = 'position:fixed;inset:0;z-index:99;background:#07140e;color:#d7e2dc;display:flex;align-items:center;justify-content:center;text-align:center;padding:32px;font:600 17px system-ui,sans-serif;line-height:1.5';
+      n.textContent = 'Cobra Keys is open somewhere else on this phone (another tab or window). Close that one and this one carries on by itself.'; document.body.appendChild(n); };
+    r.onsuccess = () => { if ($('dbWait')) $('dbWait').remove(); const d = r.result;
+      d.onversionchange = () => { d.close(); dbp = null; }; d.onclose = () => { dbp = null; }; ok(d); };
+    r.onerror = () => { dbp = null; no(r.error); };
   }));
 }
 async function store(mode, fn) {
   const d = await db();
   return new Promise((ok, no) => {
-    const tx = d.transaction('songs', mode); const out = fn(tx.objectStore('songs'));
+    let tx; try { tx = d.transaction(['songs', 'sound'], mode); } catch (e) { dbp = null; return no(e); }      // the phone closed the storage: opened again next time
+    const out = fn(tx.objectStore('songs'), tx.objectStore('sound'));
     tx.oncomplete = () => ok(out && out.result); tx.onerror = () => no(tx.error); tx.onabort = () => no(tx.error || new Error('this phone is out of room'));
   });
 }
-const allSongs = () => store('readonly', s => s.getAll());
-const putSong = song => store('readwrite', s => s.put(song));
-/** Changes a saved song in one step: `change` gets the song as it is saved at that moment and gives back the new one (or nothing to leave it). */
-const patchSong = (id, change) => store('readwrite', s => { const r = s.get(id); r.onsuccess = () => { const now = r.result && change(r.result); if (now) s.put(now); }; });
+/** A song without its heavy parts, and the heavy parts by themselves (null when it has none). */
+function apart(song) {
+  const light = { ...song }, heavy = { id: song.id }; let any = false;
+  for (const k of HEAVY) if (k in light) { if (light[k] != null) { heavy[k] = light[k]; any = true; } delete light[k]; }
+  return [light, any ? heavy : null];
+}
+/** Inside one step: saves [song] in its two parts. Heavy parts it does not carry are kept as they are saved now,
+ *  wherever they are (also inside an old, unsplit song), so writing a song's details can never lose its sound. */
+function lay(s, a, song, done) {
+  const [light, heavy] = apart(song), r1 = s.get(song.id);
+  r1.onsuccess = () => { const r2 = a.get(song.id);
+    r2.onsuccess = () => {
+      const inside = r1.result ? apart(r1.result)[1] : null, kept = { ...(inside || {}), ...(r2.result || {}), ...(heavy || {}), id: song.id };
+      if (inside || heavy) { if (kept.audio == null) delete kept.audio; a.put(kept); }
+      s.put(light); if (done) done();
+    }; };
+}
+/** Every song's details. Never the sound. */
+const allSongs = async () => (await store('readonly', s => s.getAll())).map(x => HEAVY.some(k => k in x) ? apart(x)[0] : x);
+const putSong = song => store('readwrite', (s, a) => { lay(s, a, song); });
+/** Changes a saved song in one step: `change` gets the song's details as they are saved at that moment and gives back the new ones (or nothing to leave it). */
+const patchSong = (id, change) => store('readwrite', (s, a) => { const r = s.get(id); r.onsuccess = () => { if (!r.result) return; const now = change(apart(r.result)[0]); if (now) lay(s, a, { ...now, id }); }; });
 const bestOf = (a, b) => { const out = { ...(a || {}) }; for (const k in b || {}) if (!out[k] || b[k].score > out[k].score) out[k] = b[k]; return out; };
-const dropSong = id => store('readwrite', s => s.delete(id));
+const dropSong = id => store('readwrite', (s, a) => { s.delete(id); a.delete(id); });
+/** A song's heavy parts: { audio, analysis }. Read from where they are, split or not. */
+async function soundOf(id) {
+  const got = {}; await store('readonly', (s, a) => { a.get(id).onsuccess = ev => { got.new = ev.target.result; if (!got.new || got.new.audio == null) s.get(id).onsuccess = ev2 => { got.old = ev2.target.result; }; }; });
+  const out = { ...(got.old ? apart(got.old)[1] || {} : {}), ...(got.new || {}) }; delete out.id; return out;
+}
+/** Moves the sound of songs saved before the split, one song at a time, while nothing else is going on. Also
+ *  clears away sound whose song is gone. Safe to stop at any moment and to run again. */
+let splitting = false;
+async function splitSongs() {
+  if (splitting) return; splitting = true;
+  try {
+    const keys = async name => { const d = await db(); return new Promise((ok, no) => { const r = d.transaction(name).objectStore(name).getAllKeys(); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); };
+    const ids = await keys('songs');
+    if (localStorage.songsSplit !== '2') {
+      let moved = 0;
+      for (const id of ids) {
+        while (play || document.hidden) await new Promise(ok => setTimeout(ok, 2000));      // never during a game
+        await store('readwrite', (s, a) => { const r = s.get(id); r.onsuccess = () => { if (r.result && HEAVY.some(k => k in r.result)) { moved++; lay(s, a, r.result); } }; });
+      }
+      // Checked before it is called done: no song may still carry its sound inside, and every sound must be there.
+      const left = await store('readonly', s => { const out = { result: 0 }; s.openCursor().onsuccess = ev => { const c = ev.target.result; if (c) { if (HEAVY.some(k => k in c.value)) out.result++; c.continue(); } }; return out; });
+      if (!left) localStorage.songsSplit = '2';
+    }
+    const have = new Set(await keys('songs'));
+    for (const id of await keys('sound')) if (!have.has(id)) await store('readwrite', (s, a) => { const r = s.get(id); r.onsuccess = () => { if (!r.result) a.delete(id); }; });
+  } catch (e) {} finally { splitting = false; }
+}
 
 function b64ToBytes(text) {
   const bin = atob(text); const out = new Uint8Array(bin.length);
@@ -543,7 +603,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 108;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 109;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -994,9 +1054,9 @@ const metaOf = song => ({ id: song.id, title: song.title, artist: song.artist, d
  * levels for it, those are taken and kept here instead (unless [replace], after a rebuild).
  */
 async function push(song, replace, known) {
-  if (!OK_ID.test(song.id) || song.audio.byteLength > TOO_BIG) return;
+  if (!OK_ID.test(song.id)) return;
   const t = known || await tree(), at = 'songs/' + song.id + '/';
-  if (!t[at + 'audio.m4a']) await putFile(at + 'audio.m4a', song.audio);
+  if (!t[at + 'audio.m4a']) { const audio = song.audio || (await soundOf(song.id)).audio; if (!audio || audio.byteLength > TOO_BIG) return; await putFile(at + 'audio.m4a', audio); }
   if (!t[at + 'meta.json']) await putFile(at + 'meta.json', textBytes(JSON.stringify(metaOf(song))));
   const mine = textBytes(JSON.stringify(song.levels));
   let sha = t[at + 'levels.json'], theirs = null;
@@ -1264,7 +1324,9 @@ async function addSound(bytes, audioType, names, knownId, extra) {
 /** Makes a song's levels afresh with the level maker this page has now. Best scores go, since the levels change. */
 async function rebuild(song, note) {
   let job = { analysis: song.analysis, durationMs: song.durationMs, themeText: song.title + '|' + song.artist + '|' + song.id };
-  if (!job.analysis) { const heard = await listenable(song.audio); job = { ...job, samples: heard.samples, durationMs: heard.durationMs }; }
+  const kept = song.audio && song.analysis ? song : await soundOf(song.id);
+  if (!job.analysis) job.analysis = kept.analysis;
+  if (!job.analysis) { const audio = song.audio || kept.audio; if (!audio) throw new Error('its sound is not on this phone'); const heard = await listenable(audio); job = { ...job, samples: heard.samples, durationMs: heard.durationMs }; }
   const made = await makeLevels(job, p => note && note(p));
   const { decoded, fast, ...keep } = song;
   const fresh = { ...keep, durationMs: job.durationMs, levels: made.doc, analysis: made.analysis, best: {}, added: Date.now(), pushed: false };
@@ -1478,7 +1540,9 @@ async function startPlay(song, diff) {
   await ctx.resume();
   let buffer;
   try {
-    buffer = song.decoded || await new Promise((ok, no) => ctx.decodeAudioData(song.audio.slice(0), ok, no));
+    let sound = song.decoded ? null : song.audio ? song.audio.slice(0) : (await soundOf(song.id)).audio;
+    if (!song.decoded && !sound) throw new Error('no sound');
+    buffer = song.decoded || await new Promise((ok, no) => ctx.decodeAudioData(sound, ok, no)); sound = null;
   } catch (e) {
     shade('<h2>This song would not open</h2><div class="dim">This browser could not read its sound.</div><button id="x">Back</button>');
     $('x').onclick = () => { if (duel) showDuels(); else show('sheet'); };
@@ -1531,6 +1595,7 @@ function onMotion(ev) {
     if (!motionOk) v = [0, 0, 0];
   }
   if (!v) return;
+  if (!motionOk && !localStorage.motionSeen) localStorage.motionSeen = '1';      // motion works on this phone
   motionOk = true;
   const mag = Math.hypot(v[0], v[1], v[2]); motionNow = mag; if (mag > motionPeak) motionPeak = mag;
   if (mag < JERK) return;
@@ -2283,7 +2348,7 @@ function showSheet(s) {
         hush(); for (const n of box.querySelectorAll('.hear')) n.remove();
         const note = document.createElement('div'); note.className = 'dim hear'; note.style.marginTop = '8px'; note.textContent = 'Getting the sound'; d.appendChild(note);
         try {
-          const blob = using ? new Blob([s.audio], { type: s.audioType || 'audio/mp4' })
+          const blob = using ? new Blob([s.audio || (await soundOf(s.id)).audio], { type: s.audioType || 'audio/mp4' })
             : new Blob([await (await gh('/contents/previews/' + x.video + '.m4a', { raw: true })).arrayBuffer()], { type: 'audio/mp4' });
           if (!note.isConnected) return;
           const a = document.createElement('audio'); a.controls = true; a.src = URL.createObjectURL(blob); a.style.cssText = 'width:100%;margin-top:8px'; a.className = 'hear';
@@ -2538,7 +2603,7 @@ async function pushKeep(t) {
 $('pushSet').onclick = () => pushIsOn() ? pushOff() : pushOn();
 // ---- What the phone has to allow, asked right at the start. There is no "no": the game waits here until it is allowed.
 const appleMotion = () => window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function';
-const permNeeds = () => [pushCan() && Notification.permission !== 'granted' ? 'push' : '', appleMotion() && !sessionStorage.motionOk ? 'move' : ''].filter(Boolean);
+const permNeeds = () => [pushCan() && Notification.permission !== 'granted' ? 'push' : '', appleMotion() && !motionOk && !sessionStorage.motionOk && !(localStorage.motionSeen && !/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) ? 'move' : ''].filter(Boolean);
 let permTimer = 0;
 function showPerm() {
   show('perm'); clearInterval(permTimer);
@@ -3263,11 +3328,13 @@ async function boot() {
   }
   if (!signedIn()) return showSignIn();
   if (localStorage.faceAsk) return showFace(true);       // right after choosing a name: a profile picture
+  if (localStorage.motionSeen && permNeeds().join() === 'move') await new Promise(ok => setTimeout(ok, 600));      // motion that was allowed before shows itself within a moment
   if (permNeeds().length) return showPerm();             // then what the phone has to allow: there is no way past without it
   const q0 = new URLSearchParams(location.search);
   if (!(q0.get('url') || q0.get('text') || q0.get('title')) && firstTest()) return;     // every fresh open starts with the tap test
   if (!localStorage.tutorialDone) return showLesson(0);   // the first visit goes on to the tutorial
   await showHome();
+  setTimeout(splitSongs, 3000);      // songs saved before the sound was kept apart are moved over, quietly
   if (/[?&]open=1v1/.test(location.search)) { history.replaceState(null, '', location.pathname); showDuels(); }      // opened from a notification
   // Shared to Cobra Keys from Spotify or YouTube (Android, once the app is on the home screen).
   const q = new URLSearchParams(location.search), shared = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
