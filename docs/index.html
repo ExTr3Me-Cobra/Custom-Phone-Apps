@@ -490,7 +490,7 @@ class Engine {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
       if (tile.lane === lane && tile.state === PENDING) {
-        const off = Math.abs(now - tile.t);
+        const off = Math.abs(now - tile.t); (this.offs || (this.offs = [])).push(now - tile.t);
         const judge = off <= this.perfectWithin ? 1 : off <= this.greatWithin ? 2 : 3;
         this.sparks.push([lane, judge]);
         if (judge === 1) this.perfect++; else if (judge === 2) this.great++; else this.good++;
@@ -689,9 +689,21 @@ async function finish() {
     <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>
+    <div class="dim" id="lean"></div><button class="line" id="fix" hidden></button>
     <button id="again">Play again</button><button class="line" id="quit">Back to songs</button>`);
   $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
+  // How the taps sat against the music over the whole song: if they lean one way, the sound timing is off by that much.
+  const offs = (e.offs || []).slice().sort((a, b) => a - b);
+  if (offs.length >= 20) {
+    const lean = Math.round(offs[offs.length >> 1] / p.rate), by = Math.round(lean / 5) * 5;
+    $('lean').textContent = Math.abs(lean) < 15 ? 'Your taps sat right on the music (' + (lean >= 0 ? '+' : '') + lean + ' ms).' :
+      'Your taps were typically ' + Math.abs(lean) + ' ms ' + (lean > 0 ? 'late' : 'early') + '. If the tiles felt off from the music, this fixes it:';
+    if (Math.abs(lean) >= 15) {
+      $('fix').hidden = false; $('fix').textContent = 'Move the tiles ' + Math.abs(by) + ' ms ' + (by > 0 ? 'later' : 'earlier');
+      $('fix').onclick = () => { prefs.offset = Math.max(-300, Math.min(400, prefs.offset + by)); $('fix').disabled = true; $('fix').textContent = 'Done. Play again to feel it'; };
+    }
+  }
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
