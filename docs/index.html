@@ -472,7 +472,7 @@
 
 <div id="perm" class="screen">
   <h2 style="margin:26px 0 6px">Before you play</h2>
-  <div class="dim" style="line-height:1.4">Cobra Keys needs these turned on. It cannot be used without them.</div>
+  <div class="dim" style="line-height:1.4">Two taps and you are ready.</div>
   <div class="set" id="permPushRow"><label>Notifications</label><div class="dim">So you hear about 1v1 invites, and when the other player is ready.</div><button id="permPush" style="margin-top:8px">Allow notifications</button><div class="dim" id="permPushNote" style="margin-top:6px;color:#ffb37a;line-height:1.4"></div></div>
   <div class="set" id="permMoveRow"><label>Motion</label><div class="dim">For the gold bar: it is caught with a quick jerk of the phone.</div><button id="permMove" style="margin-top:8px">Allow motion</button><div class="dim" id="permMoveNote" style="margin-top:6px;color:#ffb37a;line-height:1.4"></div></div>
 </div>
@@ -480,7 +480,7 @@
   <h1 style="margin:18px 0 20px;line-height:0;flex:none"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:320px;height:auto;display:block;margin:0 auto"></h1>
   <div class="dim">Sign in with the invite you were given. Opening the invite link fills this in for you.</div>
   <label>Name (up to 9 characters)</label><input id="nameIn" type="text" maxlength="9" autocapitalize="off" autocomplete="off">
-  <label>Key (or paste the whole invite link)</label><input id="keyIn" type="text" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+  <label>Key (or paste the whole invite link)</label><input id="keyIn" type="text" style="-webkit-text-security:disc;text-security:disc" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
   <input id="repoIn" type="hidden">
   <button id="signGo" style="margin-top:16px">Sign in</button>
   <div class="dim" id="signNote" style="margin-top:10px"></div>
@@ -645,7 +645,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 120;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 121;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2462,7 +2462,7 @@ async function sampleStart(song) {
 document.addEventListener('visibilitychange', () => { if (document.hidden) sampleStop(); }); addEventListener('pagehide', () => sampleStop());
 let hearing = null;       // the sample being listened to on a song's page
 const hush = () => { if (hearing) { try { hearing.pause(); URL.revokeObjectURL(hearing.src); } catch (e) {} hearing = null; } };
-async function showHome() { hush(); backTo = ''; show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); }
+async function showHome() { hush(); backTo = ''; show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); deviceTest(); if (Date.now() - nagAt > 20000) nagAt = 0; pushNag(); }
 // The favorite mark: a full, rounded heart with a dark edge so it reads on any cover.
 const HEART = '<svg viewBox="0 0 24 23" aria-hidden="true"><path d="M12 21.2C5.4 16.3 1.5 12.6 1.5 7.9 1.5 4.5 4.1 2 7.3 2c1.9 0 3.6.9 4.7 2.4C13.1 2.9 14.8 2 16.7 2c3.2 0 5.8 2.5 5.8 5.9 0 4.7-3.9 8.4-10.5 13.3z" fill="#ff3b5c" stroke="#0a0f0c" stroke-width="1.6" stroke-linejoin="round"/><path d="M6.2 6.9c.3-1.3 1.2-2 2.3-2.1" fill="none" stroke="#ffc2cd" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
@@ -2809,15 +2809,31 @@ async function pushKeep(t) {
 $('pushSet').onclick = () => pushIsOn() ? pushOff() : pushOn();
 // ---- What the phone has to allow, asked right at the start. There is no "no": the game waits here until it is allowed.
 const appleMotion = () => window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function';
-const permNeeds = () => [pushCan() && Notification.permission !== 'granted' ? 'push' : '', appleMotion() && !motionOk && !sessionStorage.motionOk && !(localStorage.motionSeen && !/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) ? 'move' : ''].filter(Boolean);
+const permNeeds = () => [pushCan() && Notification.permission !== 'granted' && !localStorage.pushAsked ? 'push' : '', appleMotion() && !motionOk && !sessionStorage.motionOk && !(localStorage.motionSeen && !/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) ? 'move' : ''].filter(Boolean);
 let permTimer = 0;
+// Notifications that are not allowed keep no one out, but the question keeps coming back on the main screen: at
+// every open, after every song, and every two minutes while it stays open. It ends when they are allowed.
+let nagAt = 0;
+async function pushNag() {
+  if (!signedIn() || !localStorage.who || !localStorage.tutorialDone || !pushCan() || Notification.permission === 'granted' || play || busy || test || picking || document.hidden || Date.now() - nagAt < 120000) return;
+  if (!$('home').classList.contains('on') || ['askBox', 'cheer', 'zoom'].some(id => $(id).classList.contains('on'))) return;
+  nagAt = Date.now();
+  const how = iPhone() ? 'Open the iPhone\'s Settings, then Notifications, then Cobra Keys, and turn on Allow Notifications.' : 'Tap the icon next to the address (or hold the Cobra Keys app icon and choose App info), open Notifications or Permissions, and choose Allow.';
+  if (Notification.permission === 'denied') { await askBox('Notifications are blocked', 'You will miss 1v1 invites. ' + how + ' This reminder stops once they are on.', 'OK'); nagAt = Date.now(); return; }
+  if (!(await askBox('Turn on notifications', 'So you hear about 1v1 invites, and when the other player is ready.', 'Allow notifications', 'Not now'))) { nagAt = Date.now(); return; }
+  let said = 'default'; try { said = await Notification.requestPermission(); } catch (e) {}
+  nagAt = Date.now();
+  if (said === 'granted') { localStorage.removeItem('pushOff'); sync(); }
+  else if (said === 'denied') await askBox('Notifications are blocked', how + ' This reminder stops once they are on.', 'OK');
+}
+setInterval(pushNag, 10000);
 function showPerm() {
   show('perm'); clearInterval(permTimer);
   const paint = () => { const need = permNeeds(); $('permPushRow').style.display = need.includes('push') ? '' : 'none'; $('permMoveRow').style.display = need.includes('move') ? '' : 'none';
     if (!need.length && $('perm').classList.contains('on')) { clearInterval(permTimer); boot(); } };
   paint(); permTimer = setInterval(paint, 1000);      // allowed in the phone's own settings meanwhile: it is noticed
   $('permPush').onclick = async () => { let said = 'default'; try { said = await Notification.requestPermission(); } catch (e) {}
-    if (said !== 'granted') $('permPushNote').textContent = said === 'denied' ? 'Notifications are blocked for Cobra Keys on this phone, and Cobra Keys cannot be used without them. Open the site settings (the icon next to the address, or hold the app icon and choose App info), allow Notifications there, and come back.' : 'Cobra Keys cannot be used without notifications. Tap Allow notifications and choose Allow.';
+    if (said !== 'granted') { localStorage.pushAsked = '1'; nagAt = 0; }      // said no: they get in all the same, and pushNag keeps asking
     paint(); };
   $('permMove').onclick = async () => { let said = ''; try { said = await DeviceMotionEvent.requestPermission(); } catch (e) {}
     if (said === 'granted') { sessionStorage.motionOk = '1'; motionAsked = true; window.addEventListener('devicemotion', onMotion); }
