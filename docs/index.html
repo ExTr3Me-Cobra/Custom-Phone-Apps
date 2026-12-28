@@ -90,11 +90,13 @@
 <body>
 
 <div id="home" class="screen on">
-  <div class="top" style="gap:8px"><h1 style="flex:none;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:112px;height:auto;display:block"></h1><span style="flex:1"></span><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><select id="genre" title="Genre"></select><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
+  <div class="top" style="gap:8px"><h1 style="flex:1 1 112px;min-width:112px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:190px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><select id="genre" title="Genre"></select><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
   <input type="file" id="file" multiple hidden>
 </div>
+
+<div id="pull" style="position:fixed;left:50%;top:0;z-index:15;transform:translate(-50%,-60px);background:#2ee66b;color:#06301a;font-weight:700;font-size:13px;border-radius:16px;padding:7px 14px;pointer-events:none;white-space:nowrap">Pull to refresh</div>
 
 <div id="adder" hidden style="position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:20px">
   <div style="background:#131c17;border:1px solid #2c4034;border-radius:18px;padding:18px;width:100%;max-width:360px">
@@ -253,7 +255,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 46;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 47;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1599,6 +1601,24 @@ function edges() {
 }
 edges(); addEventListener('resize', edges); addEventListener('orientationchange', () => setTimeout(edges, 300)); addEventListener('pageshow', edges);
 setTimeout(edges, 400); setTimeout(edges, 1500);
+// Pulling the main page down from its top reloads it: the newest version of the game and the newest library.
+{ const NEED = 80; let from = null, far = 0;
+  const pill = y => { $('pull').style.transform = 'translate(-50%,' + y + 'px)'; };
+  $('home').addEventListener('touchstart', ev => { from = $('home').scrollTop <= 0 && ev.touches.length === 1 && $('adder').hidden ? ev.touches[0].clientY : null; far = 0; }, { passive: true });
+  $('home').addEventListener('touchmove', ev => {
+    if (from == null) return;
+    far = ev.touches[0].clientY - from;
+    if (far <= 0 || $('home').scrollTop > 0) { far = 0; pill(-60); return; }
+    $('pull').textContent = busy ? 'Busy adding a song' : far >= NEED ? 'Let go to refresh' : 'Pull to refresh';
+    pill(Math.min(far, NEED + 20) * 0.6 - 30 + safeTop);
+  }, { passive: true });
+  const end = () => {
+    if (from == null) return; from = null;
+    if (far >= NEED && !busy) { $('pull').textContent = 'Refreshing'; setTimeout(() => location.reload(), 150); } else pill(-60);
+    far = 0;
+  };
+  $('home').addEventListener('touchend', end); $('home').addEventListener('touchcancel', () => { from = null; far = 0; pill(-60); });
+}
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}     // asks the phone to keep the sign-in and the songs
