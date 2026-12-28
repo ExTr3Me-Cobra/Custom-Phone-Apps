@@ -33,6 +33,14 @@
   #rankDots { display: flex; gap: 6px; justify-content: center; margin-top: 6px; }
   #rankDots i { width: 6px; height: 6px; border-radius: 50%; background: #3a4a40; }
   #rankDots i.on { background: #f5d547; }
+  .rank { cursor: pointer; }
+  #profileBody .hero { display: flex; flex-direction: column; align-items: center; margin: 6px 0 18px; animation: rankIn .35s ease-out both; }
+  #profileBody .hero img { width: 120px; height: 120px; border-radius: 50%; object-fit: cover; border: 3px solid #2ee66b; background: #0a0f0c; }
+  #profileBody .hero h1 { margin: 12px 0 0; font-size: 26px; }
+  #profileBody h3 { margin: 22px 0 6px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #7f9488; }
+  #profileBody .stat { display: flex; justify-content: space-between; gap: 14px; padding: 11px 14px; background: #131c17; margin-top: 2px; }
+  #profileBody .stat:first-of-type { border-radius: 14px 14px 0 0; } #profileBody .stat:last-of-type { border-radius: 0 0 14px 14px; }
+  #profileBody .stat span { color: #a9b8b0; } #profileBody .stat span { flex: none; } #profileBody .stat b { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .rank { display: flex; align-items: center; gap: 12px; background: #131c17; border-radius: 14px; padding: 10px 14px; margin-top: 8px; animation: rankIn .35s ease-out both; }
   .rank .pos { width: 22px; flex: none; text-align: center; font-weight: 800; color: #7f9488; }
   .rank img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; background: #0a0f0c; }
@@ -266,6 +274,10 @@
   <div id="rankList"></div>
   <button class="line" id="ranksBack" style="margin-top:16px">Back</button>
 </div>
+<div id="profile" class="screen">
+  <div class="top"><button class="plain" id="profileBack">Back</button></div>
+  <div id="profileBody"></div>
+</div>
 <div id="sheet" class="screen">
   <div class="top"><button class="plain" id="sheetBack">Back</button><button class="plain" id="remove">Delete</button></div>
   <div id="sheetArt"></div>
@@ -446,7 +458,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 95;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 96;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -481,6 +493,34 @@ async function putFile(path, bytes, sha) {
 // library, one list a month. Games wait on this device until the library takes them, so none is lost offline. A best
 // score that gets beaten stays in this log even though scores/ only ever holds the newest best, and deleting a song
 // leaves its games here.
+/**
+ * One list of games (a month of one player's log) boiled down. Failed runs are only counted; games without their
+ * details (a best from before the log began) are left out.
+ *   sure / by: for the games leaderboard (see people). n: finished games. songs: { id: [games, title] }. keys: { difficulty: games }.
+ */
+function sumPlays(list) {
+  const S = { sure: 0, by: {}, n: 0, failed: 0, perfect: 0, great: 0, good: 0, missed: 0, wrong: 0, streak: 0, ms: 0, fives: 0, songs: {}, keys: {} };
+  for (const e of Array.isArray(list) ? list : []) {
+    if (!e || e.earlier) continue;
+    if (e.failed) { S.failed++; continue; }
+    if (e.ms != null) S.sure += e.ms >= LONG_MS ? 1 : 0; else S.by[e.song] = (S.by[e.song] || 0) + 1;
+    S.n++; S.perfect += e.perfect || 0; S.great += e.great || 0; S.good += e.good || 0; S.missed += e.missed || 0; S.wrong += e.wrong || 0;
+    S.streak = Math.max(S.streak, e.streak || 0); S.ms += e.ms || 0; if (e.stars >= 5) S.fives++;
+    const at = S.songs[e.song] = S.songs[e.song] || [0, e.title || '']; at[0]++;
+    if (e.key) S.keys[e.key] = (S.keys[e.key] || 0) + 1;
+  }
+  return S;
+}
+/** Two such summaries added together. */
+function addSums(a, b) {
+  if (!a) return JSON.parse(JSON.stringify(b));
+  for (const k of ['sure', 'n', 'failed', 'perfect', 'great', 'good', 'missed', 'wrong', 'ms', 'fives']) a[k] = (a[k] || 0) + (b[k] || 0);
+  a.streak = Math.max(a.streak || 0, b.streak || 0);
+  for (const id in b.by || {}) a.by[id] = (a.by[id] || 0) + b.by[id];
+  for (const id in b.songs || {}) { const at = a.songs[id] = a.songs[id] || [0, b.songs[id][1]]; at[0] += b.songs[id][0]; }
+  for (const k in b.keys || {}) a.keys[k] = (a.keys[k] || 0) + b.keys[k];
+  return a;
+}
 function logPlay(entry) { plays.push(entry); if (plays.length > 2000) plays = plays.slice(-2000); keep('plays', plays); }
 async function flushPlays(t) {
   if (!plays.length || !localStorage.who) return;
@@ -530,9 +570,11 @@ let plays = stored('plays', []);        // finished games not yet written to the
 const keep = (k, v) => { try { localStorage[k] = JSON.stringify(v); } catch (e) {} };
 let faces = stored('faces', {});          // name -> { sha, url }
 let board = stored('board', {});          // song -> { NORMAL: [{ who, name, score }, ...] }: everyone's best, as last read
-const LONG_MS = 120000;      // a game counts as "played" on the leaderboard only if its song is at least this long
+const LONG_MS = 120000;      // (once the shortest song whose games counted on the leaderboard; every finished game counts now)
 const songMs = x => x.durationMs || Math.max(0, ...Object.values((x.levels || {}).levels || {}).map(l => l.length ? l[l.length - 1][0] + (l[l.length - 1][2] || 0) : 0));
 let longSongs = {};
+let statsBy = stored('statsBy', {});      // player -> their game logs boiled down (see sumPlays)
+let cards = stored('cards', {});          // player -> their card: { name, proud: { id, key, title } }
 let gamesBy = stored('gamesBy', {});      // player -> finished games, as last read from the game logs
 let leaders = stored('leaders', {});      // song -> { NORMAL: { who, name, score }, ... }
 let scoreDocs = stored('scoreDocs', {});  // fingerprint of a scores file -> what it says
@@ -585,20 +627,36 @@ async function people(t) {
   }
   scoreDocs = docs; keep('scoreDocs', docs);
   // Finished games, counted from everyone's game logs (plays/<player>/<month>.json), for the leaderboards.
-  // Only games of songs at least two minutes long count. A game logged before lengths were noted is judged by the
-  // song's length as this device knows it (so a game of a song since deleted does not count).
-  { const had = stored('playTally', {}), now = {}, games = {}, long = {};
+  // Every finished game counts; failed runs do not.
+  { const had = stored('playSums', {}), now = {}, games = {}, long = {}, stats = {};
     for (const x of await allSongs()) long[x.id] = songMs(x) >= LONG_MS;
     for (const path in t) {
       const m = /^plays\/([a-z0-9-]{1,24})\/\d{4}-\d{2}\.json$/.exec(path); if (!m) continue;
-      let tally = had[t[path]];      // { sure: games known to be long enough, by: { song: games whose length was not noted } }
-      if (!tally) try {
-        const a = await (await gh('/contents/' + path, { raw: true })).json(); tally = { sure: 0, by: {} };
-        for (const e of Array.isArray(a) ? a : []) if (e && !e.earlier) { if (e.ms != null) tally.sure += e.ms >= LONG_MS ? 1 : 0; else tally.by[e.song] = (tally.by[e.song] || 0) + 1; }
-      } catch (e) { continue; }
-      now[t[path]] = tally; games[m[1]] = (games[m[1]] || 0) + tally.sure + Object.entries(tally.by).reduce((n, [id, c]) => n + (long[id] ? c : 0), 0);
+      let sum = had[t[path]];
+      if (!sum) try { sum = sumPlays(await (await gh('/contents/' + path, { raw: true })).json()); } catch (e) { continue; }
+      now[t[path]] = sum; games[m[1]] = (games[m[1]] || 0) + sum.n;      // every finished game counts, whatever the song's length
+      stats[m[1]] = addSums(stats[m[1]], sum);
     }
-    keep('playTally', now); gamesBy = games; keep('gamesBy', games); longSongs = long; }
+    keep('playSums', now); gamesBy = games; keep('gamesBy', games); longSongs = long; statsBy = stats; keep('statsBy', stats); }
+  // Each player's card, people/<player>.json: the score they chose as their proudest, for their profile.
+  try {
+    const had = stored('cardDocs', {}), now = {}, by = {};
+    for (const path in t) {
+      const m = /^people\/([a-z0-9-]{1,24})\.json$/.exec(path); if (!m) continue;
+      try { now[t[path]] = had[t[path]] || await (await gh('/contents/' + path, { raw: true })).json(); by[m[1]] = now[t[path]]; } catch (e) {}
+    }
+    keep('cardDocs', now);
+    if (localStorage.who) {
+      const theirs = (by[me()] || {}).proud || null; let pick = stored('proud', null);
+      if (!pick && theirs) { pick = { id: theirs.id, key: theirs.key }; keep('proud', pick); }      // chosen on another device
+      const song = pick && (await allSongs()).find(x => x.id === pick.id), want = song ? { id: pick.id, key: pick.key, title: song.title } : null;
+      if (want && JSON.stringify(theirs) !== JSON.stringify(want)) {
+        const card = { name: localStorage.who, proud: want };
+        if (await putFile('people/' + me() + '.json', textBytes(JSON.stringify(card)), t['people/' + me() + '.json'])) by[me()] = card;
+      }
+    }
+    cards = by; keep('cards', by);
+  } catch (e) {}
   const lead = {}, all = {};
   for (const id in files) for (const who in files[id]) {
     const doc = files[id][who]; if (!doc || doc.levels !== t['songs/' + id + '/levels.json']) continue;
@@ -1276,7 +1334,8 @@ async function startPlay(song, diff) {
   }
   song.decoded = buffer;
   if (!song.vol) song.vol = evenOut(buffer);      // every song plays at about the same loudness
-  if (song.lesson == null) for (const x of await allSongs()) if (x.fresh) { const { fresh, ...rest } = x; await putSong(rest); if (x.id === song.id) delete song.fresh; }     // a game is played: new songs are filed in their place
+  // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
+  if (song.lesson == null && song.fresh) { delete song.fresh; const x = (await allSongs()).find(x => x.id === song.id); if (x) { const { fresh, ...rest } = x; await putSong(rest); } }
   const rate = song.lesson == null && prefs.fast ? 1.5 : 1;
   if (rate !== 1 && !song.fast) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>');
@@ -1436,10 +1495,14 @@ function shade(html) { const s = $('shade'); s.classList.toggle('on', html != nu
 function runFailed() {
   const p = play, e = p.engine, far = Math.max(0, Math.min(99, Math.round(100 * e.resolved / Math.max(1, e.tiles.length))));
   p.over = true; stopSound();
+  // Written down as a failed run, apart from finished games: it adds to no score, no count of games and no other stat.
+  logPlay({ song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '', ms: p.totalMs, failed: true, far,
+    score: e.score, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps,
+    tiles: (((p.song.levels || {}).levels || {})[p.diff] || []).length, by: localStorage.who || '', at: Date.now() });
   try { if (prefs.buzz && navigator.vibrate) navigator.vibrate([80, 60, 160]); } catch (x) {}
   shade(`<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>
     <div class="big">${far}%</div><div class="dim">of the song before your life ran out</div>
-    <div class="dim" style="max-width:320px;line-height:1.45;margin-top:10px">Too many mistakes close together. A failed run is not saved and counts for nothing.</div>
+    <div class="dim" style="max-width:320px;line-height:1.45;margin-top:10px">Too many mistakes close together. A failed run counts for nothing: no score, no game played.</div>
     <button id="again">Try again</button><button class="line" id="quit">Back to songs</button>`);
   $('again').onclick = () => startPlay(p.song, p.diff);
   $('quit').onclick = quit;
@@ -2040,7 +2103,7 @@ $('findBack').onclick = () => { $('findIn').blur(); showHome(); };
 // Every player on one page, ranked. The gold arrows (or a swipe) go from one leaderboard to the next.
 const RANKS = [
   { title: 'Total Score', sub: 'Every best score added up' },
-  { title: 'Most Games Played', sub: 'Finished games of songs 2 minutes or longer' },
+  { title: 'Most Games Played', sub: 'Every finished game' },
   { title: 'Most Crowns Held', sub: 'Song crowns and difficulty crowns' },
 ];
 let rankAt = 0;
@@ -2050,7 +2113,7 @@ function rankRows(i) {
   for (const who in faces) P(who); for (const who in gamesBy) P(who);                                     // a picture or a game on record
   if (localStorage.who) P(me(), localStorage.who).name = localStorage.who;
   if (i === 0) { for (const id in board) for (const k in board[id]) if (!/^EASY/.test(k)) for (const o of board[id][k]) P(o.who).n += o.score; }
-  else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier && (e.ms != null ? e.ms >= LONG_MS : longSongs[e.song])).length; }      // and this device's games not yet sent
+  else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier && !e.failed).length; }      // and this device's games not yet sent
   else for (const id in board) {      // a crown for each difficulty of each song a player leads, and one more for the song itself
     const top = topOf(id); if (top) P(top.who).n++;
     for (const k in board[id]) if (!/^EASY/.test(k)) { let best = null; for (const o of board[id][k]) if (!best || o.score > best.score) best = o; if (best) P(best.who).n++; }
@@ -2063,12 +2126,46 @@ function showRanks(i) {
   $('rankTitle').textContent = R.title; $('rankSub').textContent = R.sub;
   $('rankDots').innerHTML = RANKS.map((r, k) => `<i${k === rankAt ? ' class="on"' : ''}></i>`).join('');
   $('rankList').innerHTML = rows.length ? rows.map((p, k) => k === 0 && p.n > 0
-    ? `<div class="rank first${p.who === me() ? ' mine' : ''}"><span class="tag">1ST PLACE</span><span class="face1"><i style="background-image:url(&quot;${CROWN}&quot;)"></i><img src="${faceOf(p.who)}" alt="" draggable="false"></span><b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`
-    : `<div class="rank${p.who === me() ? ' mine' : ''}" style="animation-delay:${Math.min(k, 12) * 40}ms"><span class="pos">${k + 1}</span><img src="${faceOf(p.who)}" alt="" draggable="false"><b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`).join('')
+    ? `<div data-who="${esc(p.who)}" class="rank first${p.who === me() ? ' mine' : ''}"><span class="tag">1ST PLACE</span><span class="face1"><i style="background-image:url(&quot;${CROWN}&quot;)"></i><img src="${faceOf(p.who)}" alt="" draggable="false"></span><b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`
+    : `<div data-who="${esc(p.who)}" class="rank${p.who === me() ? ' mine' : ''}" style="animation-delay:${Math.min(k, 12) * 40}ms"><span class="pos">${k + 1}</span><img src="${faceOf(p.who)}" alt="" draggable="false"><b>${esc(p.name)}</b><em>${p.n.toLocaleString()}</em></div>`).join('')
     : '<div class="dim" style="margin-top:14px">No players yet.</div>';
   $('ranks').scrollTo(0, 0);
 }
 $('openRanks').onclick = () => { show('ranks'); showRanks(0); sync(); };
+// A player's profile, opened by touching them on a leaderboard: picture, name, proudest score, then all their numbers.
+const MEDAL = '<svg viewBox="0 0 48 48" width="34" height="34"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#5a3d00"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#5a3d00" stroke-width="2.6"/><rect x="22" y="26" width="4" height="6" fill="#5a3d00"/><rect x="16" y="32" width="16" height="4" rx="1.5" fill="#5a3d00"/></svg>';
+const placeWord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const spanOf = ms => { const min = Math.round(ms / 60000); return min >= 60 ? Math.floor(min / 60) + ' h ' + (min % 60) + ' min' : min + ' min'; };
+async function showProfile(who) {
+  const N = n => (n || 0).toLocaleString(), songs = await allSongs(), mine = who === me();
+  const rows = [0, 1, 2].map(rankRows), at = rows.map(r => r.find(p => p.who === who) || { n: 0, name: who }), place = rows.map(r => 1 + r.findIndex(p => p.who === who));
+  // Proudest score: their pick, with the score as the library has it (their own device knows its own best first).
+  const pick = mine ? stored('proud', null) || (cards[who] || {}).proud : (cards[who] || {}).proud; let badge = '<div class="dim">No proudest score chosen yet.</div>';
+  if (pick) {
+    const song = songs.find(x => x.id === pick.id), on = ((board[pick.id] || {})[pick.key] || []).find(o => o.who === who);
+    const score = mine && song && (song.best || {})[pick.key] ? song.best[pick.key].score : on ? on.score : null, title = song ? song.title : pick.title;
+    if (title && score != null) badge = `<div class="badge"><div class="medal">${MEDAL}</div><div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</b><span class="sub">${esc(keyName(pick.key))}</span></div><div class="pts">${N(score)}</div></div>`;
+  }
+  // Scores, from everyone's best scores.
+  let played = 0, top = null;
+  for (const id in board) { let any = false; for (const k in board[id]) for (const o of board[id][k]) if (o.who === who) { any = true; if (!/^EASY/.test(k) && (!top || o.score > top.score)) top = { score: o.score, id, k }; } if (any) played++; }
+  const topSong = top && songs.find(x => x.id === top.id);
+  // Games, from their game log (and, for this player, the games this device has yet to send).
+  const S = addSums(addSums(null, statsBy[who] || sumPlays([])), mine ? sumPlays(plays) : sumPlays([]));
+  for (const id in S.by) { const x = songs.find(x => x.id === id); if (x) S.ms += S.by[id] * songMs(x); }      // games logged before lengths were noted: the song's length as this device knows it
+  const hits = S.perfect + S.great + S.good, most = Object.entries(S.songs).sort((a, b) => b[1][0] - a[1][0])[0], fav = Object.entries(S.keys).sort((a, b) => b[1] - a[1])[0];
+  const mostSong = most && (songs.find(x => x.id === most[0]) || { title: most[1][1] });
+  const stat = (label, value) => `<div class="stat"><span>${label}</span><b>${value}</b></div>`, ranked = (n, p) => N(n) + (n > 0 && p ? ' · ' + placeWord(p) : '');
+  $('profileBody').innerHTML = `<div class="hero"><img src="${faceOf(who)}" alt="" draggable="false"><h1>${esc(at[0].name)}</h1></div>
+    <h3 style="margin-top:0">Proudest score</h3>${badge}
+    <h3>Scores</h3><div>${stat('Total score', ranked(at[0].n, place[0]))}${stat('Crowns held', ranked(at[2].n, place[2]))}${stat('Songs with a score', N(played))}${stat('Highest score', top ? N(top.score) : '0')}${top ? stat('Scored on', esc((topSong ? topSong.title : 'A deleted song') + ' · ' + keyName(top.k))) : ''}</div>
+    <h3>Games</h3><div>${stat('Games finished', ranked(S.n, place[1]))}${stat('Runs failed', N(S.failed))}${stat('Time played', spanOf(S.ms))}${stat('Longest streak', N(S.streak))}${stat('Five star games', N(S.fives))}${mostSong ? stat('Most played song', esc(mostSong.title) + ' · ' + N(most[1][0])) : ''}${fav ? stat('Favorite difficulty', esc(keyName(fav[0]))) : ''}</div>
+    <h3>Tiles</h3><div>${stat('Tiles hit', N(hits))}${stat('Perfect', N(S.perfect) + (hits ? ' · ' + Math.round(100 * S.perfect / hits) + '%' : ''))}${stat('Great', N(S.great))}${stat('Good', N(S.good))}${stat('Tiles missed', N(S.missed))}${stat('Wrong taps', N(S.wrong))}${stat('Hit rate', hits + S.missed ? Math.round(1000 * hits / (hits + S.missed)) / 10 + '%' : '0%')}</div>
+    <div class="dim" style="margin-top:12px">Failed runs are counted on their own line and add to nothing else.</div>`;
+  show('profile'); $('profile').scrollTo(0, 0);
+}
+$('rankList').onclick = ev => { const row = ev.target.closest('.rank[data-who]'); if (row) showProfile(row.dataset.who); };
+$('profileBack').onclick = () => { show('ranks'); showRanks(rankAt); };
 $('rankPrev').onclick = () => showRanks(rankAt - 1); $('rankNext').onclick = () => showRanks(rankAt + 1);
 $('ranksBack').onclick = showHome;
 { let x0 = null, y0 = 0;      // a sideways swipe does the same as the arrows
@@ -2163,7 +2260,7 @@ const keyName = k => { const [d, r] = k.split('@'); return (LABEL[d] || d) + (r 
 async function showProud() {
   const pick = stored('proud', null), song = pick && (await allSongs()).find(x => x.id === pick.id), best = song && (song.best || {})[pick.key];
   const tiles = best && (((song.levels || {}).levels || {})[pick.key.split('@')[0]] || []).length;
-  $('proud').innerHTML = best ? `<div class="badge"><div class="medal"><svg viewBox="0 0 48 48" width="34" height="34"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#5a3d00"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#5a3d00" stroke-width="2.6"/><rect x="22" y="26" width="4" height="6" fill="#5a3d00"/><rect x="16" y="32" width="16" height="4" rx="1.5" fill="#5a3d00"/></svg></div><div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}${best.accuracy ? ' · ' + best.accuracy + '%' : ''}${tiles ? ' · ' + tiles + ' tiles' : ''}</span></div><div class="pts">${best.score}</div></div>`
+  $('proud').innerHTML = best ? `<div class="badge"><div class="medal">${MEDAL}</div><div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}${best.accuracy ? ' · ' + best.accuracy + '%' : ''}${tiles ? ' · ' + tiles + ' tiles' : ''}</span></div><div class="pts">${best.score}</div></div>`
     : '<div class="dim">Pick the song and difficulty you are most proud of. It shines here as your badge.</div>';
   $('proudPick').textContent = best ? 'Change your proudest score' : 'Choose your proudest score';
 }
@@ -2176,7 +2273,7 @@ $('proudPick').onclick = async () => {
   for (const [x, k] of rows) {
     const row = document.createElement('div'); row.className = 'pickRow';
     row.innerHTML = `<b>${esc(x.title)}</b><span class="dim" style="flex:none">${esc(keyName(k))}</span><span style="flex:none;font-weight:700;color:#2ee66b;min-width:52px;text-align:right">${x.best[k].score}</span>`;
-    row.onclick = () => { keep('proud', { id: x.id, key: k }); prouds(false); showProud(); };
+    row.onclick = () => { keep('proud', { id: x.id, key: k }); prouds(false); showProud(); sync(); };
     list.appendChild(row);
   }
   prouds(true);
@@ -2490,6 +2587,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if (on === 'sheet') { $('sheetBack').click(); return; }
     if (on === 'settings') { $('settingsBack').click(); return; }
     if (on === 'find') { $('findBack').click(); return; }
+    if (on === 'profile') { $('profileBack').click(); return; }
     if (on === 'ranks') { $('ranksBack').click(); return; }
     if (on === 'face') { $('faceBack').click(); return; }
     if (on === 'tap') { $('tapBack').click(); return; }
