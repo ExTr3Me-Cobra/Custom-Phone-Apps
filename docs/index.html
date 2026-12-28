@@ -381,7 +381,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 73;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 74;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -832,43 +832,57 @@ const LINK = /https?:\/\/[^\s]*(spotify\.com|spotify\.link|youtube\.com|youtu\.b
  * Leaves a request in the library for the owner's PC and waits for its answer, showing how it is getting on.
  * Songs the PC put in the library are then fetched onto this device. Gives back a note for the player, or ''.
  */
-async function askPc(doc, carry) {
+async function askPc(doc, carry, item) {
   let note = '';
-  say('Asking your PC for it');
+  const tell = item ? text => noteOn(item, text) : say;      // a queued song speaks on its own row
+  tell('Asking your PC for it');
   const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   await putFile('requests/' + id + '.json', textBytes(JSON.stringify({ by: localStorage.who || '', ...doc, at: Date.now() })));
   let st = null; const from = Date.now();
   for (;;) {
     await new Promise(ok => setTimeout(ok, 3000));
     const r = await gh('/contents/status/' + id + '.json', { raw: true, ok: [404] });
-    if (r.ok) { st = await r.json(); if (st.state !== 'working') break; say(st.message || 'Your PC is working on it'); }
-    else if (Date.now() - from > 60000) return 'Your PC has not answered. Is it switched on? The request is kept, and the song will show up here once the PC has fetched it.';
+    if (r.ok) { st = await r.json(); pcSeen = Date.now(); if (st.state !== 'working') break; tell(st.message || 'Your PC is working on it'); }
+    else if (pcSeen > from && Date.now() - pcSeen < 60000) tell('Waiting in line on your PC');      // the PC is busy with the songs before this one
+    else if (Date.now() - Math.max(from, pcSeen) > 60000) return 'Your PC has not answered. Is it switched on? The request is kept, and the song will show up here once the PC has fetched it.';
     if (Date.now() - from > 30 * 60000) return 'This is taking very long. The song will show up here once the PC has fetched it.';
   }
   if (st.state === 'error') return 'Your PC could not get it: ' + (st.error || st.message || 'no reason given') + '.';
   if ((st.songs || []).length < 1 || /could not|failed/i.test(st.message || '')) note = st.message || '';
-  const t = await tree();
-  for (const x of st.songs || []) {
-    if (x.replaced && x.replaced !== x.id) await dropSong(x.replaced);
-    if ((await allSongs()).some(o => o.id === x.id)) continue;
-    try {
-      await getFar({ by: doc.by || localStorage.who || '', id: x.id, title: x.title || 'Song', artist: x.artist || '', audioType: 'audio/mp4', levelsHash: t['songs/' + x.id + '/levels.json'] || null,
-        video: x.video, cover: x.cover, sources: (x.sources && x.sources.length ? x.sources : null) || (carry && carry.sources), ...(carry && carry.video ? { video: carry.video } : {}) });
-    } catch (e) { note += (note ? '\n' : '') + (x.title || 'A song') + ': ' + e.message; }
-  }
+  // Bringing the songs onto this device (and making their levels) is done for one queued song at a time.
+  const bring = async () => {
+    const t = await tree();
+    for (const x of st.songs || []) {
+      if (x.replaced && x.replaced !== x.id) await dropSong(x.replaced);
+      if ((await allSongs()).some(o => o.id === x.id)) continue;
+      try {
+        await getFar({ by: doc.by || localStorage.who || '', id: x.id, title: x.title || 'Song', artist: x.artist || '', audioType: 'audio/mp4', levelsHash: t['songs/' + x.id + '/levels.json'] || null,
+          video: x.video, cover: x.cover, sources: (x.sources && x.sources.length ? x.sources : null) || (carry && carry.sources), ...(carry && carry.video ? { video: carry.video } : {}) });
+      } catch (e) { note += (note ? '\n' : '') + (x.title || 'A song') + ': ' + e.message; }
+    }
+  };
+  if (!item) await bring();
+  else await inTurn(async () => { pending = item; marking = true; try { await bring(); } finally { marking = false; pending = null; } });
   return note;
 }
 /** A Spotify or YouTube link: left in the library as a request for the owner's PC, which fetches the song. */
+const QUEUE_MOST = 5;
+let queue = [], queueNotes = [], pcSeen = 0, turn = Promise.resolve();      // the links being added just now, each { key, title, note }; when the PC last answered
+const inTurn = f => { const r = turn.then(f, f); turn = r.catch(() => {}); return r; };
+const noteOn = (item, text) => { item.note = text; const at = document.querySelector('[data-proc="' + item.key + '"]'); if (at) at.textContent = text || 'Working on it'; };
 async function addFromLink(text) {
-  if (busy) return;
   const m = LINK.exec(text || ''); if (!m) { say('That is not a Spotify or YouTube link.'); return; }
-  busy = true; $('add').disabled = $('addLink').disabled = true; let note = '';
-  marking = true; await working('Adding your song');
-  try { note = await askPc({ link: m[0] }); } catch (e) { note = 'Could not ask your PC: ' + e.message + '.'; }
-  marking = false; pending = null;
-  busy = false; $('add').disabled = $('addLink').disabled = false;
+  if ((busy && !queue.length) || queue.length >= QUEUE_MOST) return;
+  const item = { key: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: /spotify/i.test(m[0]) ? 'Adding from Spotify' : 'Adding from YouTube', note: '' };
+  if (!queue.length) queueNotes = [];
+  queue.push(item); busy = true; $('add').disabled = true; $('homeNote').textContent = '';
+  if ($('home').classList.contains('on')) await listSongs();
+  let note = '';
+  try { note = await askPc({ link: m[0] }, null, item); } catch (e) { note = 'Could not ask your PC: ' + e.message + '.'; }
+  queue = queue.filter(x => x !== item);
+  if (!queue.length) { busy = false; $('add').disabled = false; }
+  if (note) queueNotes.push(note);
   await homeAgain();
-  if (note) say(note);
 }
 /** Swaps a song for another of the YouTube sources the PC found for it. The old one leaves the library and this device. */
 async function useSource(song, src) {
@@ -888,6 +902,7 @@ const MAX_MS = 600000, RATE = 22050;
 let pending = null;       // the song being added just now: { title, note }
 const say = text => {
   if (!pending) { $('homeNote').textContent = text; return; }
+  if (pending.key) return noteOn(pending, text);
   pending.note = text; const at = document.getElementById('procNote'); if (at) at.textContent = text || 'Working on it';
 };
 /** Shows or takes away the pinned row of the song being added. */
@@ -1143,7 +1158,7 @@ let play = null;
 const canvas = $('c'), g = canvas.getContext('2d');
 
 async function startPlay(song, diff) {
-  hush();
+  hush(); if (!queue.length) queueNotes = [];
   show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1645,11 +1660,12 @@ async function listSongs() {
   $('genre').innerHTML = ['All', ...have].map(g => `<option value="${esc(g)}"${g === pick ? ' selected' : ''}>${g === 'All' ? 'All' : esc(g)}</option>`).join('');
   $('genreBtn').style.background = pick === 'All' ? '#131c17' : '#2ee66b'; $('genreBtn').style.color = pick === 'All' ? '#2ee66b' : '#06301a';     // filled green while a genre is picked
   const songs = pick === 'All' ? every : every.filter(x => (x.genre || 'Other') === pick);
-  if (!pending) $('homeNote').textContent = songs.length || far.length ? '' : 'No songs yet. Tap the green plus to add one.';
+  if (!pending && !queue.length) $('homeNote').textContent = songs.length || far.length ? '' : 'No songs yet. Tap the green plus to add one.';
+  if (!pending && queueNotes.length) $('homeNote').textContent = queueNotes.join('\n');      // what went wrong with a queued song stays in view
   $('songs').innerHTML = '';
-  if (pending) {
+  for (const p of [...(pending && !pending.key ? [pending] : []), ...queue]) {      // what is being added just now: one row each
     const row = document.createElement('div'); row.className = 'row proc';
-    row.innerHTML = `<div class="swatch bars"><i></i><i></i><i></i><i></i></div><div class="grow"><b>${esc(pending.title)}</b><span class="dim" id="procNote">${esc(pending.note || 'Working on it')}</span></div>`;
+    row.innerHTML = `<div class="swatch bars"><i></i><i></i><i></i><i></i></div><div class="grow"><b>${esc(p.title)}</b><span class="dim" ${p.key ? 'data-proc="' + p.key + '"' : 'id="procNote"'}>${esc(p.note || 'Working on it')}</span></div>`;
     $('songs').appendChild(row);
   }
   // Songs this player just added stay on top, whatever the genre, until they play a game.
@@ -1748,6 +1764,8 @@ $('addLink').onclick = () => { $('addWays').style.display = 'none'; $('addPaste'
 $('linkGo').onclick = () => {
   const t = $('linkIn').value.trim();
   if (!LINK.test(t)) { $('linkNote').textContent = t ? 'That is not a Spotify or YouTube link.' : 'Paste the link first.'; return; }
+  if (queue.length >= QUEUE_MOST) { $('linkNote').textContent = 'Five songs are being added already. Wait for one to finish.'; return; }
+  if (busy && !queue.length) { $('linkNote').textContent = 'Something else is still being worked on. Try again in a moment.'; return; }
   adder(false); addFromLink(t);
 };
 $('linkIn').onkeydown = ev => { if (ev.key === 'Enter') $('linkGo').click(); };
