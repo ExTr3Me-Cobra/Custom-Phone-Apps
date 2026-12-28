@@ -66,6 +66,12 @@
   label { display: block; margin-top: 16px; font-weight: 600; }
   input[type=range] { width: 100%; accent-color: #2ee66b; }
   .gold { color: #f5d547; font-weight: 700; }
+  /* A small moving picture of the game in Settings: tiles fall through the perfect line, drawn as thick as the slider says. */
+  #thickPrev { position: relative; height: 170px; flex: none; margin: 8px 0 4px; border-radius: 12px; overflow: hidden; background: linear-gradient(#0c2f2a, #04100e); border: 1px solid #2c4034; }
+  #thickPrev .ln { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.19); } #thickPrev .ln:nth-child(1) { left: 25%; } #thickPrev .ln:nth-child(2) { left: 50%; } #thickPrev .ln:nth-child(3) { left: 75%; }
+  #thickPrev b { position: absolute; top: -34px; width: 23%; height: 30px; border-radius: 8px; background: #2ee66b; animation: prevFall 1.8s linear infinite; }
+  @keyframes prevFall { to { transform: translateY(215px); } }
+  #thickShow { position: absolute; left: 0; right: 0; top: 70%; transform: translateY(-50%); background: rgba(46,230,107,.55); }
   /* The proudest score in Settings: a gold badge that glows, with a light that sweeps across it. */
   .badge { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; border: 2px solid #f5d547;
     background: linear-gradient(135deg, #3a2d05, #1a2a14 55%, #3a2d05); animation: badgeGlow 2.4s ease-in-out infinite; }
@@ -203,7 +209,7 @@
   <button class="line" id="moveLine" style="margin-top:6px">Move the perfect line on the screen</button>
   <label style="margin-top:18px">Perfect line thickness: <span id="thickV"></span></label>
   <input type="range" id="thick" min="1" max="12" step="1">
-  <div id="thickShow" style="background:#2ee66b;opacity:.75;border-radius:1px;margin:8px 0 2px"></div>
+  <div id="thickPrev"><i class="ln"></i><i class="ln"></i><i class="ln"></i><b style="left:1%;animation-delay:0s"></b><b style="left:26%;animation-delay:-.9s"></b><b style="left:51%;animation-delay:-.45s"></b><b style="left:76%;animation-delay:-1.35s"></b><div id="thickShow"></div></div>
   <label>Sound timing: <span id="offsetV"></span></label>
   <input type="range" id="offset" min="-300" max="400" step="5">
   <div class="dim">If tiles reach the line before you hear the note (common with Bluetooth earbuds), slide right. If they arrive after it, slide left.</div>
@@ -330,7 +336,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 61;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 62;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
