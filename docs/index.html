@@ -670,7 +670,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 150;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 151;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1630,7 +1630,7 @@ class Engine {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
       if (tile.state === PENDING && now > tile.t + this.late * (this.tiny(tile) ? 0.5 : 1) + this.grace) {
-        tile.state = MISSED; tile.at = now; this.resolved++; this.missedTiles++; this.miss(tile.lane, now, MISS_COST, tile.dead ? 10 : 24);
+        tile.state = MISSED; tile.at = now; this.resolved++; this.missedTiles++; this.miss(tile.lane, now, MISS_COST, tile.dead ? 5 : 12);
       } else if (tile.state === HOLDING && tile.slide) this.follow(tile, now);
       else if (tile.state === HOLDING && now >= tile.t + tile.hold) this.finishHold(tile, tile.hold);
     }
@@ -1761,9 +1761,9 @@ class Engine {
     this.add(Math.floor(heldMs / 8));
     if (heldMs >= tile.hold - 150) this.add(50);
   }
-  miss(lane, now, cost, hurt = cost === MISS_COST ? 24 : 16) {
+  miss(lane, now, cost, hurt = cost === MISS_COST ? 12 : 8) {
     this.misses++; this.score = Math.max(0, this.score - cost); this.note(now); this.combo = 0; this.cleanHits = 0;
-    this.life = Math.max(0, this.life - hurt);      // a missed tile costs 24, a wrong tap 16, a tile a bomb killed 10 (they come in fours)
+    this.life = Math.max(0, this.life - hurt);      // a missed tile costs 12, a wrong tap 8, a tile a bomb killed 5 (they come in fours)
     if (now < this.boostUntil) this.boostUntil = now;
     this.mult = 1;
     this.lastJudge = 4; this.lastJudgeAt = now; this.flashAt[lane] = now; this.flashBad[lane] = true;
