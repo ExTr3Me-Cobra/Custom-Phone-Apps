@@ -670,7 +670,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 152;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 153;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3588,16 +3588,16 @@ function battleStrike(p, now) {
 }
 /** Where the earned attacks wait: small bubbles tight against the right side, one for each kind with a number for more of the same. The first
  *  sits one full-sized tile above the Perfect line, and the rest stack up from there. */
-const BUBBLE = 12;
+const BUBBLE = 24;
 function stockSpots(p) {
   const kinds = []; for (const a of p.stock || []) { const k = kinds.find(k => k.kind === a.kind); if (k) k.count++; else kinds.push({ kind: a.kind, count: 1 }); }
-  const low = H * p.line - Math.min(H * 0.12, W / LANES * 1.2) - BUBBLE, step = Math.min(31, (low - safeTop - 128) / Math.max(1, kinds.length - 1));
+  const low = H * p.line - Math.min(H * 0.12, W / LANES * 1.2) - BUBBLE, step = Math.min(55, (low - safeTop - 128) / Math.max(1, kinds.length - 1));
   kinds.forEach((k, i) => { k.x = W - BUBBLE - 3; k.y = low - i * step; }); return kinds;
 }
 /** A touch at [x, y]: on a bubble it uses that attack, if none is still running. True where it was on a bubble, whether or not it could be used. */
 function stockTap(p, x, y, now) {
   if (!p.stock || !p.stock.length) return false;
-  let spot = null, near = BUBBLE + 10; for (const k of stockSpots(p)) { const far = Math.hypot(x - k.x, y - k.y); if (far <= near) { near = far; spot = k; } }
+  let spot = null, near = BUBBLE + 6; for (const k of stockSpots(p)) { const far = Math.hypot(x - k.x, y - k.y); if (far <= near) { near = far; spot = k; } }
   if (!spot) return false;
   const flip = flipOf(p, now), lane = laneOf(flip < 0 ? W - x : x); if (p.engine.near(lane, now, p.engine.greatWithin)) return false;      // a tile is due in that lane right now: the tap is for the tile
   const d = p.duel; if (now < (p.coolUntil || -1e9) || !d || !d.live || d.ended || d.them.state !== 'playing') return true;
@@ -3706,9 +3706,9 @@ function drawStock(p, now, hitY, clock, F) {
     const A = ATTACKS[s.kind], fresh = got && got.kind === s.kind, count = s.count - (fresh && age < FLY ? A.uses || 1 : 0); if (!count) continue;
     const pop = fresh && age < FLY + 260 && age >= FLY ? 1 + 0.35 * Math.sin((age - FLY) / 260 * Math.PI) : cool ? 1 : 1 + 0.035 * Math.sin(clock * 0.006), r = BUBBLE * pop;
     g.fillStyle = 'rgba(22,6,36,.94)'; circle(s.x, s.y, r); if (!cool) { g.globalAlpha = 0.35 + 0.2 * Math.sin(clock * 0.006); g.strokeStyle = A.color; g.lineWidth = 4; circle(s.x, s.y, r + 1, true); g.globalAlpha = 1; }
-    g.strokeStyle = A.color; g.lineWidth = 1.5; circle(s.x, s.y, r, true); atkIcon(s.kind, s.x, s.y, 17 * pop);
+    g.strokeStyle = A.color; g.lineWidth = 2.5; circle(s.x, s.y, r, true); atkIcon(s.kind, s.x, s.y, 34 * pop);
     if (cool) { g.fillStyle = 'rgba(255,255,255,.78)'; g.beginPath(); g.moveTo(s.x, s.y); g.arc(s.x, s.y, r + 1, -Math.PI / 2 + (1 - cool) * Math.PI * 2, Math.PI * 1.5); g.closePath(); g.fill(); }
-    if (count > 1) { g.fillStyle = '#ff3b5c'; circle(s.x - 11, s.y - 8, 6.5); g.fillStyle = '#fff'; g.font = F(800, 9); g.fillText(String(count), s.x - 11, s.y - 4.8); }
+    if (count > 1) { g.fillStyle = '#ff3b5c'; circle(s.x - 20, s.y - 15, 11); g.fillStyle = '#fff'; g.font = F(800, 15); g.fillText(String(count), s.x - 20, s.y - 9.7); }
   }
   if (age < FLY) {      // it flies from the bar into its bubble
     const to = spots.find(s => s.kind === got.kind), q = age / FLY, a = q * q * (3 - 2 * q); if (to) { const x = W / 2 + (to.x - W / 2) * a, y = hitY + (to.y - hitY) * a - 70 * Math.sin(q * Math.PI); const r = 26 + (BUBBLE - 26) * a; g.fillStyle = '#1a0628'; circle(x, y, r); g.strokeStyle = ATTACKS[got.kind].color; g.lineWidth = 2.5; circle(x, y, r, true); atkIcon(got.kind, x, y, r * 1.4); }
