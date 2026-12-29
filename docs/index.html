@@ -188,6 +188,7 @@
   .fold { display: flex; align-items: center; gap: 10px; width: 100%; margin: 14px 0 0; padding: 13px 14px; border: 1px solid #22332a; border-radius: 14px; background: #131c17; color: #d7e2dc; font-size: 16px; font-weight: 700; text-align: left; }
   .fold span { flex: 1; } .fold em { font-style: normal; font-weight: 600; font-size: 13px; color: #7f9488; } .fold em.some { color: #ff8a3c; }
   .fold svg { flex: none; transition: transform .2s; } .fold.open svg { transform: rotate(180deg); }
+  .foldHead { margin: 24px 2px 0; font-size: 18px; color: #ff8a3c; } .foldHead + .fold { margin-top: 10px; }
   .foldIn { display: none; padding: 8px 2px 2px; } .fold.open + .foldIn { display: block; }
   .slot { display: block; width: 100%; text-align: left; margin: 0 0 10px; padding: 12px 14px; border: 1px solid #f5d547; border-radius: 14px; background: #1d1806; color: #e6f0ea; }
   .slot small { display: block; color: #f5d547; font-size: 12px; margin-bottom: 3px; } .slot i { display: block; font-style: normal; font-weight: 400; font-size: 13px; color: #9db5a8; margin-top: 2px; }
@@ -380,9 +381,12 @@
   <button class="mode battle" id="duelBattle"><b>Battle 1v1</b><small>The same match, with attacks. Bars come down through the song: jerk your phone in time to make the other player's game harder.</small></button>
   <button class="mode climb" id="duelClimb"><b>Speed Climb 1v1</b><small>Every song on Normal, but it keeps getting faster: from normal speed up to 4x at the end. Highest score wins, and the match ends early if someone dies.</small></button>
   <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
-  <button class="fold" data-fold="duelIn"><span>Invites for you</span><em id="duelInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelIn"></div>
-  <button class="fold" data-fold="duelOut"><span>Invites you sent</span><em id="duelOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelOut"></div>
-  <button class="fold" data-fold="chals"><span>Player Challenges</span><em id="chalsN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="chals"></div>
+  <h3 class="foldHead">1v1 Invites</h3>
+  <button class="fold" data-fold="duelOut"><span>Sent</span><em id="duelOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelOut"></div>
+  <button class="fold" data-fold="duelIn"><span>Received</span><em id="duelInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelIn"></div>
+  <h3 class="foldHead">Challenge Invites</h3>
+  <button class="fold" data-fold="chalOut"><span>Sent</span><em id="chalOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="chalOut"></div>
+  <button class="fold" data-fold="chalIn"><span>Received</span><em id="chalInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="chalIn"></div>
 </div>
 <div id="room" class="screen">
   <div class="top"><button class="plain" id="roomBack">Back</button><button class="plain" id="roomDrop" style="color:#ff6b6b"></button></div>
@@ -695,7 +699,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 187;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 188;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3438,19 +3442,19 @@ function duelsShow() {
   $('duelIn').innerHTML = inc.map(row).join('') || '<div class="dim">No one has invited you yet.</div>';
   $('duelOut').innerHTML = out.map(row).join('') || '<div class="dim">You have not invited anyone.</div>';
   $('duelInN').textContent = inc.length + ' of ' + DUEL_MOST; $('duelOutN').textContent = out.length + ' of ' + DUEL_MOST;
-  // Player Challenges: those for this player first, then the ones they sent.
   const chal = c => { const mine = c.from === me(), name = chalName(c), best = chalBest(c);
     return `<div class="rank" data-chal="${esc(c.dir)}"><img src="${faceOf(mine ? c.to : c.from)}" alt="" draggable="false"><b>${mine ? 'You challenged ' + esc(name) : esc(name) + ' challenged you'}<small>${esc(c.title)} · ${esc(keyName(c.key))}<br>${mine && chalWon(c) ? 'Beaten with ' + best.toLocaleString() : c.score.toLocaleString() + ' to beat' + (best ? ' · best try ' + best.toLocaleString() : '')}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
   const waits = chalOpen(), sent = chals.filter(c => c.from === me());
-  $('chals').innerHTML = [...waits, ...sent].map(chal).join('') || '<div class="dim">No challenges yet. Finish a song on your own, then tap Challenge to send your score to someone.</div>';
-  $('chalsN').textContent = waits.length ? waits.length + ' for you' : sent.length ? sent.length + ' sent' : '0';
-  $('duelInN').classList.toggle('some', !!inc.length); $('chalsN').classList.toggle('some', !!waits.length);
+  $('chalIn').innerHTML = waits.map(chal).join('') || '<div class="dim">No one has challenged you yet.</div>';
+  $('chalOut').innerHTML = sent.map(chal).join('') || '<div class="dim">You have not challenged anyone. Finish a song on your own, then tap Challenge to send your score to someone.</div>';
+  $('chalInN').textContent = waits.length; $('chalOutN').textContent = sent.length;
+  $('duelInN').classList.toggle('some', !!inc.length); $('chalInN').classList.toggle('some', !!waits.length);
   // Each part opens and shuts, and stays the way it was left. One that was never touched is open while there is something in it.
-  const folds = stored('folds', {}), some = { duelIn: inc.length, duelOut: out.length, chals: waits.length + sent.length };
+  const folds = stored('folds', {}), some = { duelIn: inc.length, duelOut: out.length, chalIn: waits.length, chalOut: sent.length };
   for (const b of document.querySelectorAll('#duels .fold')) { const open = folds[b.dataset.fold] ?? some[b.dataset.fold] > 0; b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); }
 }
 for (const b of document.querySelectorAll('#duels .fold')) b.onclick = () => { keep('folds', { ...stored('folds', {}), [b.dataset.fold]: !b.classList.contains('open') }); duelsShow(); };
-$('chals').onclick = ev => { const at = ev.target.closest('[data-chal]'), c = at && chals.find(x => x.dir === at.dataset.chal); if (c) chalShow(c); };
+for (const id of ['chalIn', 'chalOut']) $(id).onclick = ev => { const at = ev.target.closest('[data-chal]'), c = at && chals.find(x => x.dir === at.dataset.chal); if (c) chalShow(c); };
 const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
 // Coming into 1v1 from outside it (not when stepping back from its own screens): for now, a word of warning every time.
 function enterDuels() { showDuels(); if (!$('askBox').classList.contains('on')) askBox('1v1 is in development', 'This mode is still being worked on, so expect bugs.', 'Got it'); }
