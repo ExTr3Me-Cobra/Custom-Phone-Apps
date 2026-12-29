@@ -693,7 +693,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 179;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 180;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -953,6 +953,7 @@ async function people(t) {
         }
       }
     }
+    if (localStorage.who && !by[me()] && !t['people/' + me() + '.json']) try { await present(); } catch (e) {}      // signed in before cards were made then, or without a connection
     cards = by; keep('cards', by);
   } catch (e) {}
   const lead = {}, all = {};
@@ -1125,7 +1126,10 @@ async function signIn(name, key, repoName) {
   if (repoName && repoName.trim()) localStorage.repo = repoName.trim(); else localStorage.removeItem('repo');
   await gh('', { key });
   localStorage.libKey = key; localStorage.who = name;
+  present().catch(() => {});
 }
+/** Puts this player on everyone's list from the moment they sign in, by an empty card. One that is there already is never touched. */
+const present = () => putFile('people/' + me() + '.json', textBytes(JSON.stringify({ name: localStorage.who, proud: null, at: 0 })));
 // ---------------------------------------------------------------- choosing a profile picture
 const pic = { img: null, zoom: 1, x: 0, y: 0, first: false, touches: new Map(), turn: 0 };
 function drawFace() {
@@ -3156,6 +3160,7 @@ let rankAt = 0;
 function rankRows(i) {
   const players = {}, P = (who, name) => { const p = players[who] = players[who] || { who, name: '', n: 0 }; if (name && !p.name) p.name = name; return p; };
   for (const id in board) for (const k in board[id]) for (const o of board[id][k]) P(o.who, o.name);      // everyone who has a score,
+  for (const who in cards) P(who, String((cards[who] || {}).name || '').slice(0, 24));                      // who has signed in,
   for (const who in faces) P(who); for (const who in gamesBy) P(who);                                     // a picture or a game on record
   if (localStorage.who) P(me(), localStorage.who);
   if (i === 0) { for (const id in board) for (const k in board[id]) if (!/^EASY/.test(k)) for (const o of board[id][k]) P(o.who).n += o.score; for (const who in goneBy) P(who).n += goneBy[who].n; }      // a deleted song's scores still count
