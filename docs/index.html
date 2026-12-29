@@ -367,7 +367,7 @@
   <div class="top"><button class="plain" id="duelsBack">Back</button><b style="font-size:19px;color:#ff8a3c">1v1 Mode</b><span style="width:52px"></span></div>
   <button class="mode" id="duelNew"><b>Traditional 1v1</b><small>You pick the song. Both play it at the same time. Highest score wins, and the match ends early if someone dies.</small></button>
   <button class="mode battle" id="duelBattle"><b>Battle 1v1</b><small>The same match, with attacks. Bars come down through the song: jerk your phone in time to make the other player's game harder.</small></button>
-  <button class="mode climb" id="duelClimb"><b>Speed Climb 1v1</b><small>Every song on Easy, but it keeps getting faster: from normal speed up to 3x at the end. Highest score wins, and the match ends early if someone dies.</small></button>
+  <button class="mode climb" id="duelClimb"><b>Speed Climb 1v1</b><small>Every song on Normal, but it keeps getting faster: from normal speed up to 3x at the end. Highest score wins, and the match ends early if someone dies.</small></button>
   <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
   <h3 class="cap">Invites for you <span id="duelInN"></span></h3><div id="duelIn"></div>
   <h3 class="cap">Invites you sent <span id="duelOutN"></span></h3><div id="duelOut"></div>
@@ -674,7 +674,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 163;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 164;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1939,7 +1939,7 @@ async function startPlay(song, diff) {
     await new Promise(ok => setTimeout(ok, 30));
     song.fast = quicker(buffer, rate);
   }
-  const climb = duel && duel.key === CLIMB ? climbOf((((song.levels || {}).levels || {})[diff] || []).filter(n => n[0] >= FIRST_TILE_MS), song.levels.beats || [], buffer.duration * 1000) : null;
+  const climb = duel && isClimb(duel.key) ? climbOf((((song.levels || {}).levels || {})[diff] || []).filter(n => n[0] >= FIRST_TILE_MS), song.levels.beats || [], buffer.duration * 1000) : null;
   if (climb && (!climbSound || climbSound.of !== buffer)) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>'); climbSound = null; await new Promise(ok => setTimeout(ok, 30));
     climbSound = { of: buffer, sound: quicker(buffer, 3, climb) }; }
@@ -1950,7 +1950,7 @@ async function startPlay(song, diff) {
   if (duel && !duel.bot && !notes.length) return duelOff(duel, true, 'That song no longer has this difficulty on this phone.');
   const theme = doc.theme || [141, 150];
   play = {
-    song, diff, rate, climb, scoreKey: climb ? CLIMB : diff + (rate === 1 ? '' : '@1.5'), engine: new Engine(notes, KEY_SIZE[diff], rate), keySize: KEY_SIZE[diff],
+    song, diff, rate, climb, scoreKey: climb ? diff + '@climb' : diff + (rate === 1 ? '' : '@1.5'), engine: new Engine(notes, KEY_SIZE[diff], rate), keySize: KEY_SIZE[diff],
     beats: climb ? climb.beats : doc.beats || [], bar: doc.bar || [4, 0], theme,
     approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset,
     hint: song.hint || '', totalMs: Math.round((climb ? climbSound.sound : buffer).duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
@@ -3020,9 +3020,9 @@ function showSheet(s) {
   }
   const climbing = !!(picking && picking.climb); $('rate').style.display = climbing ? 'none' : '';
   if (climbing) {      // one level only, so there is nothing to choose
-    $('diffs').innerHTML = ''; const n = (((s.levels || {}).levels || {}).EASY || []).filter(x => x[0] >= FIRST_TILE_MS).length;
+    $('diffs').innerHTML = ''; const n = (((s.levels || {}).levels || {}).NORMAL || []).filter(x => x[0] >= FIRST_TILE_MS).length;
     if (n >= 4) { const b = document.createElement('button'); b.className = 'diff'; b.innerHTML = `<span>Speed Climb</span><span class="lead"></span><small>1x to 3x speed</small><small class="tiles"><b>${n}</b>tiles</small>`; b.onclick = () => duelSong(s, CLIMB); $('diffs').appendChild(b); }
-    $('sheetNote').textContent = n < 4 ? 'This song has no Easy level, so it cannot be used for a Speed Climb.' : 'Tap Speed Climb to ' + (BOTS[picking.them.who] ? 'set up your practice match with ' : picking.again ? 'start the rematch with ' : 'send the invite to ') + picking.them.name + '.'; ghostShow(s); return; }
+    $('sheetNote').textContent = n < 4 ? 'This song has no Normal level, so it cannot be used for a Speed Climb.' : 'Tap Speed Climb to ' + (BOTS[picking.them.who] ? 'set up your practice match with ' : picking.again ? 'start the rematch with ' : 'send the invite to ') + picking.them.name + '.'; ghostShow(s); return; }
   $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal'); ghostShow(s);
   $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.again ? 'Pick the difficulty for your rematch with ' : picking.battle ? 'Pick the difficulty for your Battle 1v1 with ' : 'Pick the difficulty to send the 1v1 invite to ') + picking.them.name + '.') : 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
 }
@@ -3156,7 +3156,7 @@ function soundOn() { try { if (!ctx) ctx = new (window.AudioContext || window.we
 const readyOn = new Map();          // 1v1 folder -> { ready: when, sha: this player's file }. Gone when the app closes.
 const duelTheirs = {};              // 1v1 folder -> the other player's file, as last read
 let duelRung = stored('duelRung', {}), duelSeen = stored('duelSeen', null), duelAlerts = [], duelShown = null;
-const isBattle = d => !!d && !!d.invite && d.invite.mode === 'battle', kindOf = (key, battle) => key === CLIMB ? 'Speed Climb 1v1' : battle ? 'Battle 1v1' : 'Traditional 1v1', modeName = d => isBattle(d) ? 'Battle 1v1' : d && d.invite && d.invite.key === CLIMB ? 'Speed Climb 1v1' : '1v1';
+const isBattle = d => !!d && !!d.invite && d.invite.mode === 'battle', kindOf = (key, battle) => isClimb(key) ? 'Speed Climb 1v1' : battle ? 'Battle 1v1' : 'Traditional 1v1', modeName = d => isBattle(d) ? 'Battle 1v1' : d && d.invite && isClimb(d.invite.key) ? 'Speed Climb 1v1' : '1v1';
 const oppOf = d => d.from === me() ? d.to : d.from, oppNameOf = d => shownName(oppOf(d), d.from === me() ? d.invite.toName : d.invite.fromName);
 function duelAlert(a) { duelAlerts = duelAlerts.filter(x => !(x.kind === a.kind && x.dir === a.dir)); duelAlerts.push(a); duelPop(); }
 async function duelNotice(t) {
@@ -3394,8 +3394,8 @@ async function duelSong(song, key, arms = [], count = 0) {
     if (out >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
     if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
     const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle', ...(arms.length ? { attacks: arms } : {}), ...(count ? { count } : {}) } : key === CLIMB ? { mode: 'climb' } : {}), at: Date.now() })));
-    await duelsRead(await tree()); note((battle ? 'Battle 1v1 invite' : key === CLIMB ? 'Speed Climb invite' : 'Invite') + ' sent to ' + them.name + '. It is in your queue below.');
+    await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle', ...(arms.length ? { attacks: arms } : {}), ...(count ? { count } : {}) } : isClimb(key) ? { mode: 'climb' } : {}), at: Date.now() })));
+    await duelsRead(await tree()); note((battle ? 'Battle 1v1 invite' : isClimb(key) ? 'Speed Climb invite' : 'Invite') + ' sent to ' + them.name + '. It is in your queue below.');
   } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
 }
 // ---- the room: one 1v1, open on screen. Both players have to be here and ready for it to begin.
@@ -3884,7 +3884,7 @@ async function duelLineUp(p) {
   }, 250);
   clearInterval(d.alive); d.lastAt = Date.now(); for (const m of (d.early || []).splice(0)) duelGot(m);      // what the other phone said while this one was loading
   if (d.live && !d.ended) {
-    shade(`<h2>${d.key === CLIMB ? 'Speed Climb' : d.battle ? 'Battle 1v1' : '1v1'}</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`);
+    shade(`<h2>${isClimb(d.key) ? 'Speed Climb' : d.battle ? 'Battle 1v1' : '1v1'}</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`);
     duelSend({ loaded: 1, ...KNOWS, rate: paceOf(p), ...dealt(d) }); await till(() => d.themLoaded, 60000);
     if (d.live && !d.themLoaded && !d.ended && !d.bot) { duelOff(d, true, d.oppName + ' could not get the song ready.'); return false; }
     if (d.host) duelSend({ go: 1, ...dealt(d) }); else await till(() => d.go, 3000);
@@ -3953,7 +3953,7 @@ function duelEnd() {
   if (!d.bot && d.me.state === 'won' && d.begun && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }      // won before the song was over: what was played counts too
   if (!d.bot) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); }
   if (!d.bot) setTimeout(() => duelDrop(d.dir), d.live ? 500 : 25000);      // the 1v1 leaves both queues
-  shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${d.key === CLIMB ? 'Speed Climb' : esc(keyName(d.key))}</div>${d.bot ? '<div style="color:#ffd23c;font-weight:700;font-size:14px">Practice match: nothing was saved</div>' : ''}
+  shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${isClimb(d.key) ? 'Speed Climb' : esc(keyName(d.key))}</div>${d.bot ? '<div style="color:#ffd23c;font-weight:700;font-size:14px">Practice match: nothing was saved</div>' : ''}
     ${versus(a, b, won, d)}
     <div id="rematch" style="width:100%;margin-top:10px;text-align:center"></div><button class="line" id="quit">Back to 1v1</button></div>`);
   $('shade').scrollTop = 0;
@@ -4021,8 +4021,8 @@ function rematch(p, d) {
     const shown = r.choose ? (r.chooseAt = r.chooseAt || Date.now() - 600) : r.chooseAt = 0;      // a second tap on Accept must not land on a choice
     on('rmYes', d.bot ? () => { soundOn(); r.choose = true; draw(); } : yes); on('rmNo', () => no('You declined the rematch.')); on('rmOff', () => no(''));
     on('rmKeep', d.bot ? () => { soundOn(); play = null; botMatch(d.opp, p.song, d.key, d.battle, d.arms, d.count); } : () => pick(p.song, d.key, d.arms || [], d.count || 0), shown);
-    on('rmSong', () => { if (d.bot) { shade(null); play = null; } picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, climb: d.key === CLIMB, ...(d.bot ? {} : { again: r }) }; showHome(); }, shown);
-    on('rmInvite', () => { shade(null); play = null; picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, climb: d.key === CLIMB }; duelSong(p.song, d.key, d.arms || [], d.count || 0); });
+    on('rmSong', () => { if (d.bot) { shade(null); play = null; } picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, climb: isClimb(d.key), ...(d.bot ? {} : { again: r }) }; showHome(); }, shown);
+    on('rmInvite', () => { shade(null); play = null; picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, climb: isClimb(d.key) }; duelSong(p.song, d.key, d.arms || [], d.count || 0); });
     if (r.choose || (r.theirs && !r.mine)) at.scrollIntoView({ block: 'nearest' }); };
   r.back = home; r.chosen = (song, key, arms, count) => { show('game'); pick(song, key, arms, count); };
   // The app went to the back. Once agreed that is fine for a while: picking a music file or copying a link does it. Before that, this player's wish for a rematch goes.
@@ -4243,9 +4243,9 @@ $('rebuildAll').onclick = async () => {
   say((songs.length - failed) + ' rebuilt.' + (failed ? ' ' + failed + ' could not be.' : ''));
 };
 /** A score's name for people: "Hard", or "Hard 1.5x". */
-// Speed Climb, a kind of 1v1: a song's Easy level, played from normal speed up to three times that. It is known by this in place of a difficulty.
-const CLIMB = 'EASY@climb';
-const keyName = k => { if (k === CLIMB) return 'Easy, 1x to 3x'; const [d, r] = String(k).split('@'); return (LABEL[d] || d) + (r ? ' ' + r + 'x' : ''); };
+// Speed Climb, a kind of 1v1: a song's Normal level, played from normal speed up to three times that. It is known by this in place of a difficulty.
+const CLIMB = 'NORMAL@climb', isClimb = k => /@climb$/.test(k);      // (version 163 sent out invites for it on Easy)
+const keyName = k => { if (isClimb(k)) return LABEL[k.split('@')[0]] + ', 1x to 3x'; const [d, r] = String(k).split('@'); return (LABEL[d] || d) + (r ? ' ' + r + 'x' : ''); };
 /** The proudest scores: up to two songs and difficulties this player picked, shown in Settings as shining badges. */
 let proudSlot = 0;
 async function showProud() {

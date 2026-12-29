@@ -1762,7 +1762,7 @@ def test_a_speed_climb_is_called_that_in_its_notifications(pc, fakes, hub, pushe
     pytest.importorskip('py_vapid')
     hub.put('push/subs/puffy/phone1.json', SUB)
     forge.check_mailbox(threads=False)
-    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'EASY@climb', 'mode': 'climb'})
+    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'NORMAL@climb', 'mode': 'climb'})
     forge.check_mailbox(threads=False)
     hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 1})
     forge.check_mailbox(threads=False)
