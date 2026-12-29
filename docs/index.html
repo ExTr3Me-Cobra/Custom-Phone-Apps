@@ -383,6 +383,7 @@
   <div style="display:flex;align-items:center;gap:10px;margin:14px 0 0;padding:10px 12px 10px 16px;background:#14201a;border-radius:16px"><div style="flex:1"><b>Possible attacks</b><div class="dim" id="armsRec" style="font-size:12px;margin-top:2px"></div></div>
     <button class="step" id="armsLess" aria-label="Fewer">&minus;</button><b id="armsCount" style="min-width:34px;text-align:center;font-size:24px"></b><button class="step" id="armsMore" aria-label="More">+</button></div>
   <button id="armsRandom" class="arm" style="display:flex;align-items:center;gap:14px;width:100%;text-align:left;margin:10px 0 0;padding:9px 16px"></button>
+  <button id="armsPotato" class="arm" role="switch" style="display:flex;align-items:center;gap:14px;width:100%;text-align:left;margin:10px 0 0;padding:9px 16px"></button>
   <div class="dim" id="armsLeft" style="text-align:center;margin:12px 0 10px"></div>
   <div id="armsAll"></div>
   <button id="armsGo" style="margin:18px 0 0"></button>
@@ -674,7 +675,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 165;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 166;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2350,6 +2351,7 @@ function frame() {
   const now = songNow(), e = p.engine;
   keepPace(p, performance.now());
   e.update(now); if (p.ghost) ghostStep(p, now);
+  if (p.duel && p.duel.battle) { wheelStep(p, now); potStep(p, now); }
   // A short buzz on a mistake: a tile that slipped past, or a wrong tap.
   const bad = e.missedTiles + e.wrongTaps;
   if (bad > (p.bad || 0)) { p.bad = bad; if (prefs.buzz && navigator.vibrate) navigator.vibrate(35); if (prefs.duck) stumble(p); }
@@ -2362,11 +2364,11 @@ function frame() {
 function draw(p, now) {
   const e = p.engine, clock = performance.now();
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const laneW = W / LANES, hitY = H * p.line, pxPerMs = hitY / p.approach * (1 + 0.4 * hexed(p, 'surge', now, 400)) * (p.climb ? 0.6 + 0.4 * p.climb.speed(now) : 1);      // (a speed surge: 40% faster, and still on the line on the beat)
+  const laneW = W / LANES, hitY = H * p.line, pxPerMs = hitY / p.approach * (1 + 0.4 * hexed(p, 'surge', now, 400)) * (p.climb ? 0.6 + 0.4 * p.climb.speed(now) : 1) * (1 + 0.16 * hexed(p, 'drunk', now, 700) * Math.sin(now * 0.0019));      // (a speed surge: 40% faster, and still on the line on the beat)
   // Under a tilt the whole board slopes, so every tile still meets the line on its beat, whatever its lane.
-  const slope = slopeOf(p, now), flip = flipOf(p, now),
-    sloped = () => { if (slope) g.setTransform(DPR, DPR * slope, 0, DPR, 0, -DPR * slope * W / 2); }, flat = () => { if (slope || flip < 1) g.setTransform(DPR, 0, 0, DPR, 0, 0); };
-  const bigH = Math.min(H * 0.12, laneW * 1.2), tapH = bigH * p.keySize, pad = 3, corner = 10;
+  const slope = slopeOf(p, now), flip = flipOf(p, now), sway = swayOf(p, now),
+    sloped = () => { if (slope || sway) g.setTransform(DPR, DPR * slope, 0, DPR, DPR * sway, -DPR * slope * W / 2); }, flat = () => { if (slope || sway || flip < 1) g.setTransform(DPR, 0, 0, DPR, 0, 0); };
+  const bigH = Math.min(H * 0.12, laneW * 1.2), tapH = bigH * p.keySize, slim = hexed(p, 'ozempic', now, 350), morph = hexed(p, 'shapeshifter', now, 500), pad = 3 + laneW * 0.25 * slim, corner = 10;
   const keyHue = p.theme[0], bgHue = p.theme[1];
   // Colours and the background that stay the same for the whole song are worked out once (and again if the screen changes).
   let k = p.look; if (!k || k.h !== H || k.dpr !== DPR) { const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, hsv(bgHue, 0.6, 0.2)); bg.addColorStop(1, hsv(bgHue, 0.65, 0.05));
@@ -2472,8 +2474,13 @@ function draw(p, now) {
       g.stroke();
       return;
     }
-    g.fillStyle = color; rr(left, top, wide, bottom - top, corner);
-    if (tile.state === PENDING || tile.state === HOLDING) {
+    let across = 1;      // how much of its width a tile has at its stripe
+    if (morph) {      // a shapeshifter: every tile has a shape of its own. A hold's body is narrower, so the shape at its foot shows
+      const tall = Math.max(tH, wide * 0.62); g.fillStyle = color;
+      if (tile.hold > 0) { const inset = wide * 0.2 * morph; rr(left + inset, top, wide - 2 * inset, Math.max(4, (tile.state === PENDING ? headY : bottom) - top), corner); if (tile.state === PENDING) { g.fillStyle = tile.dead ? ASH : boost ? boostColor(clock, tile.t, false) : key; across = shape(p, tile, morph, left + wide / 2, headY, wide / 2, tall / 2); } }
+      else across = shape(p, tile, morph, left + wide / 2, headY, wide / 2, tall / 2);
+    } else { g.fillStyle = color; rr(left, top, wide, bottom - top, corner); }
+    if (!morph && (tile.state === PENDING || tile.state === HOLDING)) {
       g.fillStyle = WHITE(0.22); rr(left + 5, top + 5, wide - 10, 4, 2);
       if (tile.hold > 0) {
         const mid = left + wide / 2;
@@ -2483,7 +2490,7 @@ function draw(p, now) {
     }
     if (tile.dead) { if (tile.state === PENDING) cracks(left, headY, wide, tH, tile.lane); }
     else if (tile.state === PENDING) {
-      hitStripe(left, headY, wide, tH);
+      hitStripe(left + wide * (1 - across) / 2, headY, wide * across, tH);
       g.fillStyle = 'rgba(6,20,12,.55)'; circle(left + wide / 2, headY, Math.min(bigH * 0.17, tH * 0.36));
       g.fillStyle = tile.bomb ? '#ff9c86' : WHITE(0.95); circle(left + wide / 2, headY, Math.min(bigH * 0.09, tH * 0.19));
       if (tile.bomb) { g.fillStyle = '#7d1206'; circle(left + wide / 2, headY, Math.min(bigH * 0.035, tH * 0.08)); }      // the only thing that gives a bomb away: its dot is a dull red with a dark middle
@@ -2556,6 +2563,8 @@ function draw(p, now) {
   }
   flat();
   drawWater(p, now, safeTop + 122, clock); drawSurge(p, now, clock);
+  { const woozy = hexed(p, 'drunk', now, 700); if (woozy) {      // drunk: everything is seen twice, and the second one drifts about
+    const dx = (20 * Math.sin(now * 0.0023) + 8) * woozy, dy = 12 * Math.cos(now * 0.0031) * woozy; g.globalAlpha = 0.42 * woozy; g.drawImage(canvas, 0, 0, canvas.width, canvas.height, dx, dy, canvas.width / DPR, canvas.height / DPR); g.globalAlpha = 1; } }
   { const dark = hexed(p, 'blackout', now, 180), low = Math.min(H / 2, hitY - bigH); if (dark) { g.globalAlpha = dark; g.fillStyle = '#000'; g.fillRect(0, 0, W, low); g.globalAlpha = 1; } }      // a blackout: the top half of the screen
   const y0 = safeTop;
   g.fillStyle = 'rgba(10,15,12,.85)'; g.fillRect(0, 0, W, y0 + 84);
@@ -2714,7 +2723,7 @@ function drawFlash(p, now) {
 }
 /** A slide: a slanted band from the lane it starts in to the lane it ends in. Tap its head on the line, then drag along the line. */
 function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock, fade = 1) {
-  const pad = 3, corner = 10;
+  const pad = 3 + laneW * 0.25 * hexed(p, 'ozempic', now, 350), corner = 10, morph = hexed(p, 'shapeshifter', now, 500); let across = 1;
   let color = tile.dead ? ASH : boost ? boostColor(clock, tile.t + 900, false) : hsv(slideHue, 0.75, 0.95); const headColor = color;
   let from = 0, alpha = 1;
   if (tile.state === HOLDING) { from = Math.max(0, Math.min(1, (now - tile.t) / tile.hold)); color = GOLD(); }
@@ -2728,8 +2737,8 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
   g.globalAlpha = fade;
   g.fillStyle = color; rr(x1 + pad, y1 - tapH * 0.35, laneW - pad * 2, tapH * 0.5, corner);
   if (tile.state === PENDING || tile.state === HOLDING) {
-    g.fillStyle = tile.state === HOLDING ? GOLD() : headColor; rr(x0 + pad, y0 - tapH / 2, laneW - pad * 2, tapH, corner);
-    if (tile.dead) { cracks(x0 + pad, y0, laneW - pad * 2, tapH, tile.lane); g.globalAlpha = 1; return; } if (tile.state === PENDING) hitStripe(x0 + pad, y0, laneW - pad * 2, tapH);
+    g.fillStyle = tile.state === HOLDING ? GOLD() : headColor; if (morph) across = shape(p, tile, morph, x0 + laneW / 2, y0, laneW / 2 - pad, Math.max(tapH, laneW * 0.58) / 2); else rr(x0 + pad, y0 - tapH / 2, laneW - pad * 2, tapH, corner);
+    if (tile.dead) { cracks(x0 + pad, y0, laneW - pad * 2, tapH, tile.lane); g.globalAlpha = 1; return; } if (tile.state === PENDING) hitStripe(x0 + laneW / 2 - (laneW / 2 - pad) * across, y0, (laneW - pad * 2) * across, tapH);
     const way = tile.to > tile.lane ? 1 : -1, cx = x0 + laneW / 2, a = tapH * 0.18;
     g.fillStyle = WHITE(0.9); g.beginPath(); g.moveTo(cx + way * a, y0); g.lineTo(cx - way * a * 0.6, y0 - a); g.lineTo(cx - way * a * 0.6, y0 + a); g.closePath(); g.fill();
   }
@@ -2745,6 +2754,7 @@ const touchTime = ev => songNow() - lagOf(ev) * play.rate;
 /** A tap at [x] on the board: a tile, the tile beside it for a finger near the edge, a bomb, or a dead tile. False: nothing was there. */
 function tapAt(p, id, x, now) {
   const e = p.engine, laneF = Math.max(0, Math.min(LANES - 0.001, x / W * LANES)), lane = Math.floor(laneF), frac = laneF - lane, side = frac < 0.24 ? lane - 1 : frac > 0.76 ? lane + 1 : -1, beside = side >= 0 && side < LANES;
+  if (Math.abs(frac - 0.5) > 0.36 && hexed(p, 'ozempic', now, 350) >= 1) return e.deadAt(lane, now);      // the tiles are thin: beside one is not on it (with a little room)
   const bomb = e.bombAt(lane, now);
   if (bomb && !(beside && e.near(side, now, e.greatWithin))) { e.boom(bomb, now); blastSound(false, ctx.currentTime, 0.6); if (navigator.vibrate) navigator.vibrate(120); return true; }
   return e.tap(id, lane, now) || (beside && e.tap(id, side, now)) || e.deadAt(lane, now);
@@ -2754,22 +2764,24 @@ canvas.addEventListener('pointerdown', ev => {
   const p = play; if (!p || p.paused || p.over) return;
   try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
   if (ev.clientY < safeTop + 70 && ev.clientX > W - 70) { pause(); return; }
+  if (potGrab(p, ev)) return;
   if (stockTap(p, ev.clientX, ev.clientY, songNow())) return;
   const now = touchTime(ev), e = p.engine;      // judged by when the finger landed
-  const flip = flipOf(p, songNow()), x = flip < 0 ? W - ev.clientX : ev.clientX, lane = laneOf(x);
+  const flip = flipOf(p, songNow()), at = ev.clientX - swayOf(p, songNow()), x = flip < 0 ? W - at : at, lane = laneOf(x);
   const hit = tapAt(p, ev.pointerId, x, now) || (Math.abs(flip) < 0.96 && tapAt(p, ev.pointerId, W - x, now));      // while a mirror is turning the board over, a tap counts for either side
   if (!hit && now > -600) e.wrongTap(lane, now);
 });
 canvas.addEventListener('pointermove', ev => {
   const p = play; if (!p || p.paused || p.over) return;
+  if (p.pot && p.pot.id === ev.pointerId) return potDrag(p, ev);
   // A slide only follows a finger that stays on the perfect line: within about a key's height of it.
   const reach = Math.max(Math.min(H * 0.12, W / LANES * 1.2) * 0.9, 56);
   const onLine = Math.abs(ev.clientY - H * p.line - slopeOf(p, songNow()) * (ev.clientX - W / 2)) <= reach;
   const now = touchTime(ev);
-  p.engine.drag(ev.pointerId, onLine ? laneOf(flipOf(p, songNow()) < 0 ? W - ev.clientX : ev.clientX) : -1, now);
+  p.engine.drag(ev.pointerId, onLine ? laneOf(flipOf(p, songNow()) < 0 ? W - ev.clientX : ev.clientX - swayOf(p, songNow())) : -1, now);
   p.engine.wiggle(ev.pointerId, ev.clientX, now);
 });
-for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, touchTime(ev)); });
+for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && p.pot && p.pot.id === ev.pointerId) return potThrow(p, ev, type === 'pointercancel'); if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, touchTime(ev)); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (play && play.duel && play.duel.again && play.duel.again.on) play.duel.again.on(); return duelWatch(true); } if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) { duelMine('left'); if (play && play.duel && play.duel.again) play.duel.again.off(); } else pause(); allUnready(); });
 addEventListener('pagehide', () => { if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) duelMine('left'); allUnready(); });
@@ -3363,6 +3375,8 @@ function showArms(song, key) {
   $('armsFor').textContent = song.title + ' · ' + keyName(key) + ' · against ' + them.name;
   $('armsRandom').innerHTML = '<svg viewBox="0 0 24 24" width="48" height="48"><path d="M4 4h16v16H4z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8.500 7a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM15.500 7a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM12 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM8.500 14a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM15.500 14a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3z" fill="#ffd23c"/></svg><span>Random<small style="display:block;font-weight:400;opacity:.8;margin-top:2px">Different for each player</small></span>';
   $('armsAll').innerHTML = Object.keys(ATTACKS).map(k => `<div class="arm" data-k="${k}">${atkSvg(k, 44)}${ATTACKS[k].name}${ATTACKS[k].uses ? ' x' + ATTACKS[k].uses : ''}<div class="many"><button data-by="-1" aria-label="One ${ATTACKS[k].name} fewer">&minus;</button><b></b><button data-by="1" aria-label="One more ${ATTACKS[k].name}">+</button></div></div>`).join('');
+  let potato = !!picking.potato; const pot = $('armsPotato'), sayPot = () => { pot.classList.toggle('on', potato); pot.setAttribute('aria-checked', potato); pot.innerHTML = potatoSvg(48) + `<span style="flex:1">Hot potato<small style="display:block;font-weight:400;opacity:.8;margin-top:2px">Drains your score while it is on your screen. Fling it off to pass it.</small></span><b style="color:${potato ? '#2ee66b' : '#8fa298'}">${potato ? 'On' : 'Off'}</b>`; };
+  pot.onclick = () => { picking.potato = potato = !potato; sayPot(); }; sayPot();
   const say = () => {
     const n = picked.length, left = count - n;
     $('armsCount').textContent = count; $('armsRec').textContent = 'For each player. Recommended: ' + usual; $('armsLess').disabled = count <= 1; $('armsMore').disabled = count >= most;
@@ -3375,7 +3389,7 @@ function showArms(song, key) {
   $('armsRandom').onclick = () => { picked.length = 0; say(); };
   for (const b of $('armsAll').children) b.onclick = ev => {      // the minus takes one away; the plus, and the attack itself, add one
     const k = b.dataset.k, by = ev.target.closest('[data-by]'); if (by && by.dataset.by === '-1') { const at = picked.lastIndexOf(k); if (at >= 0) picked.splice(at, 1); } else if (picked.length < count) picked.push(k); say(); };
-  $('armsGo').textContent = bot ? 'Next' : picking.again ? 'Start rematch' : 'Send invite'; $('armsGo').onclick = () => { $('armsGo').onclick = null; duelSong(song, key, [...picked], count === usual ? 0 : count); };
+  $('armsGo').textContent = bot ? 'Next' : picking.again ? 'Start rematch' : 'Send invite'; $('armsGo').onclick = () => { $('armsGo').onclick = null; duelSong(song, key, [...picked], count === usual ? 0 : count, potato); };
   say();
 }
 $('armsBack').onclick = () => show('sheet');
@@ -3383,12 +3397,13 @@ $('armsBack').onclick = () => show('sheet');
 const armsOf = list => Array.isArray(list) ? list.filter(k => typeof k === 'string' && Object.prototype.hasOwnProperty.call(ATTACKS, k)).slice(0, ATK_MOST) : [];
 const atkSvg = (kind, size) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" stroke-linecap="round" stroke-linejoin="round">` + ATTACKS[kind].icon.map(([color, path, line]) => line ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="${line}"/>` : `<path d="${path}" fill="${color}" fill-rule="evenodd"/>`).join('') + '</svg>';
 /** The line on the screen before a match about its attacks. Which ones were picked is not said: the other player finds out in the match. */
-const armsLine = arms => '<div style="margin-top:12px;text-align:center;font-weight:700">' + (arms.length ? 'Custom Attacks' : 'Attack Randomizer') + '</div>';
-async function duelSong(song, key, arms = [], count = 0) {
+const armsLine = (arms, potato) => '<div style="margin-top:12px;text-align:center;font-weight:700">' + (arms.length ? 'Custom Attacks' : 'Attack Randomizer') + '</div>' + (potato ? '<div style="margin-top:8px;display:flex;justify-content:center;align-items:center;gap:8px;font-weight:700;color:#ffb37a">' + potatoSvg(26) + 'Hot potato is on</div>' : '');
+const potatoSvg = size => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="flex:none"><path d="M7 12C6 8 9 7 8.500 3c3 1.500 3.500 4 3.500 5 1-1.500 1-4 .5-6.500C16 3.500 18 7.500 17 12z" fill="#ff5a1e"/><path d="M9.500 12c0-2 1.500-2.500 1.700-4.500C13.500 9 14.500 10.500 14 12z" fill="#ffc53c"/><path d="M2 15.500C1.700 11.500 5.500 9.500 11 9.700 17 9 22 11.500 22 15.500S18 22.500 12.500 22C7 22.800 2.300 20 2 15.500z" fill="#b9793a" stroke="#6e3f14" stroke-width="1.300"/><path d="M7 14.500h.1M12 18.500h.1M16.500 14h.1" stroke="#6e3f14" stroke-width="1.900" stroke-linecap="round"/></svg>`;
+async function duelSong(song, key, arms = [], count = 0, potato = false) {
   const them = picking && picking.them, who = them && them.who, battle = !!(picking && picking.battle); if (!them) return;
   const note = text => { $('duelNote').textContent = text; };
-  if (BOTS[who]) return showBotRoom(who, song, key, battle, arms, count);
-  if (picking.again) return picking.again.chosen(song, key, arms, count);      // another song for a rematch: the other player is waiting
+  if (BOTS[who]) return showBotRoom(who, song, key, battle, arms, count, potato);
+  if (picking.again) return picking.again.chosen(song, key, arms, count, potato);      // another song for a rematch: the other player is waiting
   showDuels('Sending the invite');
   try {
     const t = await tree(); let out = 0, theirs = 0;
@@ -3396,7 +3411,7 @@ async function duelSong(song, key, arms = [], count = 0) {
     if (out >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
     if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
     const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle', ...(arms.length ? { attacks: arms } : {}), ...(count ? { count } : {}) } : isClimb(key) ? { mode: 'climb' } : {}), at: Date.now() })));
+    await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle', ...(arms.length ? { attacks: arms } : {}), ...(count ? { count } : {}), ...(potato ? { potato: true } : {}) } : isClimb(key) ? { mode: 'climb' } : {}), at: Date.now() })));
     await duelsRead(await tree()); note((battle ? 'Battle 1v1 invite' : isClimb(key) ? 'Speed Climb invite' : 'Invite') + ' sent to ' + them.name + '. It is in your queue below.');
   } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
 }
@@ -3408,7 +3423,7 @@ function showRoom(d) {
   duelAlerts = duelAlerts.filter(a => a.dir !== d.dir);
   show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
   $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
-    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${kindOf(d.invite.key, isBattle(d))}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks)) + BATTLE_HOW : ''}
+    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${kindOf(d.invite.key, isBattle(d))}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks), d.invite.potato === true) + BATTLE_HOW : ''}
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
     <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">Leaving the app in any way cancels your ready up, including turning your screen off.</div>`;
   $('roomReady').onclick = async () => { const r = room; if (!r || r.started) return; soundOn(); if (r.ready) return roomUnready(false);
@@ -3515,7 +3530,7 @@ function duelWire(d, early) {
 async function roomStart(r, live) {
   if (r.started) return; r.started = true; clearInterval(r.timer); room = null; readyOn.delete(r.d.dir);
   const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
-  const d = duelLoading = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key, battle: isBattle(r.d), arms: armsOf(r.d.invite.attacks), count: r.d.invite.count,
+  const d = duelLoading = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key, battle: isBattle(r.d), arms: armsOf(r.d.invite.attacks), count: r.d.invite.count, potato: isBattle(r.d) && r.d.invite.potato === true,
     me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(r.opp) };
   if (live) {
     duelWire(d, r.early);
@@ -3544,17 +3559,17 @@ function duelOff(d, mine, why) {
 }
 // ---- Bots: practice matches on this phone alone. Nothing of them is written down: no score, no stat, no game, no 1v1.
 /** The screen before a match against a bot. */
-function showBotRoom(who, song, key, battle, arms = [], count = 0) {
+function showBotRoom(who, song, key, battle, arms = [], count = 0, potato = false) {
   const B = BOTS[who]; room = null; show('room'); $('roomDrop').textContent = '';
   $('roomBody').innerHTML = `<div class="vs"><div><img src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img src="${B.face}" alt="">${B.name}<span style="display:block;color:#ffd23c;font-size:20px;letter-spacing:3px;margin-top:2px" aria-label="Skill: ${B.stars} of 3 stars">${starsOf(B)}</span></div></div>
     <h2 style="text-align:center;margin:14px 0 2px">${esc(song.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(key))} · ${kindOf(key, battle)}</div>
     <div style="margin:20px 0 6px;padding:14px 16px;border:2px solid #ffd23c;border-radius:16px;background:rgba(255,210,60,.08);text-align:center;line-height:1.45"><b style="display:block;color:#ffd23c;font-size:18px;margin-bottom:4px">For practice only</b>Matches against bots do not count. Nothing from this match goes toward your player stats, your best scores or the leaderboards.</div>
-    ${battle ? armsLine(arms) + BATTLE_HOW : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
-  $('botGo').onclick = () => botMatch(who, song, key, battle, arms, count);
+    ${battle ? armsLine(arms, potato) + BATTLE_HOW : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
+  $('botGo').onclick = () => botMatch(who, song, key, battle, arms, count, potato);
 }
-function botMatch(who, song, key, battle, arms, count) {
+function botMatch(who, song, key, battle, arms, count, potato) {
   const B = BOTS[who], img = w => { const i = new Image(); i.src = faceOf(w); return i; };
-    duelNext = { bot: B, dir: '', opp: who, oppName: B.name, host: true, live: true, ch: null, pc: null, song: song.id, title: song.title, key, battle, arms, count, me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(who) };
+    duelNext = { bot: B, dir: '', opp: who, oppName: B.name, host: true, live: true, ch: null, pc: null, song: song.id, title: song.title, key, battle, arms, count, potato: !!(battle && potato), me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(who) };
   startPlay(song, key.split('@')[0]);
 }
 /** A bot's own game of the song, by the same rules as the player's. */
@@ -3564,7 +3579,7 @@ function botMake(B, notes, keySize, gold, strikes, rate = 1) {
   return { B, e, rate, plans: new Map(), goldTry: Math.random() < B.gold, tries: strikes.map((s, n) => !n || Math.random() < B.atk), hex: null, sent: [], stock: [], useAt: -1e9 };
 }
 // What each attack does to a bot: its taps stray more, and more tiles get past it. (Tiny tiles halve its time to hit by the rules themselves.)
-const BOT_HURT = { blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 1.3, 1], surge: [1.5, 2, 2], tilt: [1.45, 1.8, 2], mirror: [1.4, 2.2, 2.5], muffle: [1.35, 1.6, 1], strobe: [1.35, 1.7, 1.5], flash: [2, 5, 1], bombs: [1, 1, 1], extreme: [1.5, 2.4, 2] };
+const BOT_HURT = { blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 1.3, 1], surge: [1.5, 2, 2], tilt: [1.45, 1.8, 2], mirror: [1.4, 2.2, 2.5], muffle: [1.35, 1.6, 1], strobe: [1.35, 1.7, 1.5], flash: [2, 5, 1], bombs: [1, 1, 1], extreme: [1.5, 2.4, 2], ozempic: [1.1, 1.9, 4], drunk: [1.55, 2.2, 2.5], shapeshifter: [1.25, 1.6, 1.5] };
 function botStep(bot, now) {
   const { B, e, plans, rate } = bot, bell = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73;      // about one, either way
   const hurt = t => bot.hex && t >= bot.hex.from && t < bot.hex.until ? BOT_HURT[bot.hex.kind] : bot.climb ? [0.85 + 0.15 * bot.climb.speed(t), bot.climb.speed(t) ** 1.2, bot.climb.speed(t)] : [1, 1, 1];
@@ -3583,7 +3598,7 @@ function botStep(bot, now) {
   for (const b of e.bombs) if (b.state === PENDING && !b.seen && now >= b.t) { b.seen = true; if (Math.random() < B.fooled && e.bombAt(b.lane, now)) e.boom(b, now); }      // some of the bombs fool it
   if (bot.goldTry && e.goldAt != null && now >= e.goldAt) { bot.goldTry = false; e.jerk(now); }
   e.strikes.forEach((s, n) => { if (bot.tries[n] && now >= s.t) { bot.tries[n] = false; if (e.strike(now)) { bot.stock.push(...usesOf(s.kind, n).map(u => ({ atk: u.kind, n: u.n }))); bot.useAt = Math.max(bot.useAt, now + 1000 + Math.random() * 7000); } } });
-  if (bot.stock.length && now >= bot.useAt) { const m = bot.stock.splice(Math.floor(Math.random() * bot.stock.length), 1)[0]; bot.sent.push(m); bot.useAt = now + coolMs(m.atk, rate) + 1000 + Math.random() * 6000; }
+  if (bot.stock.length && now >= bot.useAt) { const m = bot.stock.splice(Math.floor(Math.random() * bot.stock.length), 1)[0]; if (m.atk === 'roulette') m.pick = spun(); bot.sent.push(m); bot.useAt = now + (m.pick ? (WHEEL + WHEEL_REST) * rate : 0) + coolMs(m.pick || m.atk, rate) + 1000 + Math.random() * 6000; }
   e.update(now); e.life = Math.max(e.life, 5);      // a bot always plays to the end, so there is always a whole song to practise on
 }
 /** Puts a bot in the other player's place: it says what another phone would say, and hears what this one sends. */
@@ -3591,13 +3606,16 @@ function botJoin(p, d, notes) {
   const bot = botMake(d.bot, notes, p.keySize, p.engine.goldAt, d.deal || [], p.rate), stats = () => duelStats({ engine: bot.e });
   bot.climb = p.climb; bot.e.heal = p.engine.heal; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
   const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, ...KNOWS }), 200);
+    if (m.atk === 'roulette') return void setTimeout(() => { if (!d.ended && play === p && SLICES.includes(m.pick)) hear({ atk: m.pick }); }, WHEEL + WHEEL_REST);
+    if (m.pot) bot.pot = { n: m.pot, last: Date.now() + 520, until: Date.now() + 520 + [0, 3200, 2100, 1300][d.bot.stars] * (0.7 + 0.8 * Math.random()) };      // the better the bot, the sooner it is rid of the potato
     if (m.atk === 'bombs') bot.e.bombs = bombs({ engine: bot.e, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }, songNow());
     if (m.atk === 'extreme') extreme({ engine: bot.e, song: p.song, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }, songNow());
     if (m.atk && ATTACKS[m.atk]) { const from = songNow() + (m.atk === 'extreme' ? p.approach : 0); bot.hex = { kind: m.atk, from, until: from + atkMs(m.atk, p.rate) }; if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
     if (m.done && !done) { done = true; setTimeout(() => duelGot({ done: 1, r: stats() }), 300); }      // the player's song ended first
     if (m.dead) setTimeout(() => duelGot({ end: 1, r: stats() }), 0); };
   const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); d.lastAt = Date.now(); if (!p.source || p.over || done) return;
-    const now = songNow(); botStep(bot, now); for (const m of bot.sent.splice(0)) duelGot(m);
+    const now = songNow(); botStep(bot, now); const q = bot.pot, t = Date.now();
+    if (q && t > q.last) { bot.e.score = Math.max(0, bot.e.score - Math.round(POT_BURN * bot.e.worth * (t - q.last) / 1000)); q.last = t; if (t > q.until) { bot.pot = null; duelGot({ pot: q.n + 1, side: 'lrt'[Math.floor(Math.random() * 3)], x: Math.random() }); } } for (const m of bot.sent.splice(0)) duelGot(m);
     if (now > end) { done = true; duelGot({ done: 1, r: stats() }); } else if (Date.now() - told > 200) { told = Date.now(); duelGot({ s: bot.e.score }); } }, 25);
   d.ch = { readyState: 'open', send: text => hear(JSON.parse(text)), close: () => clearInterval(timer) };
 }
@@ -3605,7 +3623,7 @@ const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;li
 // ---- Battle 1v1: bars come down that carry an attack. A jerk of the phone as one crosses the line sends it to the other player.
 // Which attacks a phone knows is told to the other one as [atks]. [battle] stays at 2: it keeps versions 156 to 160 from sending Upside down, which is gone.
 const paceOf = p => p.climb ? 3 : p.rate;      // what both phones have to agree on: 1, 1.5, or 3 for a Speed Climb
-const KNOWS = { battle: 2, atks: 4 };
+const KNOWS = { battle: 2, atks: 5 };
 const ATTACKS = {
   blackout: { name: 'Blackout', ms: 5000, color: '#b9a6ff', icon: [['#fff', 'M1.500 12C4.500 7 8 4.800 12 4.800S19.500 7 22.500 12c-3 5-6.500 7.200-10.500 7.200S4.500 17 1.500 12z', 2], ['#fff', 'M12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z'], ['#1a0628', 'M4 2.500 20 21.500', 5], ['#ff4d5e', 'M4 2.500 20 21.500', 2.600]] },
   ghosts: { name: 'Ghost tiles', ms: 10000, color: '#dfe6ff', icon: [['#f2f4ff', 'M12 2a8 8 0 0 0-8 8v12l2.700-2.300L9.300 22l2.700-2.300 2.700 2.300 2.600-2.300L20 22V10a8 8 0 0 0-8-8z'], ['#2a1450', 'M9 8a1.700 2.100 0 1 0 0 4.200A1.700 2.100 0 0 0 9 8zM15 8a1.700 2.100 0 1 0 0 4.200A1.700 2.100 0 0 0 15 8zM12 13.500a1.500 1.800 0 1 0 0 3.600 1.500 1.800 0 0 0 0-3.600z']] },
@@ -3618,8 +3636,14 @@ const ATTACKS = {
   muffle: { name: 'Muffle', ms: 10000, since: 2, color: '#38b6ff', icon: [['#1f86e0', 'M1 6.500c2-2.300 3.800-2.300 5.500 0s3.700 2.300 5.500 0 3.700-2.300 5.500 0 3.700 2.300 5.500 0V20a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z'], ['#a9e4ff', 'M1 6.500c2-2.300 3.800-2.300 5.500 0s3.700 2.300 5.500 0 3.700-2.300 5.500 0 3.700 2.300 5.500 0', 1.600], ['#fff', 'M5 12.500h3l4.500-3v10l-4.500-3H5z'], ['#fff', 'M15.500 12.200c1.500 1.300 1.500 3.300 0 4.600', 1.700]] },
   strobe: { name: 'Strobe', ms: 10000, since: 2, color: '#ffffff', icon: [['#fff', 'M12 6a6 6 0 0 0 0 12z'], ['#000', 'M12 6a6 6 0 0 1 0 12z'], ['#fff', 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', 1.500], ['#ffe14d', 'M12 .8v2.700M12 20.500v2.700M.8 12h2.700M20.500 12h2.700M4 4l2 2M18 18l2 2M20 4l-2 2M6 18l-2 2', 2]] },
   flash: { name: 'Flashbang', ms: 2000, cool: 4000, uses: 2, since: 2, color: '#fff6c2', icon: [['#fff6c2', 'M12 .5l2.200 5 4.700-2.800-1.200 5.300 5.500.6-4.200 3.600 4.200 3.600-5.500.6 1.200 5.300-4.700-2.800L12 23.500l-2.200-4.600-4.700 2.800 1.200-5.300-5.500-.6L5 12.200.8 8.600l5.500-.6-1.200-5.300 4.700 2.800z'], ['#33443a', 'M8.500 9h6.500v10.500H8.500zM9.700 5.500h4.100V9H9.700z'], ['#9fb8a8', 'M8.500 11.500h6.500M8.500 16.500h6.500', 1.200], ['#33443a', 'M13.800 6.200l3 1.500v5', 1.500]] },
+  ozempic: { name: 'Ozempic', ms: 10000, since: 5, color: '#7fe0ff', icon: [['#7fe0ff', 'M6.500 17.500 14.500 9.500', 6], ['#1f86e0', 'M7 17 10.500 13.500', 3], ['#fff', 'M16.500 7.500 20 4M17.500 1.800 22.200 6.500M5 19 1.500 22.500', 2]] },
+  drunk: { name: 'Drunk', ms: 10000, since: 5, color: '#ffb02e', icon: [['#fff', 'M15 11h3.500a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H15', 2.200], ['#ffb02e', 'M4 8h11.500v14H4z'], ['#c9780a', 'M7.500 12v6.500M12 12v6.500', 1.600], ['#fff', 'M3 10a3.400 3.400 0 0 1 2-6 4 4 0 0 1 7-1.500A3.700 3.700 0 0 1 16.500 10z']] },
+  shapeshifter: { name: 'Shapeshifter', ms: 10000, since: 5, color: '#b6ff5a', icon: [['#ff5ad0', 'M6.500 2a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9z'], ['#ffd23c', 'M17.500 1.500 22.500 11h-10z'], ['#4dd8ff', 'M2.500 13.500h8v8h-8z'], ['#b6ff5a', 'M17.500 12.300 22.700 17.500 17.500 22.700 12.300 17.500z']] },
+  roulette: { name: 'Roulette', ms: 0, since: 5, color: '#ffd23c', icon: [['#e0263c', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z'], ['#14090c', 'M12 12V2A10 10 0 0 1 19.070 4.930zM12 12H22A10 10 0 0 1 19.070 19.070zM12 12V22A10 10 0 0 1 4.930 19.070zM12 12H2A10 10 0 0 1 4.930 4.930z'], ['#ffd23c', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 1.800], ['#ffd23c', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z']] },
 };
 const ATK_COLOR = '#c46bff';
+/** What a roulette wheel can land on: every other attack. It turns for WHEEL ms and rests on what it chose for a moment; then that begins. */
+const WHEEL = 3200, WHEEL_REST = 700, SLICES = Object.keys(ATTACKS).filter(k => k !== 'roulette'), spun = () => SLICES[Math.floor(Math.random() * SLICES.length)];
 for (const k in ATTACKS) ATTACKS[k].layers = ATTACKS[k].icon.map(([color, path, line]) => ({ color, line, path: new Path2D(path) }));
 /** How many attacks a song has for each player, unless another number is chosen: four, and about one more for every minute past the third. */
 const ATK_MOST = 20, attacksFor = end => Math.min(ATK_MOST, 4 + Math.max(0, Math.round(end / 60000 - 3)));
@@ -3672,20 +3696,29 @@ function stockTap(p, x, y, now) {
   if (!spot) return false;
   const flip = flipOf(p, now), lane = laneOf(flip < 0 ? W - x : x); if (p.engine.near(lane, now, p.engine.greatWithin)) return false;      // a tile is due in that lane right now: the tap is for the tile
   const d = p.duel; if (now < (p.coolUntil || -1e9) || !d || !d.live || d.ended || d.them.state !== 'playing') return true;
-  const one = p.stock.splice(p.stock.map(a => a.kind).lastIndexOf(spot.kind), 1)[0]; duelSend({ atk: one.kind, n: one.n });      // (the last of its kind, so the bubbles keep their order)
-  const ms = atkMs(spot.kind, p.rate); p.coolFrom = now; p.coolUntil = now + coolMs(spot.kind, p.rate);      // nothing else can be used until this one is over
-  p.shot = { kind: spot.kind, x: spot.x, y: spot.y, at: performance.now(), until: performance.now() + ms / p.rate }; p.earned = null;
+  const one = p.stock.splice(p.stock.map(a => a.kind).lastIndexOf(spot.kind), 1)[0]; const pick = one.kind === 'roulette' ? spun() : null, wait = pick ? (WHEEL + WHEEL_REST) * p.rate : 0, real = pick || one.kind; duelSend({ atk: one.kind, n: one.n, ...(pick ? { pick } : {}) });      // (the last of its kind, so the bubbles keep their order)
+  const ms = wait + atkMs(real, p.rate); p.coolFrom = now; p.coolUntil = now + wait + coolMs(real, p.rate);      // nothing else can be used until this one is over
+  p.shot = { kind: spot.kind, x: spot.x, y: spot.y, at: performance.now(), until: performance.now() + ms / p.rate, pick, landsAt: performance.now() + wait / p.rate }; p.earned = null;
   if (navigator.vibrate) navigator.vibrate(35);
   return true;
 }
 /** An attack came in: it runs at once, with nothing said about it. */
-function battleHit(p, kind, n) {
+function battleHit(p, kind, n, pick) {
   const d = p.duel, A = Object.prototype.hasOwnProperty.call(ATTACKS, kind) && ATTACKS[kind];
-  if (A && !p.source) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n); }, 500); return; }      // this phone's song has not started yet
+  if (A && !p.source) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick); }, 500); return; }      // this phone's song has not started yet
   // Should the one before still be running (it can start a little late), this one waits for its end.
-  if (d.battle && A && p.hex && kind !== 'bombs' && kind !== 'extreme' && p.hex.until > songNow()) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n); }, Math.min(4000, (p.hex.until - songNow()) / p.rate + 20)); return; }
+  if (d.battle && A && p.hex && kind !== 'bombs' && kind !== 'extreme' && kind !== 'roulette' && p.hex.until > songNow()) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n); }, Math.min(4000, (p.hex.until - songNow()) / p.rate + 20)); return; }
   if (!d.battle || !A || !Number.isInteger(n) || n < 0 || n > 60 || (d.took || (d.took = new Set())).has(n) || d.me.state !== 'playing') return;
   d.took.add(n);
+  if (kind === 'roulette') { const now = songNow(); p.wheel = { pick: SLICES.includes(pick) ? pick : spun(), from: now, stop: now + WHEEL * p.rate, until: now + (WHEEL + WHEEL_REST) * p.rate }; return; }
+  battleLand(p, kind);
+}
+/** The wheel has come to rest: what it landed on begins, once whatever still runs is over. */
+function wheelStep(p, now) {
+  const w = p.wheel; if (!w || now < w.until || (p.hex && p.hex.until > now && w.pick !== 'bombs' && w.pick !== 'extreme')) return;
+  p.wheel = null; battleLand(p, w.pick);
+}
+function battleLand(p, kind) {
   const now = songNow(), from = now;
   if (kind === 'bombs') { p.engine.bombs = p.engine.bombs.filter(b => b.t > now - 2000).concat(bombs(p, now)); return; }
   if (kind === 'extreme') { if (extreme(p, now).length) p.extremeAt = performance.now(); return; }
@@ -3765,7 +3798,24 @@ const eased = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q)
 /** How strongly the attack [kind] is at work right now, 0 to 1, easing in and out over [ms]. */
 const hexed = (p, kind, now, ms) => p.hex && p.hex.kind === kind ? Math.min(eased((now - p.hex.from) / ms), eased((p.hex.until - now) / ms)) : 0;
 /** The slope of the board under a tilt: how many pixels down for each pixel to the right. Ten degrees at its full. */
-const slopeOf = (p, now) => { const k = hexed(p, 'tilt', now, 500); return k ? Math.tan(10 * Math.PI / 180 * k) * p.hex.way : 0; };
+const slopeOf = (p, now) => { const k = hexed(p, 'tilt', now, 500), w = hexed(p, 'drunk', now, 700); return k ? Math.tan(10 * Math.PI / 180 * k) * p.hex.way : w ? 0.12 * w * Math.sin((now - p.hex.from) * 0.0026) * p.hex.way : 0; };
+/** Drunk: how many pixels the board has swung to the right. */
+const swayOf = (p, now) => { const w = hexed(p, 'drunk', now, 700); return w ? W * 0.05 * w * Math.sin((now - p.hex.from) * 0.0037) : 0; };
+// The shapes of a Shapeshifter, each as 60 points around its middle (in a box from -1 to 1), so any of them can melt out of a plain tile and back.
+const OUTLINE = (() => {
+  const ring = (n, r = () => 1, turn = -Math.PI / 2) => Array.from({ length: n }, (_, i) => [Math.cos(turn + i * 2 * Math.PI / n) * r(i), Math.sin(turn + i * 2 * Math.PI / n) * r(i)]);
+  const fit = pts => { const m = Math.max(...pts.map(q => Math.abs(q[0]))), top = Math.min(...pts.map(q => q[1])), low = Math.max(...pts.map(q => q[1])); return pts.map(([x, y]) => [x / m, y < 0 ? y / -top : y / low]); };
+  const around = pts => Array.from({ length: 60 }, (_, i) => { const a = i * Math.PI / 30, c = Math.cos(a), s = Math.sin(a); let far = 0.1;
+    pts.forEach(([x1, y1], k) => { const [x2, y2] = pts[(k + 1) % pts.length], ex = x2 - x1, ey = y2 - y1, det = ex * s - ey * c; if (Math.abs(det) < 1e-9) return; const r = (ex * y1 - ey * x1) / det, u = (c * y1 - s * x1) / det; if (u >= -1e-6 && u <= 1 + 1e-6 && r > far) far = r; }); return [c * far, s * far]; });
+  const heart = Array.from({ length: 40 }, (_, i) => { const t = i * Math.PI / 20; return [16 * Math.sin(t) ** 3, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))]; });
+  return { plain: around([[-0.9, -1], [0.9, -1], [1, -0.9], [1, 0.9], [0.9, 1], [-0.9, 1], [-1, 0.9], [-1, -0.9]]),
+    all: [ring(40), fit(ring(10, i => i % 2 ? 0.5 : 1)), ring(4), fit(ring(3)), fit(heart), fit(ring(6)), [[-0.4, -1], [0.4, -1], [0.4, -0.4], [1, -0.4], [1, 0.4], [0.4, 0.4], [0.4, 1], [-0.4, 1], [-0.4, 0.4], [-1, 0.4], [-1, -0.4], [-0.4, -0.4]], fit(ring(5))].map(around) }; })();
+/** Fills a tile in its own shape, [k] of the way there from a plain one. Gives how much of the width it has across its middle. */
+function shape(p, tile, k, x, y, hw, hh) {
+  if (tile.shape == null) { tile.shape = p.shapes = ((p.shapes == null ? Math.floor(Math.random() * 8) : p.shapes) + 1) % OUTLINE.all.length; }      // in turn, so tiles near each other always differ
+  const a = OUTLINE.plain, b = OUTLINE.all[tile.shape]; g.beginPath(); for (let i = 0; i < 60; i++) g.lineTo(x + (a[i][0] + (b[i][0] - a[i][0]) * k) * hw, y + (a[i][1] + (b[i][1] - a[i][1]) * k) * hh); g.closePath(); g.fill();
+  return 1 + (b[0][0] - 1) * k;
+}
 function atkIcon(kind, x, y, size) {
   g.save(); g.translate(x - size / 2, y - size / 2); g.scale(size / 24, size / 24); g.lineCap = g.lineJoin = 'round';
   for (const l of ATTACKS[kind].layers) if (l.line) { g.strokeStyle = l.color; g.lineWidth = l.line; g.stroke(l.path); } else { g.fillStyle = l.color; g.fill(l.path, 'evenodd'); }
@@ -3832,7 +3882,12 @@ function drawBattle(p, now, hitY, y0, clock) {
   if (d.note && now < 5000) { g.font = F(600, 13); const w = Math.min(W - 20, g.measureText(d.note).width + 24); g.fillStyle = 'rgba(0,0,0,.72)'; rr(W / 2 - w / 2, y0 + 118, w, 28, 14); g.fillStyle = '#ffb37a'; g.fillText(d.note, W / 2, y0 + 137, W - 36); }
   drawStock(p, now, hitY, clock, F);
   if (p.extremeAt != null) drawDifficulty(clock - p.extremeAt, H * 0.4, F);
-  if (!shot) return;
+  if (p.wheel) drawWheel(p, now, clock, F);
+  if (shot) drawShot(p, shot, y0, clock, F);
+  if (p.pot) drawPotato(p, clock, F);
+}
+function drawShot(p, shot, y0, clock, F) {
+  const d = p.duel;
   const age = clock - shot.at, ox = W - 23, oy = y0 + 94, A = ATTACKS[shot.kind], FLY = 520, sx = shot.x, sy = shot.y;
   if (age < 420) { const q = age / 420; g.globalAlpha = 1 - q; g.strokeStyle = '#fff'; g.lineWidth = 5 * (1 - q) + 1; circle(sx, sy, BUBBLE + 34 * q, true); g.globalAlpha = 1; }
   const at = q => { const a = q * q, cx = W * 0.2, cy = (sy + oy) / 2; return [(1 - a) * (1 - a) * sx + 2 * (1 - a) * a * cx + a * a * ox, (1 - a) * (1 - a) * sy + 2 * (1 - a) * a * cy + a * a * oy]; };
@@ -3851,9 +3906,78 @@ function drawBattle(p, now, hitY, y0, clock) {
     g.font = F(800, Math.round(34 * k)); g.lineWidth = 7; g.strokeText(A.name + '!', W / 2, H * 0.57); g.fillStyle = '#e3b5ff'; g.fillText(A.name + '!', W / 2, H * 0.57);
     g.font = F(700, 15); g.lineWidth = 4; const to = 'Sent to ' + d.oppName; g.strokeText(to, W / 2, H * 0.57 + 26); g.fillStyle = '#fff'; g.fillText(to, W / 2, H * 0.57 + 26); g.globalAlpha = 1;
   }
+  if (shot.pick && clock >= shot.landsAt && clock < shot.landsAt + 1500) {      // a roulette: what it landed on
+    const q = clock - shot.landsAt, k = 1 + 0.6 * Math.pow(1 - Math.min(1, q / 180), 2), name = ATTACKS[shot.pick].name; g.globalAlpha = Math.min(1, (1500 - q) / 350); g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.7)';
+    g.font = F(700, 15); g.lineWidth = 4; g.strokeText('Roulette landed on', W / 2, H * 0.57 - 34); g.fillStyle = '#fff'; g.fillText('Roulette landed on', W / 2, H * 0.57 - 34);
+    g.font = F(800, Math.round(30 * k)); g.lineWidth = 7; g.strokeText(name, W / 2, H * 0.57); g.fillStyle = '#ffd23c'; g.fillText(name, W / 2, H * 0.57); g.globalAlpha = 1; }
   if (hit >= 0 && clock < shot.until) {      // while it runs, their picture carries its sign
-    g.fillStyle = '#1a0628'; circle(ox - 2, oy + 17, 10); g.strokeStyle = '#ff5ad0'; g.lineWidth = 1.5; circle(ox - 2, oy + 17, 10, true); atkIcon(shot.kind, ox - 2, oy + 17, 14);
+    g.fillStyle = '#1a0628'; circle(ox - 2, oy + 17, 10); g.strokeStyle = '#ff5ad0'; g.lineWidth = 1.5; circle(ox - 2, oy + 17, 10, true); atkIcon(shot.pick && clock >= shot.landsAt ? shot.pick : shot.kind, ox - 2, oy + 17, 14);
   }
+}
+/** The roulette wheel on the screen of whoever it was sent to: it turns, slows down, and stops with what is coming under the pointer. */
+function drawWheel(p, now, clock, F) {
+  const w = p.wheel, n = SLICES.length, seg = Math.PI * 2 / n, i = SLICES.indexOf(w.pick), q = Math.max(0, Math.min(1, (now - w.from) / (w.stop - w.from))), done = now - w.stop, r = Math.min(W * 0.36, H * 0.19), x = W / 2, y = Math.max(safeTop + 130 + r, H * 0.34);
+  const turn = -Math.PI / 2 - (i + 0.5) * seg - Math.PI * 2 * 6 * Math.pow(1 - q, 3), k = Math.max(0.01, eased((now - w.from) / 260)) * (done > 0 && done < 260 ? 1 + 0.07 * Math.sin(done / 260 * Math.PI) : 1);
+  g.save(); g.translate(x, y); g.scale(k, k); g.shadowColor = '#ffd23c'; g.shadowBlur = 22; g.fillStyle = '#1a0a0e'; circle(0, 0, r + 9); g.shadowBlur = 0;
+  g.save(); g.rotate(turn);
+  for (let j = 0; j < n; j++) {
+    g.fillStyle = done >= 0 && j === i ? (Math.floor(clock / 110) % 2 ? '#ffe27a' : '#c8940a') : j % 2 ? '#8f1526' : '#1d1114'; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r, j * seg, (j + 1) * seg); g.closePath(); g.fill(); g.strokeStyle = 'rgba(255,210,60,.7)'; g.lineWidth = 1.2; g.stroke();
+    g.save(); g.rotate((j + 0.5) * seg); g.translate(r * 0.76, 0); g.rotate(Math.PI / 2); atkIcon(SLICES[j], 0, 0, r * 0.27); g.restore(); }
+  g.restore();
+  g.strokeStyle = '#ffd23c'; g.lineWidth = 5; circle(0, 0, r + 5, true); g.fillStyle = '#ffd23c'; circle(0, 0, r * 0.2); g.fillStyle = '#7a5600'; circle(0, 0, r * 0.1);
+  g.fillStyle = '#fff'; g.strokeStyle = '#1a0a0e'; g.lineWidth = 3; g.beginPath(); g.moveTo(-13, -r - 20); g.lineTo(13, -r - 20); g.lineTo(0, -r + 8); g.closePath(); g.stroke(); g.fill(); g.restore();
+  if (done >= 0) { const f = 1 + 0.5 * Math.pow(1 - Math.min(1, done / 180), 2); g.textAlign = 'center'; g.lineJoin = 'round'; g.font = F(800, Math.round(32 * f)); g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 7; g.strokeText(ATTACKS[w.pick].name, x, y + r + 46); g.fillStyle = '#ffd23c'; g.fillText(ATTACKS[w.pick].name, x, y + r + 46); }
+}
+// ---- the hot potato: there is one in a match. While it lies on a screen, that player's score runs down. A finger can take it and fling it off
+// any edge, and then it comes down on the other player's screen. Every throw has a number, so none is taken twice.
+const POT_R = 36, POT_BURN = 200;      // its size, and the points it costs a second
+const potRest = (x, y, p) => { const top = safeTop + 150; return [Math.max(POT_R + 14, Math.min(W - POT_R - 60, x)), Math.max(top, Math.min(H * p.line - Math.min(H * 0.12, W / LANES * 1.2) - POT_R - 22, y))]; };
+function potLand(p, m) {
+  const d = p.duel, n = m.pot; if (!d || !d.potato || !d.live || !Number.isInteger(n) || n <= (d.potN || 0) || d.me.state !== 'playing' || d.them.state !== 'playing' || p.engine.finished) return;
+  const first = !p.potSeen, clock = performance.now(), far = Math.max(0, Math.min(1, +m.x || 0.5)), low = potRest(0, 1e9, p)[1], top = safeTop + 150, [tx, ty] = potRest(W * (0.15 + 0.6 * Math.random()), top + (low - top) * (0.1 + 0.8 * Math.random()), p); d.potN = n; p.potSeen = true;
+  const [fx, fy] = m.side === 'r' ? [-POT_R * 2, H * 0.3] : m.side === 'l' ? [W + POT_R * 2, H * 0.3] : [W * (1 - far), -POT_R * 2];      // thrown off the right side it comes in from the left, and so on; the rest comes over the top
+  p.pot = { state: 'fly', fx, fy, tx, ty, x: fx, y: fy, at: clock, last: clock, owed: 0, lost: 0, id: null, turn: 0, vx: 0, vy: 0, trail: [], pops: [], first };
+}
+/** Every frame: it flies, lies there and burns, or leaves. The inviting phone brings it into the match, on either screen by chance. */
+function potStep(p, now) {
+  const d = p.duel, e = p.engine, clock = performance.now(); if (!d.potato) return;
+  if (!d.live || d.them.state !== 'playing' || e.finished) { p.pot = null; return; }
+  if (d.host && !d.potN && !d.potOut && e.tiles.length && now > e.tiles[0].t + 4000) { d.potOut = true; if (Math.random() < 0.5) potLand(p, { pot: 1, x: 0.5 }); else { d.potN = 1; duelSend({ pot: 1, x: 0.5 }); } }
+  const q = p.pot; if (!q) return; const dt = Math.min(250, clock - q.last); q.last = clock;
+  if (q.state === 'fly') { const k = Math.min(1, (clock - q.at) / 520); q.x = q.fx + (q.tx - q.fx) * k; q.y = q.fy + (q.ty - q.fy) * k - Math.sin(k * Math.PI) * 60; q.turn = (1 - k) * 7; if (k >= 1) { q.state = 'lie'; q.at = clock; q.x = q.tx; q.y = q.ty; if (navigator.vibrate) navigator.vibrate(60); } }
+  else {
+    if (q.state === 'lie') { q.x += (q.tx - q.x) * Math.min(1, dt / 70); q.y += (q.ty - q.y) * Math.min(1, dt / 70); }
+    if (q.state === 'out') { q.x += q.vx * dt; q.y += q.vy * dt; q.turn += dt * 0.014; const side = q.x < -POT_R ? 'l' : q.x > W + POT_R ? 'r' : q.y < -POT_R ? 't' : q.y > H + POT_R ? 'b' : null; if (side) { p.pot = null; d.potN++; duelSend({ pot: d.potN, side, x: Math.max(0, Math.min(1, q.x / W)) }); return; } }
+    q.owed += POT_BURN * e.worth * dt / 1000; if (q.owed >= 20) { const cost = Math.min(e.score, Math.floor(q.owed)); q.owed -= Math.floor(q.owed); e.score -= cost; q.lost += cost; e.note(now); if (cost) q.pops.push({ at: clock, by: cost, x: (Math.random() - 0.5) * 40 }); }
+  }
+}
+/** A finger comes down: on the potato, it has it. Low on the screen a tile that is due in that lane goes first. */
+function potGrab(p, ev) {
+  const q = p.pot, x = ev.clientX, y = ev.clientY; if (!q || q.id != null || q.state === 'out' || Math.hypot(x - q.x, y - q.y) > POT_R + 18) return false;
+  const now = songNow(); if (y > H * p.line - Math.min(H * 0.12, W / LANES * 1.2) * 1.3 && p.engine.near(laneOf(flipOf(p, now) < 0 ? W - x : x), now, p.engine.greatWithin)) return false;
+  if (q.state === 'fly') q.at = performance.now(); q.state = 'held'; q.id = ev.pointerId; q.dx = q.x - x; q.dy = q.y - y; q.trail = [[ev.timeStamp, x, y]]; return true;
+}
+function potDrag(p, ev) { const q = p.pot; q.x = ev.clientX + q.dx; q.y = ev.clientY + q.dy; q.trail.push([ev.timeStamp, ev.clientX, ev.clientY]); while (q.trail.length > 2 && ev.timeStamp - q.trail[0][0] > 100) q.trail.shift(); }
+/** The finger lets go: moving, the potato flies on that way until it is off the screen; at rest, it stays, unless it was already at the edge. */
+function potThrow(p, ev, cut) {
+  const q = p.pot, [t0, x0, y0] = q.trail[0], ms = Math.max(8, ev.timeStamp - t0); q.id = null; let vx = (ev.clientX - x0) / ms, vy = (ev.clientY - y0) / ms, v = Math.hypot(vx, vy);
+  if (!cut && v < 0.45) { const edge = [[q.x, -1, 0], [W - q.x, 1, 0], [q.y, 0, -1], [H - q.y, 0, 1]].sort((a, b) => a[0] - b[0])[0]; if (edge[0] < 26) { [, vx, vy] = edge; v = 1; } }
+  if (cut || v < 0.45) { q.state = 'lie'; q.at = performance.now(); [q.tx, q.ty] = potRest(q.x, q.y, p); return; }
+  const go = Math.max(1.3, Math.min(4, v)) / v; q.vx = vx * go; q.vy = vy * go; q.state = 'out'; if (navigator.vibrate) navigator.vibrate(25);
+}
+const POTATO = [new Path2D('M-33 4C-36-14-20-27-2-26 14-31 33-18 34 0 36 17 20 27 4 25-12 31-31 22-33 4z'), new Path2D('M-14-9a3.500 2.300 0 1 0 .1 0zM9 7a4 2.500 0 1 0 .1 0zM17-12a3 2 0 1 0 .1 0zM-9 14a3 2 0 1 0 .1 0z')];
+function potatoAt(x, y, size, turn, clock) {
+  g.save(); g.translate(x, y); g.scale(size, size);
+  const glow = g.createRadialGradient(0, 0, 14, 0, 0, 62); glow.addColorStop(0, 'rgba(255,120,20,.75)'); glow.addColorStop(1, 'rgba(255,60,0,0)'); g.fillStyle = glow; circle(0, 0, 58 + 4 * Math.sin(clock * 0.012));
+  for (let k = 0; k < 7; k++) { const fx = -30 + k * 10, up = 26 + 16 * Math.abs(Math.sin(clock * 0.011 + k * 1.9)); for (const [c, f] of [['#ff5a1e', 1], ['#ffc53c', 0.55]]) { g.fillStyle = c; g.beginPath(); g.moveTo(fx - 9 * f, -8); g.quadraticCurveTo(fx - 7 * f, -20, fx + 3 * Math.sin(clock * 0.02 + k), -14 - up * f); g.quadraticCurveTo(fx + 8 * f, -20, fx + 9 * f, -8); g.fill(); } }
+  g.rotate(turn); g.fillStyle = '#b9793a'; g.fill(POTATO[0]); g.strokeStyle = '#6e3f14'; g.lineWidth = 3; g.stroke(POTATO[0]); g.fillStyle = '#7d4a1b'; g.fill(POTATO[1]); g.restore();
+}
+function drawPotato(p, clock, F) {
+  const q = p.pot, low = q.state === 'lie' && clock - q.at < 260 ? 1 + 0.18 * Math.sin((clock - q.at) / 260 * Math.PI) : 1; g.textAlign = 'center'; g.lineJoin = 'round';
+  if (q.state !== 'fly') { const edge = 0.22 + 0.12 * Math.sin(clock * 0.012); for (const x of [0, W]) { const red = g.createLinearGradient(x, 0, x ? W - 34 : 34, 0); red.addColorStop(0, `rgba(255,60,20,${edge})`); red.addColorStop(1, 'rgba(255,60,20,0)'); g.fillStyle = red; g.fillRect(x ? W - 34 : 0, 0, 34, H); } }      // burning: the sides of the screen glow
+  potatoAt(q.x, q.y, (q.state === 'held' ? 1.12 : 1) * low, q.turn, clock);
+  q.pops = q.pops.filter(o => clock - o.at < 700); g.font = F(800, 17); g.lineWidth = 4; for (const o of q.pops) { const k = (clock - o.at) / 700; g.globalAlpha = 1 - k; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText('-' + o.by, q.x + o.x, q.y - 48 - 44 * k); g.fillStyle = '#ff6b5a'; g.fillText('-' + o.by, q.x + o.x, q.y - 48 - 44 * k); } g.globalAlpha = 1;
+  if (q.first && q.state === 'lie') { g.font = F(800, 16); g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.8)'; const x = Math.max(105, Math.min(W - 105, q.x)); g.strokeText('Fling it off your screen!', x, q.y + 58); g.fillStyle = '#ffd9a0'; g.fillText('Fling it off your screen!', x, q.y + 58); }
 }
 // ---- the match
 const duelStats = p => { const e = p.engine; return { score: e.score, accuracy: e.accuracy, stars: e.stars, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps, life: Math.round(e.life), far: Math.min(100, Math.round(100 * e.resolved / Math.max(1, e.real))) }; };
@@ -3894,6 +4018,7 @@ async function duelLineUp(p) {
     else if (d.battle && !d.themBattle) { p.engine.strikes = []; d.note = d.oppName + ' has an older version: no attacks'; }
     else if (d.battle) { const known = Object.keys(ATTACKS).filter(k => (ATTACKS[k].since || 1) <= d.themBattle).sort(() => Math.random() - 0.5); p.engine.strikes.forEach((s, k) => { if (!known.includes(s.kind)) s.kind = known[k % known.length]; }); if (!p.engine.strikes.length) d.note = 'This song is too short for attacks'; }      // an older version of theirs does not know every attack
   }
+  if (d.potato && d.live && d.themBattle < 5) { d.potato = false; d.note = d.oppName + ' has an older version: no hot potato'; }
   if (d.ended || play !== p) return false;
   d.begun = true; return true;
 }
@@ -3903,7 +4028,7 @@ function duelGot(m) {
   d.lastAt = Date.now(); if (m.rm != null) { if (d.me.state !== 'playing') d.asked = m; return; }      // they are at the end already, and want a rematch
   if (m.left && (m.early || !d.begun) && !d.bot) return duelOff(d, false);      // they were gone before it began
   if (m.loaded && !d.bot && (+m.rate || 1) !== paceOf(p)) return duelOff(d, true, d.oppName + ' has an older version, without ' + (p.climb ? 'Speed Climb.' : '1.5x speed for 1v1s.'));
-  if (m.loaded) { d.themLoaded = true; d.themBattle = +m.atks || +m.battle || 0; } if (m.atk) battleHit(p, m.atk, m.n); if (m.go) d.go = true;
+  if (m.loaded) { d.themLoaded = true; d.themBattle = +m.atks || +m.battle || 0; } if (m.atk) battleHit(p, m.atk, m.n, m.pick); if (m.pot) potLand(p, m); if (m.go) d.go = true;
   if (Array.isArray(m.bars) && d.battle && !d.host && !d.begun && m.bars.length <= 40 && m.bars.every(b => Array.isArray(b) && Number.isFinite(b[0]) && typeof b[1] === 'string')) p.engine.strikes = m.bars.map(b => ({ t: b[0], kind: armsOf([b[1]])[0] || Object.keys(ATTACKS)[Math.floor(Math.random() * Object.keys(ATTACKS).length)], state: 0, at: 0 }));      // the inviting phone deals for both, so the two never get one at the same time
   if (m.s != null && d.them.state === 'playing') d.them.score = +m.s || 0;
   const state = m.dead ? 'dead' : m.left ? 'left' : m.done ? 'done' : m.end ? 'won' : null;
@@ -3982,14 +4107,14 @@ function rematch(p, d) {
     delete picking.again; shade(null); if (play === p) play = null; $('armsGo').textContent = 'Send invite'; $('pickSay').textContent = d.oppName + ' left the rematch screen. Your pick will be sent as an invite.'; };
   const start = (o, id) => {
     if (moved) return; moved = true; clearInterval(beat); const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
-    const next = { dir: d.dir.replace(/[^.]+$/, id), re: (d.re || 0) + 1, opp: d.opp, oppName: d.oppName, host: d.host, live: true, ch: d.ch, pc: d.pc, song: o.song.id, title: o.song.title, key: o.key, battle: d.battle, arms: o.arms, count: o.count,
+    const next = { dir: d.dir.replace(/[^.]+$/, id), re: (d.re || 0) + 1, opp: d.opp, oppName: d.oppName, host: d.host, live: true, ch: d.ch, pc: d.pc, song: o.song.id, title: o.song.title, key: o.key, battle: d.battle, arms: o.arms, count: o.count, potato: !!(d.battle && o.potato),
       me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(d.opp) };
     play = null; duelLoading = duelNext = next; duelWire(next); startPlay(o.song, diffOf(o.key)); };
   const agreed = () => { if (d.host && r.mine && r.theirs && !r.choose) { send({ rm: 'set' }); r.choose = true; draw(); } };
   const yes = () => { soundOn(); r.mine = true; r.said = ''; send({ rm: 1, n: r.round }); draw(); agreed(); };
   const no = said => { const back = r.mine ? 1 : 0; reset(); r.round++; r.said = said; send({ rm: 0, n: r.round, back }); home(); draw(); };
   /** This player has chosen. The other phone answers "go" when it can play that, and only then does either begin. */
-  const pick = (song, key, arms, count) => { soundOn(); r.sent = { song, key, arms, count, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }; r.said = ''; r.getting = false; if (!song.pushed) sync(); send({ rm: 'pick', id: r.sent.id, song: song.id, key, arms, count }); draw(); };
+  const pick = (song, key, arms, count, potato) => { soundOn(); r.sent = { song, key, arms, count, potato: !!potato, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }; r.said = ''; r.getting = false; if (!song.pushed) sync(); send({ rm: 'pick', id: r.sent.id, song: song.id, key, arms, count, potato: !!potato }); draw(); };
   const theirPick = async m => {
     if (myPick || !r.choose || typeof m.key !== 'string' || !/^[a-z0-9]{8,20}$/.test(m.id || '') || !/^[A-Za-z0-9_-]{1,64}$/.test(m.song || '')) return;
     if (document.hidden) { r.held = m; return; }      // looked at once this player is back
@@ -3999,7 +4124,7 @@ function rematch(p, d) {
       r.getting = true; send({ rm: 'getting' }); draw(); song = await bringSong(m.song, still); if (!still()) return; r.getting = false;
       if (song && document.hidden) { r.held = m; return; } }
     if (!song || !(((song.levels || {}).levels || {})[diffOf(m.key)] || []).length) { r.said = 'The song ' + d.oppName + ' chose is not on this phone yet.'; send({ rm: 'nosong' }); return draw(); }
-    send({ rm: 'go', id: m.id }); start({ song, key: m.key, arms: armsOf(m.arms), count: Math.max(0, Math.min(ATK_MOST, Math.round(+m.count) || 0)) }, m.id); };
+    send({ rm: 'go', id: m.id }); start({ song, key: m.key, arms: armsOf(m.arms), count: Math.max(0, Math.min(ATK_MOST, Math.round(+m.count) || 0)), potato: m.potato === true }, m.id); };
   const hear = m => {
     if (m.rm === 1) { if ((+m.n || 0) < r.round) return; r.theirs = true; r.no = false; r.said = ''; draw(); agreed(); }
     else if (m.rm === 0) { const asked = r.mine, had = r.theirs, chose = r.choose; r.round = Math.max(r.round, +m.n || 0); reset(); if (asked && !m.back) { r.no = true; r.said = d.oppName + ' declined the rematch.'; } else if (asked || had) r.said = d.oppName + (chose ? ' cancelled the rematch.' : ' took the rematch back.'); home(); draw(); }
@@ -4022,11 +4147,11 @@ function rematch(p, d) {
     const on = (id, f, wait = from) => { const b = $(id); if (b) b.onclick = () => { if (Date.now() - wait > 1000) f(); }; };      // no touch for a second, as with the button under it
     const shown = r.choose ? (r.chooseAt = r.chooseAt || Date.now() - 600) : r.chooseAt = 0;      // a second tap on Accept must not land on a choice
     on('rmYes', d.bot ? () => { soundOn(); r.choose = true; draw(); } : yes); on('rmNo', () => no('You declined the rematch.')); on('rmOff', () => no(''));
-    on('rmKeep', d.bot ? () => { soundOn(); play = null; botMatch(d.opp, p.song, d.key, d.battle, d.arms, d.count); } : () => pick(p.song, d.key, d.arms || [], d.count || 0), shown);
-    on('rmSong', () => { if (d.bot) { shade(null); play = null; } picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, climb: isClimb(d.key), ...(d.bot ? {} : { again: r }) }; showHome(); }, shown);
-    on('rmInvite', () => { shade(null); play = null; picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, climb: isClimb(d.key) }; duelSong(p.song, d.key, d.arms || [], d.count || 0); });
+    on('rmKeep', d.bot ? () => { soundOn(); play = null; botMatch(d.opp, p.song, d.key, d.battle, d.arms, d.count, d.potato); } : () => pick(p.song, d.key, d.arms || [], d.count || 0, d.potato), shown);
+    on('rmSong', () => { if (d.bot) { shade(null); play = null; } picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, potato: d.potato, climb: isClimb(d.key), ...(d.bot ? {} : { again: r }) }; showHome(); }, shown);
+    on('rmInvite', () => { shade(null); play = null; picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, climb: isClimb(d.key) }; duelSong(p.song, d.key, d.arms || [], d.count || 0, d.potato); });
     if (r.choose || (r.theirs && !r.mine)) at.scrollIntoView({ block: 'nearest' }); };
-  r.back = home; r.chosen = (song, key, arms, count) => { show('game'); pick(song, key, arms, count); };
+  r.back = home; r.chosen = (song, key, arms, count, potato) => { show('game'); pick(song, key, arms, count, potato); };
   // The app went to the back. Once agreed that is fine for a while: picking a music file or copying a link does it. Before that, this player's wish for a rematch goes.
   r.off = () => { if (r.gone || moved) return; if (r.choose && !r.sent) send({ rm: 'away' }); else if (r.mine) no(''); };
   r.on = () => { heard = Date.now(); if (r.gone || moved || !r.choose) return; send({ rm: 'back' }); const m = r.held; r.held = null; if (m) theirPick(m); };
