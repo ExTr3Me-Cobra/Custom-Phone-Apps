@@ -695,7 +695,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 182;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 183;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -4190,7 +4190,7 @@ function drawWheel(p, now, clock, F) {
 }
 // ---- the hot potato: there is one in a match. While it lies on a screen, that player's score runs down. A finger can take it and fling it off
 // any edge, and then it comes down on the other player's screen. Every throw has a number, so none is taken twice.
-const POT_R = 36, POT_TALL = 32, POT_BURN = 200;      // its size, half its height, and the points it costs a second
+const POT_R = 36, POT_TALL = 32, POT_BURN = 400;      // its size, half its height, and the points it costs a second
 const potRoom = p => [safeTop + 150, H * p.line - Math.min(H * 0.12, W / LANES * 1.2) - POT_R - 22];      // how high and how low it flies
 // Where it may lie: all of it between the middle of the screen and half a key's length above the line.
 const potBand = p => { const low = H * p.line - Math.min(H * 0.12, W / LANES * 1.2) * p.keySize * 0.5 - POT_TALL; return [Math.min(low, H * 0.5 + POT_TALL), low]; };
@@ -4228,7 +4228,7 @@ function potStep(p, now) {
   if (q.state !== 'fly' || clock - q.at > 520) {      // (half a second to see it coming)
     if (q.state === 'lie') { q.x += (q.tx - q.x) * Math.min(1, dt / 90); q.y += (q.ty - q.y) * Math.min(1, dt / 90); }
     if (q.state === 'out') { q.x += q.vx * dt; q.y += q.vy * dt; q.turn += (q.vx < 0 ? -1 : 1) * Math.hypot(q.vx, q.vy) * dt * 0.006; const side = q.x < -POT_R ? 'l' : q.x > W + POT_R ? 'r' : q.y < -POT_R ? 't' : q.y > H + POT_R ? 'b' : null; if (side) { p.pot = null; d.potN++; duelSend({ pot: d.potN, side, x: Math.max(0, Math.min(1, q.x / W)), y: Math.max(0, Math.min(1, q.y / H)), vx: q.vx / W, vy: q.vy / W }); return; } }
-    q.owed += POT_BURN * e.worth * dt / 1000; if (q.owed >= 20) { const cost = Math.min(e.score, Math.floor(q.owed)); q.owed -= Math.floor(q.owed); e.score -= cost; q.lost += cost; e.note(now); if (cost) q.pops.push({ at: clock, by: cost, x: (Math.random() - 0.5) * 40 }); }
+    q.owed += POT_BURN * e.worth * dt / 1000; if (q.owed >= POT_BURN / 10) { const cost = Math.min(e.score, Math.floor(q.owed)); q.owed -= Math.floor(q.owed); e.score -= cost; q.lost += cost; e.note(now); if (cost) q.pops.push({ at: clock, by: cost, x: (Math.random() - 0.5) * 40 }); }
   }
 }
 /** A finger comes down: on the potato, it has it. Low on the screen a tile that is due in that lane goes first. */
