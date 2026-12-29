@@ -1661,6 +1661,7 @@ def check_mailbox(threads: bool = True) -> float:
 
 PUSH_SITE = 'https://extr3me-cobra.github.io'     # who is sending, as the phone makers ask
 DUEL_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24})')
+PARTY_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})(?:\.([a-z0-9-]{1,24}))?\.([a-z0-9]{6,24})')      # a 1v1v1: the host, and one or two players
 FULL_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.json')
 FULL_AGAIN = 590                    # seconds before a player is told again that the same person found their inbox full
 PLAYER = re.compile(r'[a-z0-9-]{1,24}')
@@ -1797,35 +1798,38 @@ def check_push(top: list):
     check_challenges(folders)
     # The 1v1s. The first look after starting only notes what is there: nothing from before is announced.
     first = _PUSH['state'] is None
-    if not first and folders.get('duels') == _PUSH['duels_tree']:
+    trees = (folders.get('duels'), folders.get('parties'))
+    if not first and trees == _PUSH['duels_tree']:
         return
     old, new = _PUSH['state'] or {}, {}
     clean = True
-    for name, tree in (gh_dir('duels')[1] if 'duels' in folders else {}).items():
-        m = DUEL_NAME.fullmatch(name)
+    found = [(kind, name, tree) for kind in ('duels', 'parties') if kind in folders for name, tree in gh_dir(kind)[1].items()]
+    for kind, name, tree in found:
+        m = (DUEL_NAME if kind == 'duels' else PARTY_NAME).fullmatch(name)
         if not m:
             continue
-        was = old.get(name)
+        key = kind + '/' + name
+        was = old.get(key)
         if was and was['tree'] == tree:
-            new[name] = was
+            new[key] = was
             continue
         try:
-            now = push_duel(name, m.group(1), m.group(2), tree, was, first)
+            now = push_duel(kind, name, [who for who in m.groups()[:-1] if who], tree, was, first)
         except GitHubError:
             clean = False                       # GitHub got in the way: this 1v1 is looked at again next round
             if was:
-                new[name] = was
+                new[key] = was
             continue
         except Exception as e:  # noqa: BLE001 - one odd 1v1 in the library never stops the others
             log('a 1v1 could not be read:', type(e).__name__)
             now = {'tree': tree, 'files': {}, 'invite': {}, 'ready': {}}
         if now:
-            new[name] = now
+            new[key] = now
     cut = time.time() - 600
     for key in [k for k, at in _PUSH['said'].items() if at < cut]:
         del _PUSH['said'][key]
     _PUSH['invited'] = {who: [t for t in times if t > time.time() - 60] for who, times in _PUSH.get('invited', {}).items()}
-    _PUSH.update(state=new, duels_tree=folders.get('duels') if clean else None)
+    _PUSH.update(state=new, duels_tree=trees if clean else None)
     if not clean:
         _BOX['etag'] = None                     # looked at again on the next round, changed or not
 
@@ -1899,25 +1903,35 @@ def check_full(tree, first: bool) -> bool:
     return whole
 
 
-def push_duel(name: str, frm: str, to: str, tree: str, was, first: bool):
-    """Looks at one 1v1 that changed and tells the phones. Returns what is now known of it (None: not a 1v1 yet)."""
-    files = gh_dir('duels/' + name)[0]
+def push_duel(kind: str, name: str, seats: list, tree: str, was, first: bool):
+    """Looks at one 1v1 ([kind] 'duels') or 1v1v1 ('parties') that changed and tells the phones. [seats]: who sent it, then who is invited.
+    Returns what is now known of it (None: not a match yet)."""
+    path = kind + '/' + name
+    files = gh_dir(path)[0]
     if 'invite.json' not in files:
         return None
     now = {'tree': tree, 'files': files, 'invite': (was or {}).get('invite'), 'ready': dict((was or {}).get('ready', {}))}
     if not isinstance(now['invite'], dict):
-        doc = gh_read(f'duels/{name}/invite.json')[0]
+        doc = gh_read(path + '/invite.json')[0]
         now['invite'] = doc if isinstance(doc, dict) else {}
     inv = now['invite']
+    frm, tos = seats[0], seats[1:]
     song = str(inv.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(str(inv.get('key', '')).split('@')[0], '')
-    mode = {'battle': 'Battle 1v1', 'climb': 'Speed Climb 1v1'}.get(str(inv.get('mode')), '1v1')
-    names = {frm: str(inv.get('fromName') or frm)[:24], to: str(inv.get('toName') or to)[:24]}
+    mode = {'battle': 'Battle 1v1', 'climb': 'Speed Climb 1v1'}.get(str(inv.get('mode')), '1v1') + ('v1' if kind == 'parties' else '')
+
+    def called(who, viewer):                    # in a 1v1v1 each player has their own names for the others
+        if kind == 'parties':
+            names = inv.get('names') if isinstance(inv.get('names'), dict) else {}
+            own = names.get(viewer) if isinstance(names.get(viewer), dict) else {}
+            return str(own.get(who) or who)[:24]
+        return str(inv.get('fromName' if who == frm else 'toName') or who)[:24]
+
     became = []
-    for who in (frm, to):
+    for who in seats:
         sha = files.get(who + '.json')
         if sha == (was or {}).get('files', {}).get(who + '.json'):
             continue
-        doc = gh_read(f'duels/{name}/{who}.json')[0] if sha else None
+        doc = gh_read(f'{path}/{who}.json')[0] if sha else None
         ready = bool(isinstance(doc, dict) and doc.get('ready'))
         if ready and not now['ready'].get(who):
             became.append(who)
@@ -1925,18 +1939,20 @@ def push_duel(name: str, frm: str, to: str, tree: str, was, first: bool):
     if first:
         return now
     if _PUSH['state'] is not None:
-        _PUSH['state'][name] = now              # remembered before anything is sent, so nothing is ever sent twice
+        _PUSH['state'][path] = now              # remembered before anything is sent, so nothing is ever sent twice
     if not was:
-        times = _PUSH.setdefault('invited', {}).setdefault(to, [])
-        if len([t for t in times if t > time.time() - 60]) < INVITES_A_MINUTE:
-            times.append(time.time())
-            push_to(to, f'{names[frm]} invited you to a {mode}', song, 'duel-' + name)
+        for to in tos:
+            times = _PUSH.setdefault('invited', {}).setdefault(to, [])
+            if len([t for t in times if t > time.time() - 60]) < INVITES_A_MINUTE:
+                times.append(time.time())
+                push_to(to, f'{called(frm, to)} invited you to a {mode}', song, 'duel-' + name)
     for who in became:
-        other = to if who == frm else frm
-        if now['ready'].get(other) or time.time() - _PUSH['said'].get((name, who), 0) < READY_AGAIN:
-            continue                            # they are both there already, or it was said a moment ago
+        others = [o for o in seats if o != who and not now['ready'].get(o)]
+        if not others or time.time() - _PUSH['said'].get((name, who), 0) < READY_AGAIN:
+            continue                            # they are all there already, or it was said a moment ago
         _PUSH['said'][(name, who)] = time.time()
-        push_to(other, f'{names[who]} is ready for your {mode}', song + '. Open Cobra Keys and ready up.', 'duel-' + name)
+        for other in others:
+            push_to(other, f'{called(who, other)} is ready for your {mode}', song + '. Open Cobra Keys and ready up.', 'duel-' + name)
     return now
 
 

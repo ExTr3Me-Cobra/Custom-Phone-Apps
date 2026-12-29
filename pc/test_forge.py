@@ -1391,6 +1391,36 @@ def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, mon
     assert hub.get('push/key.json')['key'] == key                           # the key is made once
 
 
+def test_phones_are_told_about_1v1v1s(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    for who in ('puffy', 'luis', 'cobra'):
+        hub.put(f'push/subs/{who}/phone1.json', {**SUB, 'endpoint': 'https://fcm.googleapis.com/fcm/send/' + who})
+    forge.check_mailbox(threads=False)
+    told = lambda: sorted((a.rsplit('/', 1)[1], b) for a, b, _ in pushes)
+    # Both invited players are told, each with the name they know the host by.
+    d = 'parties/cobra.puffy.luis.abc1234/'
+    hub.put(d + 'invite.json', {'party': 1, 'names': {'puffy': {'cobra': 'Cobra'}, 'luis': {'cobra': 'Theron', 'puffy': 'Puffy'}, 'cobra': {'puffy': 'Puff'}}, 'title': 'Fuel', 'key': 'HARD', 'mode': 'battle'})
+    forge.check_mailbox(threads=False)
+    assert told() == [('luis', 'Theron invited you to a Battle 1v1v1'), ('puffy', 'Cobra invited you to a Battle 1v1v1')]
+    # One is ready: the other two hear of it. The second one: only the one still missing. The last one: nobody.
+    pushes.clear()
+    hub.put(d + 'puffy.json', {'ready': 1})
+    forge.check_mailbox(threads=False)
+    assert told() == [('cobra', 'Puff is ready for your Battle 1v1v1'), ('luis', 'Puffy is ready for your Battle 1v1v1')]
+    pushes.clear()
+    hub.put(d + 'luis.json', {'ready': 2})
+    forge.check_mailbox(threads=False)
+    assert told() == [('cobra', 'luis is ready for your Battle 1v1v1')]
+    hub.put(d + 'cobra.json', {'ready': 3})
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 1
+    # With a bot there is one invited player.
+    pushes.clear()
+    hub.put('parties/cobra.puffy.def5678/invite.json', {'party': 1, 'names': {'puffy': {'cobra': 'Cobra'}}, 'bots': ['bot:1'], 'title': 'Numb', 'key': 'NORMAL@climb', 'mode': 'climb'})
+    forge.check_mailbox(threads=False)
+    assert told() == [('puffy', 'Cobra invited you to a Speed Climb 1v1v1')]
+
+
 def test_a_phone_that_stopped_taking_notifications_is_forgotten(pc, fakes, hub, pushes, monkeypatch):
     pytest.importorskip('py_vapid')
     hub.put('push/subs/puffy/phone1.json', SUB)
