@@ -571,6 +571,35 @@ def load_audio(src: Path, tmp: Path):
     return np.ascontiguousarray(data[: data.size // 2 * 2].reshape(-1, 2).T)
 
 
+def silent_share(src: Path) -> float:
+    """How much of a song is silence, from 0 to 1: stretches of a second or more that stay under -50 dB. The short
+    gaps between notes are music and do not count. The web game measures it the same way (silentShare)."""
+    import numpy as np
+    raw = src.with_name('listen.f32')
+    try:
+        run_ffmpeg(['-i', str(src), '-t', str(MAX_SECONDS + 60), '-vn', '-map', '0:a:0', '-f', 'f32le', '-ac', '1', '-ar', '22050', str(raw)])
+        data = np.fromfile(raw, dtype='<f4')
+    finally:
+        raw.unlink(missing_ok=True)
+    step = 1102
+    n = data.size // step
+    if not n:
+        return 1.0
+    loud = np.sqrt(np.mean(np.square(data[: n * step].reshape(n, step)), axis=1)) >= 0.00316
+    edges = np.flatnonzero(np.concatenate(([True], loud, [True])))
+    runs = np.diff(edges) - 1                # how many quiet twentieths of a second lie between two loud ones
+    return float(runs[runs >= 20].sum()) / n
+
+
+def refuse_silence(song: Path):
+    """A song that is silent, or silent for more than half of it, is not taken."""
+    share = silent_share(song)
+    if share > 0.99:
+        raise RuntimeError('That song is completely silent.')
+    if share > 0.5:
+        raise RuntimeError(f'More than half of that song is silence ({round(share * 100)}%).')
+
+
 class Splitter:
     """Demucs, loaded once and kept ready."""
 
@@ -791,6 +820,7 @@ def run(job: Job):
             video, sources = found.get('id'), found.get('sources') or []
             job.say('Downloading the song', 0)
             song = download(found['url'], job.folder, job.say, job.m4a)
+        refuse_silence(song)
         if job.m4a:
             song = to_m4a(song, job.folder, job.say)
     doc = {'song': song.name, 'stems': [], 'split': job.split}

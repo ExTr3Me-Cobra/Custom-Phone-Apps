@@ -214,6 +214,7 @@ class Fakes:
 
     def __init__(self):
         self.downloads, self.ffmpeg, self.gives, self.fail_titles, self.sound = [], [], 'song.m4a', set(), {}
+        self.silent = 0.0
 
     def look(self, video):
         return {'id': video, 'title': 'Never Gonna', 'channel': 'Rick', 'duration': 212, 'url': 'https://www.youtube.com/watch?v=' + video}
@@ -238,6 +239,9 @@ class Fakes:
         self.ffmpeg.append(args)
         open(args[-1], 'wb').write(b'AAC made from ' + open(args[args.index('-i') + 1], 'rb').read())
 
+    def silent_share(self, song):
+        return self.silent
+
     def add_job(self, job):
         forge.JOBS[job.id] = job
         try:
@@ -256,6 +260,7 @@ def pc(tmp_path, monkeypatch):
     monkeypatch.setattr(forge, '_BOX', {'etag': None, 'repo_ok': None, 'active': set(), 'tries': {}, 'given_up': set(),
                                         'cleaned': time.time(), 'for': None, 'trouble': None})
     monkeypatch.setattr(forge, 'CONFLICT_PAUSE', 0)
+    monkeypatch.setattr(forge, 'silent_share', lambda song: 0.0)      # the made-up songs hold no real sound; measuring has its own test
     monkeypatch.setattr(forge, 'add_job', lambda job: forge.JOBS.setdefault(job.id, job))      # jobs just wait
 
     def no_network(*a, **k):
@@ -271,7 +276,7 @@ def pc(tmp_path, monkeypatch):
 @pytest.fixture
 def fakes(pc, monkeypatch):
     f = Fakes()
-    for name in ('look', 'search', 'download', 'run_ffmpeg', 'add_job'):
+    for name in ('look', 'search', 'download', 'run_ffmpeg', 'add_job', 'silent_share'):
         monkeypatch.setattr(forge, name, getattr(f, name))
     return f
 
@@ -912,6 +917,7 @@ def test_the_mailbox_with_the_real_queue_and_threads(pc, fakes, hub, monkeypatch
     monkeypatch.undo()
     monkeypatch.setenv('COBRA_FORGE_HOME', pc.folder)
     monkeypatch.setattr(forge, 'CONFLICT_PAUSE', 0)
+    monkeypatch.setattr(forge, 'silent_share', lambda song: 0.0)      # its song is made up
     monkeypatch.setattr(forge, 'github', hub)
     monkeypatch.setattr(forge, '_CLEAN', {'on': False, 'next': None, 'seen': None})     # only its own test clears out songs
     monkeypatch.setattr(forge, '_BOX', {'etag': None, 'repo_ok': None, 'active': set(), 'tries': {}, 'given_up': set(),
@@ -1716,3 +1722,39 @@ def test_a_battle_1v1_is_called_that_in_its_notifications(pc, fakes, hub, pushes
     hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 1})
     forge.check_mailbox(threads=False)
     assert [p[1] for p in pushes] == ['Cobra invited you to a Battle 1v1', 'Cobra is ready for your Battle 1v1']
+
+
+# ---- silence
+
+def tone_file(path, plan):
+    """A .wav made of (seconds, loudness) pieces."""
+    import numpy as np
+    parts = [np.sin(np.arange(int(sec * 22050)) * 0.12) * loud for sec, loud in plan]
+    with wave.open(str(path), 'wb') as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(22050)
+        w.writeframes((np.concatenate(parts) * 32767).astype('<i2').tobytes())
+    return path
+
+
+def test_silence_is_measured(tmp_path):
+    share = lambda plan: forge.silent_share(tone_file(tmp_path / 'a.wav', plan))
+    assert share([(20, 0)]) == 1
+    assert share([(20, 0.3)]) == 0
+    assert abs(share([(8, 0.3), (12, 0)]) - 0.6) < 0.02
+    assert abs(share([(12, 0.3), (8, 0)]) - 0.4) < 0.02
+    assert share([(0.1, 0.3), (0.6, 0)] * 30) == 0                 # gaps between notes are music
+    assert share([(20, 0.02)]) == 0                                # a quiet song is still a song
+    assert os.listdir(tmp_path) == ['a.wav']
+    for plan, word in (([(20, 0)], 'completely silent'), ([(8, 0.3), (12, 0)], '60%')):
+        with pytest.raises(RuntimeError, match=word):
+            forge.refuse_silence(tone_file(tmp_path / 'a.wav', plan))
+    forge.refuse_silence(tone_file(tmp_path / 'a.wav', [(12, 0.3), (8, 0)]))
+
+
+def test_a_mostly_silent_song_never_reaches_the_library(pc, fakes, hub):
+    fakes.silent = 0.7
+    hub.files['requests/rquiet1.json'] = json.dumps({'link': 'https://youtu.be/dQw4w9WgXcQ', 'by': 'Cobra', 'at': 1}).encode()
+    forge.check_mailbox(threads=False)
+    said = json.loads(hub.files['status/rquiet1.json'])
+    assert said['state'] == 'error' and 'silence (70%)' in said['error']
+    assert not [p for p in hub.files if p.startswith(('songs/', 'requests/'))]

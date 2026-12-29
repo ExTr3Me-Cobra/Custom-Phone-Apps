@@ -660,6 +660,8 @@ async function importPack(file) {
   if (doc.format !== 'cobra-keys-song' || !doc.levels || !doc.audio) throw new Error('not a Cobra Keys song file');
   const song = { id: String(doc.id || file.name), title: doc.title || file.name, artist: doc.artist || '', durationMs: doc.durationMs || 0,
     levels: doc.levels, audio: b64ToBytes(doc.audio).buffer, audioType: doc.audioType || 'audio/mp4', best: {}, added: Date.now() };
+  let heard = null; try { heard = await listenable(song.audio); } catch (e) {}
+  if (heard) heardEnough(heard.samples);
   const old = (await allSongs()).find(s => s.id === song.id);
   if (old && JSON.stringify(old.levels) === JSON.stringify(song.levels)) song.best = old.best || {};
   await putSong(song);
@@ -670,7 +672,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 153;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 154;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1426,6 +1428,19 @@ async function listenable(bytes) {
   }
   return { samples: out, durationMs };
 }
+/** How much of a sound is silence, from 0 to 1: stretches of a second or more that stay under -50 dB. The short gaps
+ *  between notes are music and do not count. The PC measures it the same way (silent_share in pc/forge.py). */
+function silentShare(samples) {
+  const step = RATE / 20, n = Math.floor(samples.length / step); if (!n) return 1;
+  let quiet = 0, run = 0; const close = () => { if (run >= 20) quiet += run; run = 0; };
+  for (let w = 0; w < n; w++) { let sum = 0; for (let i = w * step | 0, end = (w + 1) * step | 0; i < end; i++) sum += samples[i] * samples[i]; if (Math.sqrt(sum / step) < 0.00316) run++; else close(); }
+  close(); return quiet / n;
+}
+/** Refuses a song that is silent, or silent for more than half of it. */
+function heardEnough(samples, most = 0.5) {
+  const q = silentShare(samples); if (q > 0.99) throw new Error('it is completely silent');
+  if (q > most) throw new Error('more than half of it is silence (' + Math.round(q * 100) + '%)');
+}
 /** Makes the levels in the background, from the sound or from what was heard in it before. */
 function makeLevels(job, onProgress) {
   return new Promise((ok, no) => {
@@ -1457,6 +1472,7 @@ async function addSound(bytes, audioType, names, knownId, extra) {
   try { heard = await listenable(bytes); } catch (e) { throw new Error('this browser could not read its sound'); }
   if (heard.durationMs > MAX_MS) throw new Error('it is longer than 10 minutes');
   if (heard.durationMs < 10000) throw new Error('it is shorter than 10 seconds');
+  heardEnough(heard.samples, knownId ? 0.52 : 0.5);      // one from the library was already measured by the PC: no quarrel over a hair
   const id = knownId || await idOf(bytes);
   const made = await makeLevels({ samples: heard.samples, durationMs: heard.durationMs, themeText: names.title + '|' + names.artist + '|' + id },
     p => say('Making the levels for ' + names.title + ' (' + Math.round(p * 100) + '%)'));
