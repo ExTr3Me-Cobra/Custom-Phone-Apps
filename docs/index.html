@@ -462,7 +462,7 @@
   <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
   <div id="devBox" style="display:none;margin-top:18px">
   <label>Experiment</label>
-  <div class="dim">On the beat: levels where every tile is exactly on a beat of the song or halfway between two. A sound close to one of those spots gets its tile there, and any other sound gets none. With this on, every song's page has a button that makes a second, blue copy of the song with such levels. It is only on this phone, only you see it, and it changes nothing about the song itself.</div>
+  <div class="dim">On the beat: levels where every tile is exactly on a beat of the song, a half or a quarter. A sound close to one of those spots gets its tile there, and any other sound gets none. With this on, every song's page has a button that makes a second, blue copy of the song with such levels. It is only on this phone, only you see it, and it changes nothing about the song itself.</div>
   <button class="line" id="devSet" style="margin-top:10px;border-color:#3fa0ff;color:#8cc6ff"></button>
   </div>
   </div>
@@ -678,7 +678,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 168;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 169;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1201,7 +1201,7 @@ const boss = () => same(localStorage.who, 'Cobra');
 // - Accurate, SWITCHED OFF: the PC split the song into its instruments, and one level was made out of all of them (red copies). It took minutes and was
 //   only harder, not truer. Everything of it is still here (accurate, accRun, accAsk; [parts] in levels.js; handle_stems on the PC): ACCURATE = true
 //   brings it back, with accAsk's question when a song is added. Copies from then stay in the library, unseen.
-// - On the beat: every tile on a beat or halfway between two (onBeat; [strict] in levels.js). Its copies are blue and stay on this phone ([local]).
+// - On the beat: every tile on a beat, a half or a quarter (onBeat; [strict] in levels.js). Its copies are blue and stay on this phone ([local]).
 const ACCURATE = false;
 const isAcc = s => /-acc$/.test(typeof s === 'string' ? s : (s && s.id) || ''), isBeat = s => /-beat-acc$/.test(typeof s === 'string' ? s : (s && s.id) || ''), devOn = () => boss() && localStorage.beatDev === '1';
 const accOn = () => ACCURATE && devOn(), copyShown = s => !isAcc(s) || (isBeat(s) ? devOn() : accOn());
@@ -1558,7 +1558,7 @@ function accRun(songs) {
     busy = was && !!queue.length; $('add').disabled = busy; await homeAgain(); say(bad.join('\n')); };
   return (accLine = accLine.then(go, go));
 }
-/** The other experiment: makes (or makes again) the blue copy of a song, with every tile on a beat or halfway between two. Needs no PC. */
+/** The other experiment: makes (or makes again) the blue copy of a song, with every tile on a beat, a half or a quarter. Needs no PC. */
 async function onBeat(song, tell) {
   if (!devOn()) throw new Error('the experiment is switched off');
   if (isBeat(song)) { const base = (await allSongs()).find(x => x.id === song.id.slice(0, -9)); if (!base) throw new Error('the song it was made from is not on this phone any more'); song = base; }

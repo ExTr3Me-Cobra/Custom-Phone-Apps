@@ -614,13 +614,13 @@
     return out;
   }
 
-  /** Every spot a tile may be on in an "On the beat" level: each beat of the song and halfway between two, carried on
+  /** Every spot a tile may be on in an "On the beat" level: each beat of the song and the quarters between two, carried on
    *  evenly to the song's start and end. In whole ms, so that a tile is exactly on one. */
   function spotsOf(grid, durationMs) {
     var m = grid.length, all = [], i, t, step;
-    for (step = grid[1] - grid[0], t = grid[0] - step / 2; t >= 0; t -= step / 2) all.unshift(roundToInt(t));
-    for (i = 0; i < m; i++) { all.push(roundToInt(grid[i])); if (i + 1 < m) all.push(roundToInt((grid[i] + grid[i + 1]) / 2)); }
-    for (step = grid[m - 1] - grid[m - 2], t = grid[m - 1] + step / 2; t <= durationMs; t += step / 2) all.push(roundToInt(t));
+    for (step = grid[1] - grid[0], t = grid[0] - step / 4; t >= 0; t -= step / 4) all.unshift(roundToInt(t));
+    for (i = 0; i < m; i++) { all.push(roundToInt(grid[i])); if (i + 1 < m) for (var q = 1; q < 4; q++) all.push(roundToInt(grid[i] + (grid[i + 1] - grid[i]) * q / 4)); }
+    for (step = grid[m - 1] - grid[m - 2], t = grid[m - 1] + step / 4; t <= durationMs; t += step / 4) all.push(roundToInt(t));
     return all;
   }
   /** The place in spots of the one nearest to t. */
@@ -639,7 +639,7 @@
   // and then put together. Everything after that (how close tiles may be, the beat, lanes, holds, slides)
   // is the same as without, so each difficulty keeps its own pace.
   // Another experiment ("On the beat"): with strict, every tile, and every end of a hold or a slide, is exactly on a
-  // beat of the song or halfway between two. A sound close to such a spot gets its tile there; any other gets none.
+  // beat of the song, or a quarter, half or three quarters of the way to the next. A sound close to such a spot gets its tile there; any other gets none.
   function generateNotes(a, difficulty, durationMs, parts, strict) {
     if (DIFFICULTIES.indexOf(difficulty) < 0) throw new Error('Unknown difficulty: ' + difficulty);
     var EASY = difficulty === 'EASY', NORMAL = difficulty === 'NORMAL', HARD = difficulty === 'HARD', EXPERT = difficulty === 'EXPERT';
@@ -749,9 +749,9 @@
       var onSpot = [];
       for (j = 0; j < hits.length; j++) {
         var hit = hits[j], heardAt = timeOf(hit.frame), sp = spotNear(spots, heardAt);
-        var halfBeat = sp > 0 ? spots[sp] - spots[sp - 1] : spots[1] - spots[0];
-        // "Close" leaves out what is played in quarters or thirds of a beat: those are at least a third of a half beat away.
-        if (abs(spots[sp] - heardAt) > min(60, halfBeat * 0.28)) continue;
+        var quarter = sp > 0 ? spots[sp] - spots[sp - 1] : spots[1] - spots[0];
+        // "Close" leaves out what is played in thirds of a beat: that is a third of a quarter away from the nearest spot.
+        if (abs(spots[sp] - heardAt) > min(60, quarter * 0.28)) continue;
         hit.spot = sp;
         var same = onSpot.length ? onSpot[onSpot.length - 1] : null;
         if (same && same.spot === sp) { if (hit.strength > same.strength) onSpot[onSpot.length - 1] = hit; }
@@ -1066,7 +1066,7 @@
 
     // ---- The other difficulties take some of Expert's slides: Hard every second one, Normal every third,
     // Easy every fourth. A slide stands in place of the tiles that were there, with a clear gap either side.
-    // (On the beat, runs that quick do not exist: Expert takes all the slides of the usual Expert level, and each is put on the spots.)
+    // (On the beat, Expert takes all the slides of the usual Expert level, and each is put on the spots.)
     var oneIn = EXPERT ? 1 : (HARD ? 2 : (NORMAL ? 3 : 4));
     var slides = generateNotes(a, 'EXPERT', durationMs, parts).filter(function (x) { return x.to !== x.lane; });
     if (spots) slides = slides.map(function (x) {
