@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Cobra Keys</title>
+<meta name="description" content="Cobra Keys is a private rhythm game made for a group of friends: tap the falling tiles in time with the music.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -514,6 +515,7 @@
 </div>
 <div id="signin" class="screen">
   <h1 style="margin:18px 0 20px;line-height:0;flex:none"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:320px;height:auto;display:block;margin:0 auto"></h1>
+  <div style="line-height:1.45;margin-bottom:12px">A private music game made for a group of friends. It is not part of any other company, and it never asks for an email, a password or a payment.</div>
   <div class="dim">Sign in with the invite you were given. Opening the invite link fills this in for you.</div>
   <label>Name (up to 9 characters)</label><input id="nameIn" type="text" maxlength="9" autocapitalize="off" autocomplete="off">
   <label>Key (or paste the whole invite link)</label><input id="keyIn" type="text" style="-webkit-text-security:disc;text-security:disc" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
@@ -693,7 +695,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 180;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 181;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1126,10 +1128,11 @@ async function signIn(name, key, repoName) {
   if (repoName && repoName.trim()) localStorage.repo = repoName.trim(); else localStorage.removeItem('repo');
   await gh('', { key });
   localStorage.libKey = key; localStorage.who = name;
-  present().catch(() => {});
+  presentOnce();
 }
 /** Puts this player on everyone's list from the moment they sign in, by an empty card. One that is there already is never touched. */
 const present = () => putFile('people/' + me() + '.json', textBytes(JSON.stringify({ name: localStorage.who, proud: null, at: 0 })));
+const presentOnce = () => { const who = me(); if (localStorage.shownAs !== who) present().then(() => { localStorage.shownAs = who; }).catch(() => {}); };      // on opening too, for those who signed in before this and are still in the tutorial
 // ---------------------------------------------------------------- choosing a profile picture
 const pic = { img: null, zoom: 1, x: 0, y: 0, first: false, touches: new Map(), turn: 0 };
 function drawFace() {
@@ -5009,6 +5012,7 @@ async function boot() {
     try { await signIn(name, inv.get('key'), inv.get('repo')); } catch (e) { return showSignIn('Could not sign in: ' + e.message + '.'); }
   }
   if (!signedIn()) return showSignIn();
+  presentOnce();
   if (localStorage.faceAsk) return showFace(true);       // right after choosing a name: a profile picture
   if (localStorage.motionSeen && permNeeds().join() === 'move') await new Promise(ok => setTimeout(ok, 600));      // motion that was allowed before shows itself within a moment
   if (permNeeds().length) return showPerm();             // then what the phone has to allow: there is no way past without it
