@@ -716,7 +716,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 201;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 202;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1313,7 +1313,7 @@ async function sync() {
   syncing = true;
   try {
     await wipeOld();
-    const t = await tree(), local = await allSongs(), mine = new Map(local.map(x => [x.id, x]));
+    const local = await allSongs(), t = await tree(), mine = new Map(local.map(x => [x.id, x]));
     const gone = [];
     for (const x of local) {
       if (x.id.endsWith('-beat-acc')) { await dropSong(x.id); mine.delete(x.id); continue; }      // copies left by an experiment that is over
@@ -2437,9 +2437,12 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 // ---------------------------------------------------------------- drawing
 let W = 0, H = 0, DPR = 1;
 // How sharp the game is drawn, as a share of the screen's own sharpness. It only comes down when the phone cannot
-// keep up with its own screen (see keepPace), and stays down until the app is opened again.
+// keep up with its own screen (see keepPace). Where that is not enough the game is drawn plainly: the same board, with
+// fewer sparks and no glow. What a phone turned out to need is remembered for three days, then it is tried again.
 const SHARP = [1, 0.8, 0.65, 0.5];
-let sharp = Math.min(SHARP.length - 1, +sessionStorage.sharp || 0), pace = { tried: null, stuck: false };
+const paceKept = (() => { const k = stored('paceKept', null); return k && Date.now() - k.at < 3 * 864e5 && Date.now() >= k.at ? k : null; })();
+let sharp = Math.min(SHARP.length - 1, +sessionStorage.sharp || (paceKept && +paceKept.sharp) || 0), plainly = !!(paceKept && paceKept.plain), pace = { tried: null, stuck: false, full: false };
+const glowOf = n => plainly ? 0 : n, fewer = (n, less) => plainly ? less : n;
 function resize() {
   DPR = Math.min(3, window.devicePixelRatio || 1) * SHARP[sharp];
   W = canvas.clientWidth; H = canvas.clientHeight;
@@ -2461,17 +2464,20 @@ function boostColor(clock, tileT, deep) {
 /** Holds the game to the phone's own top rate (the highest it has ever been seen to redraw at). Every two seconds
  *  of play the pictures drawn are counted. Short of the top rate, the game is drawn a step less sharp, which is
  *  what costs a phone the most. If that did not help, something outside the game holds the rate down (a battery
- *  saver, the browser): the sharpness is put back and left alone. */
+ *  saver, the browser): the sharpness is put back and left alone. A phone that is then still short of 60 has the trimmings
+ *  taken away, and gets them back if that did not help either. */
 function keepPace(p, clock) {
   const f = p.pace || (p.pace = { last: clock, n: 0, sum: 0, skip: 2 }), gap = clock - f.last; f.last = clock;
   if (gap > 0 && gap < 250) { f.n++; f.sum += gap; }
   if (f.sum < 2000) return;
   const fps = f.n * 1000 / f.sum, top = phone.hzMax || 60; f.n = 0; f.sum = 0;
   if (f.skip > 0) { f.skip--; return; }      // the first seconds of a song, and the ones after a change, are not judged
-  const set = to => { sharp = to; sessionStorage.sharp = to; resize(); f.skip = 1; };
-  if (fps >= top * 0.93) { pace.tried = null; return; }
-  if (pace.tried) { const t = pace.tried; pace.tried = null; if (fps < t.fps * 1.08) { pace.stuck = true; set(t.was); } return; }
+  const note = () => { if (sharp || plainly) keep('paceKept', { sharp, plain: plainly, at: paceKept ? paceKept.at : Date.now() }); else localStorage.removeItem('paceKept'); };
+  const set = to => { sharp = to; sessionStorage.sharp = to; resize(); f.skip = 1; }, bare = to => { plainly = to; f.skip = 1; };
+  if (pace.tried) { const t = pace.tried; pace.tried = null; if (fps < top * 0.93 && fps < t.fps * (t.plain ? 1.04 : 1.08)) { if (t.plain) { pace.full = true; bare(false); } else { pace.stuck = true; set(t.was); } note(); return; } note(); }
+  if (fps >= top * 0.93) return;
   if (!pace.stuck && sharp < SHARP.length - 1) { pace.tried = { was: sharp, fps }; set(sharp + 1); }
+  else if (!plainly && !pace.full && fps < Math.min(60, top) * 0.9) { pace.tried = { plain: true, fps }; bare(true); }
 }
 function frame() {
   const p = play; if (!p || p.paused || p.over) return;
@@ -2536,11 +2542,11 @@ function draw(p, now) {
     const fade = Math.min(1, Math.max(0, (now - e.goldFrom) / 400)), end = Math.min(1, (e.goldUntil - now) / 600);
     const both = boost ? e.mult : 0;      // gold together with x2 or x4: each pair has a look of its own
     g.globalAlpha = (both >= 4 ? 0.42 + 0.14 * Math.sin(clock * 0.006) : 0.8) * fade * end; g.fillStyle = gb; g.fillRect(0, 0, W, H);
-    for (let k = 0; k < 26; k++) {
+    for (let k = 0, all = fewer(26, 9); k < all; k++) {
       const sx = (k * 97.3 + 13) % W, sy = H - ((clock * (0.05 + (k % 5) * 0.02) + k * 131) % (H + 40)), tw = 0.5 + 0.5 * Math.sin(clock * 0.008 + k);
       g.globalAlpha = 0.85 * tw * fade * end; g.fillStyle = both ? hsv((k * 47 + clock * 0.15) % 360, 0.55, 1) : '#fff6c8'; g.beginPath(); g.arc(sx, sy, 1.5 + (k % 3), 0, 6.3); g.fill();
     }
-    if (both === 2) {      // gold with x2 (x4 in all): ribbons of rainbow light sweep slantwise across the gold
+    if (plainly) {} else if (both === 2) {      // gold with x2 (x4 in all): ribbons of rainbow light sweep slantwise across the gold
       g.save(); g.globalCompositeOperation = 'lighter'; g.translate(W / 2, H / 2); g.rotate(-0.5);
       const span = Math.hypot(W, H);
       for (let k = 0; k < 3; k++) {
@@ -2656,7 +2662,7 @@ function draw(p, now) {
         if (o.t > tile.t) stop = Math.max(stop, hitY - (o.t - now) * pxPerMs + tall); else if (o.slide && o.t + o.hold > tile.t) stop = 1e4; }
       if (stop > H) continue;
       g.save(); g.beginPath(); g.rect(-W, stop, W * 3, H * 2 - stop); g.clip();
-      for (let k = 6; k > 0; k--) { g.save(); g.translate(0, -k * 42 * pxPerMs); one(tile, (0.62 - 0.08 * k) * lit, true); g.restore(); }
+      for (let k = 6; k > 0; k -= fewer(1, 2)) { g.save(); g.translate(0, -k * 42 * pxPerMs); one(tile, (0.62 - 0.08 * k) * lit, true); g.restore(); }
       g.restore();
     }
   }
@@ -2677,7 +2683,7 @@ function draw(p, now) {
       g.strokeStyle = GOLD(1 - q); g.lineWidth = 5 * (1 - q) + 1; circle(cx, hitY, bigH * (0.4 + 0.95 * out), true);
       g.strokeStyle = WHITE(0.8 * (1 - q)); g.lineWidth = 2; circle(cx, hitY, bigH * (0.3 + 0.6 * out), true);
       g.lineWidth = 3;
-      for (let k = 0; k < 10; k++) {
+      for (let k = 0; k < 10; k += fewer(1, 3)) {
         const a = (k * 36 + 12) * Math.PI / 180, r0 = bigH * (0.5 + 1.05 * out), r1 = r0 + bigH * 0.3 * (1 - q);
         g.strokeStyle = k % 2 ? WHITE(1 - q) : GOLD(1 - q);
         g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, hitY + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, hitY + Math.sin(a) * r1); g.stroke();
@@ -2710,14 +2716,14 @@ function draw(p, now) {
       // The trail: a soft gold haze above the bar, and glitter that twinkles and thins out the further behind it is.
       const haze = g.createLinearGradient(0, y - TRAIL, 0, y); haze.addColorStop(0, 'rgba(255,210,60,0)'); haze.addColorStop(1, 'rgba(255,210,60,.3)');
       g.globalAlpha = fadeOut; g.fillStyle = haze; g.fillRect(0, y - TRAIL, W, TRAIL);
-      for (let k = 0; k < 110; k++) {
+      for (let k = 0, all = fewer(110, 26); k < all; k++) {
         const life = ((clock * (0.00045 + (k % 7) * 0.00009) + k * 0.137) % 1), back = life * life * TRAIL;      // 0 at the bar, TRAIL far behind
         const gx = ((k * 53.7 + 11) % W + Math.sin(clock * 0.004 + k) * 6 + W) % W, tw = 0.45 + 0.55 * Math.sin(clock * 0.02 + k * 2.1), size = (1 - life * 0.7) * (1.6 + (k % 4) * 1.1);
         g.globalAlpha = fadeOut * Math.min(1, (1 - life) * 1.5) * Math.max(0, tw); g.fillStyle = k % 3 ? '#ffe27a' : '#fff8d6';
         if (k % 5 === 0) { g.fillRect(gx - size * 1.6, y - back - 0.6, size * 3.2, 1.2); g.fillRect(gx - 0.6, y - back - size * 1.6, 1.2, size * 3.2); }      // a four-point glint
         else { g.beginPath(); g.arc(gx, y - back, size, 0, 6.3); g.fill(); }
       }
-      g.globalAlpha = fadeOut; g.shadowColor = '#ffd23c'; g.shadowBlur = 22 * pulse;
+      g.globalAlpha = fadeOut; g.shadowColor = '#ffd23c'; g.shadowBlur = glowOf(22 * pulse);
       const bar = g.createLinearGradient(0, 0, W, 0), sh = (clock * 0.0012) % 1;
       bar.addColorStop(0, '#b8860b'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#e6b422'); bar.addColorStop(sh, '#fff3b0'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#e6b422'); bar.addColorStop(1, '#b8860b');
       g.fillStyle = bar; g.fillRect(0, y - THICK / 2, W, THICK); g.shadowBlur = 0;
@@ -2736,7 +2742,7 @@ function draw(p, now) {
   g.fillStyle = key; g.fillRect(0, y0, W * Math.max(0, Math.min(1, now / p.totalMs)), 3);
   if (e.goldAt != null) {      // a gold mark on the song's progress line, where the gold bar comes
     const gx = W * Math.max(0, Math.min(1, e.goldAt / p.totalMs)); g.fillStyle = e.goldState === 2 ? 'rgba(245,213,71,.35)' : '#f5d547';
-    g.shadowColor = '#f5d547'; g.shadowBlur = e.goldState === 0 ? 6 : 0; g.fillRect(gx - 1.5, y0 - 1, 3, 9); g.shadowBlur = 0;
+    g.shadowColor = '#f5d547'; g.shadowBlur = glowOf(e.goldState === 0 ? 6 : 0); g.fillRect(gx - 1.5, y0 - 1, 3, 9); g.shadowBlur = 0;
   }
   g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '800 34px -apple-system,Roboto,sans-serif';
   g.fillText(String(e.score), W / 2, y0 + 46);
@@ -2766,7 +2772,7 @@ function draw(p, now) {
     if (d.live) {
       g.fillStyle = col; g.fillRect(Math.min(mid, mx), y0 + by - 4, Math.abs(mx - mid), 8);
       g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(mid - 1, y0 + by - 7, 2, 14);
-      g.shadowColor = col; g.shadowBlur = 10; g.fillStyle = '#fff'; g.beginPath(); g.arc(mx, y0 + by, 7, 0, 6.3); g.fill(); g.shadowBlur = 0;
+      g.shadowColor = col; g.shadowBlur = glowOf(10); g.fillStyle = '#fff'; g.beginPath(); g.arc(mx, y0 + by, 7, 0, 6.3); g.fill(); g.shadowBlur = 0;
     } else { g.fillStyle = '#a9b8b0'; g.font = '600 11px -apple-system,Roboto,sans-serif'; g.fillText((p.duel && p.duel.battle ? 'No live link: no attacks, scores compared at the end' : 'No live link: scores are compared at the end'), mid, y0 + by + 4); }
     [[d.imgMe, 23, '#2ee66b'], [d.imgThem, W - 23, p.ghost ? '#dfe9ff' : '#ff5a3c']].forEach(([img, cx, ring]) => {
       g.save(); if (p.ghost && cx > mid) g.globalAlpha = 0.7; g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.closePath(); g.fillStyle = '#0a0f0c'; g.fill(); g.clip();
@@ -2850,7 +2856,7 @@ function drawWater(p, now, top, clock) {
     g.fillStyle = ray; g.beginPath(); g.moveTo(at - wide, y + 8); g.lineTo(at + wide, y + 8); g.lineTo(at + wide * 2.6 - 60, H); g.lineTo(at - wide * 2.6 - 60, H); g.fill();
   }
   g.restore();
-  for (let k = 0; k < 26; k++) {      // bubbles
+  for (let k = 0, all = fewer(26, 9); k < all; k++) {      // bubbles
     const speed = 0.05 + (k % 5) * 0.022, size = 2.5 + (k * 7 % 9), by = H - ((clock * speed + k * 173) % (H + 40)); if (by < y + size + 8) continue;
     const bx = (k * 71.3 + 20) % W + Math.sin(clock * 0.002 + k * 2.3) * 9; g.strokeStyle = 'rgba(210,242,255,.6)'; g.lineWidth = 1.4; circle(bx, by, size, true); g.fillStyle = 'rgba(255,255,255,.65)'; circle(bx - size * 0.35, by - size * 0.35, Math.max(0.8, size * 0.2));
   }
@@ -4226,7 +4232,7 @@ function drawStrikes(p, now, hitY, pxPerMs, clock) {
     const fade = s.state === 2 ? Math.max(0, 1 - (now - s.t - e.strikeWithin) / 300) : 1; if (!fade) continue;
     const haze = g.createLinearGradient(0, y - 110, 0, y); haze.addColorStop(0, 'rgba(170,60,255,0)'); haze.addColorStop(1, 'rgba(170,60,255,.36)');
     g.globalAlpha = fade; g.fillStyle = haze; g.fillRect(0, y - 110, W, 110);
-    g.shadowColor = ATK_COLOR; g.shadowBlur = 18; const bar = g.createLinearGradient(0, 0, W, 0), sh = clock * 0.0014 % 1;
+    g.shadowColor = ATK_COLOR; g.shadowBlur = glowOf(18); const bar = g.createLinearGradient(0, 0, W, 0), sh = clock * 0.0014 % 1;
     bar.addColorStop(0, '#6a1fb0'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#a63df0'); bar.addColorStop(sh, '#f6e0ff'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#a63df0'); bar.addColorStop(1, '#6a1fb0');
     g.fillStyle = bar; g.fillRect(0, y - 6, W, 12); g.shadowBlur = 0;
     g.strokeStyle = 'rgba(240,215,255,.9)'; g.lineWidth = 1.6;      // sparks that jump along the bar, drawn afresh a dozen times a second
@@ -4316,7 +4322,7 @@ function drawShot(p, shot, y0, clock, F) {
 function drawWheel(p, now, clock, F) {
   const w = p.wheel, n = SLICES.length, seg = Math.PI * 2 / n, i = SLICES.indexOf(w.pick), q = Math.max(0, Math.min(1, (now - w.from) / (w.stop - w.from))), done = now - w.stop, r = Math.min(W * 0.36, H * 0.17), x = W / 2, y = safeTop + (p.duel && p.duel.party ? 136 : 112);
   const turn = Math.PI / 2 - (i + 0.5) * seg - Math.PI * 2 * 6 * Math.pow(1 - q, 3), k = Math.max(0.01, eased((now - w.from) / 260)) * (done > 0 && done < 260 ? 1 + 0.07 * Math.sin(done / 260 * Math.PI) : 1);
-  g.save(); g.beginPath(); g.rect(0, y, W, H); g.clip(); g.translate(x, y); g.scale(k, k); g.shadowColor = '#ffd23c'; g.shadowBlur = 22; g.fillStyle = '#1a0a0e'; circle(0, 0, r + 9); g.shadowBlur = 0;
+  g.save(); g.beginPath(); g.rect(0, y, W, H); g.clip(); g.translate(x, y); g.scale(k, k); g.shadowColor = '#ffd23c'; g.shadowBlur = glowOf(22); g.fillStyle = '#1a0a0e'; circle(0, 0, r + 9); g.shadowBlur = 0;
   g.save(); g.rotate(turn);
   for (let j = 0; j < n; j++) {
     g.fillStyle = done >= 0 && j === i ? (Math.floor(clock / 110) % 2 ? '#ffe27a' : '#c8940a') : j % 2 ? '#8f1526' : '#1d1114'; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r, j * seg, (j + 1) * seg); g.closePath(); g.fill(); g.strokeStyle = 'rgba(255,210,60,.7)'; g.lineWidth = 1.2; g.stroke();
@@ -5005,7 +5011,7 @@ const PLACE = { 1: ['#fff3b0', '#ffc91f', '#c98a00', '#4a3300'], 2: ['#ffffff', 
 /** A medal with a place on it: gold, silver or bronze. */
 function placeBadge(n, x, y, size, F) {
   const [hi, mid, low, ink] = PLACE[n], w = 84 * size, h = 40 * size; g.save(); g.translate(x, y); const f = g.createLinearGradient(0, -h / 2, 0, h / 2); f.addColorStop(0, hi); f.addColorStop(0.45, mid); f.addColorStop(1, low);
-  g.shadowColor = mid; g.shadowBlur = 14 * size; g.fillStyle = f; rr(-w / 2, -h / 2, w, h, h / 2); g.shadowBlur = 0; g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 2 * size; g.beginPath(); g.roundRect(-w / 2 + 2 * size, -h / 2 + 2 * size, w - 4 * size, h - 4 * size, h / 2); g.stroke();
+  g.shadowColor = mid; g.shadowBlur = glowOf(14 * size); g.fillStyle = f; rr(-w / 2, -h / 2, w, h, h / 2); g.shadowBlur = 0; g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 2 * size; g.beginPath(); g.roundRect(-w / 2 + 2 * size, -h / 2 + 2 * size, w - 4 * size, h - 4 * size, h / 2); g.stroke();
   g.textAlign = 'center'; g.fillStyle = ink; g.font = F(900, Math.round(25 * size)); g.fillText(placeWord(n), 0, 9 * size); g.restore();
 }
 const cornerOf = (side, y0) => [side === 'l' ? 36 : W - 36, y0 + 110];
@@ -5039,6 +5045,7 @@ function eyeAsk(d, src, from, on, send, direct) {
   if (!q) { if (src.seat == null) src.seat = d.seat; q = src.eyes = { side: new Set(direct ? [from] : []), who: new Map(), at: new Map(), touch: [], timer: 0 }; q.timer = setInterval(() => {
     const t = Date.now(); for (const [who, at] of q.who) if (t - at > 4000) q.who.delete(who);
     if (d.ended || src.over || !q.who.size) { clearInterval(q.timer); src.eyes = null; return; }
+    if (plainly && (q.turn = !q.turn)) return;      // a phone that has it hard already tells it half as often
     if ([...q.who.keys()].some(who => { const l = eyeWay(d, who); return l && l.bufferedAmount > EYE_FULL; })) return;
     const v = eyePack(src, q); if (v) for (const who of q.who.keys()) { const side = d.side && d.side.ch, s = JSON.stringify({ v, f: src.seat, t: who }); if (src.seat === d.seat && q.side.has(who) && side && side.readyState === 'open') try { side.send(s); continue; } catch (e) {} send({ v }, who); } }, EYE_MS); }
   if (on === 2 || !q.who.has(from)) { q.sent = {}; q.fresh = true; q.toldAt = 0; q.ids = new Map(); q.next = 1; q.times = new Map(); q.spark = src.engine.sparks.length; }
