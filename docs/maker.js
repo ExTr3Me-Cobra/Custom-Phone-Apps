@@ -10,7 +10,7 @@ self.onmessage = ev => {
     }
     // An experiment: the song's instruments, each listened to by itself, then put together into one level.
     const stems = (m.stems || []).map((st, i) => CobraLevels.analyze(st, p => self.postMessage({ progress: p, part: i + 1, parts: m.stems.length })));
-    const doc = CobraLevels.makeDoc(analysis, m.durationMs, m.themeText, stems, m.strict);
+    const doc = CobraLevels.makeDoc(analysis, m.durationMs, m.themeText, stems, m.beats);
     self.postMessage({ done: true, doc, analysis });
   } catch (e) {
     self.postMessage({ error: String(e && e.message || e) });

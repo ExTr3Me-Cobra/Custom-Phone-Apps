@@ -273,15 +273,59 @@
       var born = total - 1 - (total - 1 - trunc(s2 / RING_NOTES) + RING_STEPS) % RING_STEPS;
       ring[born] = min(ring[born], -2 - ringLast[s2]);
     }
+    var sung = tuneOf(samples, flux[0], total);
     if (onProgress) onProgress(1);
     // (bright[1] holds how long each note rings, not a brightness: see above.)
-    return { hopMs: f(f(HOP * 1000) / sampleRate), flux: flux, bright: bright, energy: energy, size: total };
+    return { hopMs: f(f(HOP * 1000) / sampleRate), flux: flux, bright: bright, energy: energy, size: total, tune: sung.tune, clear: sung.clear };
   }
 
   // ------------------------------------------------------------------ LevelGenerator.kt
 
   var LANES = 4;
   var DIFFICULTIES = ['EASY', 'NORMAL', 'HARD', 'EXPERT'];
+
+  /**
+   * Which note starts at each new sound (generator 2.0): the spectrum just after it, less what was already sounding just before, is matched with the
+   * overtones of every note from E2 to E6. tune[step] is that note (as a MIDI number, in half semitones) and clear[step] how far it stands out from the
+   * rest: about 1 for a drum, 3 and more for a clean note. Both are 0 where no sound starts.
+   */
+  function tuneOf(samples, rise, total) {
+    var LONG = 3072, SIZE = 4096, FROM = 40, STEPS = 97, HARM = 12;
+    var tune = new Float32Array(total), clear = new Float32Array(total);
+    var re = new Float32Array(SIZE), im = new Float32Array(SIZE), win = new Float32Array(LONG), up = new Float32Array(SIZE / 2), was = new Float32Array(SIZE / 2);
+    var i, k, j, h;
+    for (i = 0; i < LONG; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * (i + 0.5) / LONG);
+    var bins = [];
+    for (j = 0; j < STEPS; j++) { var hz = 440 * Math.pow(2, (FROM + j / 2 - 69) / 12), row = []; for (h = 1; h <= HARM; h++) row.push(hz * h * SIZE / SAMPLE_RATE); bins.push(row); }
+    var fits = new Float32Array(STEPS);
+    for (var x = 3; x < total - 3; x++) {
+      var v = rise[x - 1] + 2 * rise[x] + rise[x + 1];
+      if (v <= 0 || v < rise[x - 2] + 2 * rise[x - 1] + rise[x] || v <= rise[x] + 2 * rise[x + 1] + rise[x + 2]) continue;
+      var at = x * HOP + FRAME / 2, a0 = at, b0 = at - 384 - LONG;
+      re.fill(0); im.fill(0);
+      for (i = 0; i < LONG; i++) { re[i] = a0 + i < samples.length ? samples[a0 + i] * win[i] : 0; im[i] = b0 + i >= 0 ? samples[b0 + i] * win[i] : 0; }
+      fft(re, im);      // two sounds in one go: their spectra come apart by symmetry
+      for (k = 1; k < SIZE / 2; k++) {
+        var r2 = re[SIZE - k], i2 = im[SIZE - k];
+        up[k] = Math.sqrt(Math.sqrt((re[k] + r2) * (re[k] + r2) + (im[k] - i2) * (im[k] - i2)));
+        was[k] = Math.sqrt(Math.sqrt((im[k] + i2) * (im[k] + i2) + (re[k] - r2) * (re[k] - r2)));
+      }
+      var top = 0, best = -1, sum = 0;
+      for (j = 0; j < STEPS; j++) {
+        var fit = 0, w = 1;
+        for (h = 0; h < HARM; h++) {
+          k = Math.round(bins[j][h]); if (k > SIZE / 2 - 12) break;
+          var peak = Math.max(up[k - 1], up[k], up[k + 1]), old = Math.max(was[k - 1], was[k], was[k + 1]);
+          var floor = (up[k - 8] + up[k - 6] + up[k + 6] + up[k + 8]) / 4;      // a drum fills the spectrum evenly: only what stands out from its surroundings counts
+          fit += w * Math.max(0, Math.min(peak - old * 0.9, peak - floor * 1.15)); w *= 0.88;
+        }
+        fits[j] = fit; sum += fit; if (fit > top) { top = fit; best = j; }
+      }
+      if (best < 0 || sum <= 0) continue;
+      tune[x] = FROM + best / 2; clear[x] = Math.min(20, top / (sum / STEPS));
+    }
+    return { tune: tune, clear: clear };
+  }
 
   // tempo, beats and bar depend only on the analysis; generate asks for them once per difficulty (and once
   // more for Expert's slides), so the answers are kept. This changes no result, only the time taken.
@@ -445,6 +489,7 @@
   /** When each beat of the song falls, in ms (Float32Array). Empty when the song has no steady beat. */
   function beats(a) { return kept(a, 'beats', function () { return beatsOf(a); }); }
   function beatsOf(a) {
+    if (a.given && a.given.length > 7) return Float32Array.from(a.given);      // beats found by a better ear than this one (tools/relevel)
     var bpm = tempo(a);
     var n = a.size;
     if (bpm <= 0) return new Float32Array(0);
@@ -603,9 +648,189 @@
     return pos < 0 ? -1 : pos;
   }
 
+  // What was settled by trying it on the whole library against two outside judges (see archive/level-generator-1/README.md for how, and for the way back).
+  var SET = { cut: -0.7, cutH: -0.7, cutX: -1.2, calmTop: 0.5, calmGap: 0.6, sure: 5, spread: 9, near: 18, fill: 1, drop: 2, holds: [0.035, 0.045, 0.055, 0.07] };
+
+  /** What can be measured about a new sound at step i: how far it stands out in all, in the bass and in the notes, against its surroundings and the song. */
+  function traitsOf(a, i) {
+    var m = kept(a, 'means', function () {
+      var out = [];
+      for (var c = 0; c < 3; c++) { var sums = new Float64Array(a.size + 1); for (var x = 0; x < a.size; x++) sums[x + 1] = sums[x] + a.flux[c][x]; out.push(sums); }
+      return out;
+    });
+    var n = a.size, near = trunc(350 / a.hopMs), out = [], c, x, v = [0, 0, 0], q = a.energy;
+    function mean(c, side) { var lo = max(0, i - side), hi = min(n, i + side + 1); return (m[c][hi] - m[c][lo]) / (hi - lo); }
+    for (c = 0; c < 3; c++) for (x = max(0, i - 1); x <= min(n - 1, i + 1); x++) v[c] = max(v[c], a.flux[c][x]);
+    for (c = 0; c < 3; c++) { var whole = m[c][n] / n + 1e-6; out.push(log((v[c] + 0.05 * whole) / (mean(c, near) + 0.05 * whole)), log((v[c] + 0.05 * whole) / whole)); }
+    var beside = 0; for (x = 3; x <= 8; x++) beside = max(beside, max(i >= x ? a.flux[0][i - x] : 0, i + x < n ? a.flux[0][i + x] : 0));
+    out.push(log((v[0] + 1e-6) / (beside + 1e-6)));
+    var before = 0, after = 0; for (x = 2; x <= 5; x++) { before += i >= x ? q[i - x] : 0; after += i + x - 2 < n ? q[i + x - 2] : 0; }
+    out.push(log((after + 1e-6) / (before + 1e-6)));
+    var edge = (a.flux[0][max(0, i - 2)] + a.flux[0][min(n - 1, i + 2)]) / 2; out.push(log((v[0] + 1e-6) / (edge + 0.1 * v[0] + 1e-6)));
+    return out.map(function (z) { return z < -3 ? -3 : z > 4 ? 4 : z; });
+  }
+  /** How likely a bump is a sound that is clearly there: learnt from 45,000 of them, with an outside detector (madmom) as the teacher. Above 0 is likely. */
+  var LEARNT = [-2.359, 0.172, 1.517, -0.189, 0.09, -0.142, -0.006, 0.225, -1.42, 1.5];
+  function realness(a, i) {
+    var v = traitsOf(a, i), sum = LEARNT[0];
+    for (var c = 0; c < v.length; c++) sum += LEARNT[c + 1] * v[c];
+    return sum;
+  }
+
+  /** How calm each step of the song is: 0 in its loud parts, up to 1 in its quiet ones. A song that is as loud all through is 0 everywhere. */
+  function calmOf(a) {
+    return kept(a, 'calm', function () {
+      var n = a.size, side = trunc(3500 / a.hopMs), sums = new Float64Array(n + 1), i, out = new Float32Array(n), lv = new Float32Array(n);
+      for (i = 0; i < n; i++) sums[i + 1] = sums[i] + a.energy[i];
+      for (i = 0; i < n; i++) { var x = max(0, i - side), y = min(n, i + side + 1); lv[i] = log((sums[y] - sums[x]) / (y - x) + 1e-9); }
+      var ranked = Float32Array.from(lv).sort(), high = ranked[trunc(n * 0.8)];
+      for (i = 0; i < n; i++) out[i] = clampF((high - lv[i] - 0.1) / 0.9, 0, 1);
+      return out;
+    });
+  }
+
+  /**
+   * Fun shapes, now and then, where the song leaves the lanes open. They never move a tile in time or add one: they only say where it goes.
+   * In an even stream of taps with no clear tune, every other stretch becomes a staircase (up the lanes and back down) or a trill; where a tune really goes
+   * back and forth between two notes, that is a trill too. A trill is always a thumb each. Holds that follow each other go from hand to hand (a relay).
+   */
+  function patternsOf(chosen, times, count, holds, grid) {
+    var lane = new Int8Array(count).fill(-1), hand = new Int8Array(count).fill(-1), i, j, k, turn = 0, lastEnd = -1e9, PAIRS = [[1, 2], [0, 2], [1, 3], [0, 3]];
+    var prev = -1, side = 0, whole = new Uint8Array(count);      // (whole: tiles whose place is part of a shape, not to be changed for another reason)
+    for (i = 0; i < count; i++) if (holds[i] > 0) {
+      if (prev >= 0 && times[i] - times[prev] - holds[prev] <= 1000) { side = 1 - side; hand[prev] = 1 - side; hand[i] = side; }
+      prev = i;
+    }
+    function heldAt(i) { return holds[i] > 0 || (prevHold[i] >= 0 && times[i] < times[prevHold[i]] + holds[prevHold[i]] + 120); }
+    var prevHold = new Int32Array(count).fill(-1); for (i = 1; i < count; i++) prevHold[i] = holds[i - 1] > 0 ? i - 1 : prevHold[i - 1];
+    // The timekeeper: where the song hits every beat and has more going on in between, one thumb keeps the beat in an outside lane while the other does the work.
+    var onBeat = new Int32Array(grid.length).fill(-1), g = 0, keeps = -1e9, left = true;
+    for (i = 0; i < count; i++) { while (g + 1 < grid.length && abs(grid[g + 1] - times[i]) <= abs(grid[g] - times[i])) g++; if (g < grid.length && abs(grid[g] - times[i]) <= 35 && onBeat[g] < 0) onBeat[g] = i; }
+    for (g = 0; g + 8 < grid.length; g++) {
+      if (onBeat[g] < 0 || times[onBeat[g]] - keeps < 14000 || grid[g + 1] - grid[g] < 300) continue;
+      var h = g, gone = 0, okay = true;
+      while (h < grid.length && h - g < 16) {      // one beat in eight may be missing
+        if (onBeat[h] < 0 && ++gone > (h - g + 1) / 8) break;
+        h++;
+      }
+      while (h > g && onBeat[h - 1] < 0) h--;
+      if (h - g < 8) continue;
+      var first = onBeat[g], final = onBeat[h - 1], busy2 = 0, lastFree = -1e9;
+      for (k = first; k <= final && okay; k++) {
+        if (heldAt(k)) okay = false;
+        if (onBeat.indexOf(k, g) >= 0 && onBeat.indexOf(k, g) < h) continue;
+        busy2++; if (times[k] - lastFree < 150) okay = false; lastFree = times[k];      // (as fast as one thumb can)
+      }
+      var same3 = 0, dir3 = 0;      // (a run of the tune up or down is left whole)
+      for (k = first + 1; k <= final && okay; k++) {
+        var way3 = chosen[k].tune > 0 && chosen[k - 1].tune > 0 && abs(chosen[k].tune - chosen[k - 1].tune) < 11 ? compareFloat(chosen[k].tune, chosen[k - 1].tune) : 0;
+        same3 = way3 && way3 === dir3 ? same3 + 1 : (way3 ? 1 : 0); dir3 = way3; if (same3 >= 4) okay = false;
+      }
+      if (!okay || busy2 < (h - g) * 0.6) continue;
+      for (k = first; k <= final; k++) { hand[k] = left ? 1 : 0; whole[k] = 1; }
+      for (k = g; k < h; k++) if (onBeat[k] >= 0) { lane[onBeat[k]] = left ? 0 : LANES - 1; hand[onBeat[k]] = -1; }
+      left = !left; keeps = times[final]; g = h;
+    }
+    for (i = 0; i < count - 5; i = j + 1) {
+      j = i; if (heldAt(i) || whole[i]) continue;
+      var gap = times[i + 1] - times[i], tuned = chosen[i].tune > 0 ? 1 : 0;
+      if (gap > 720 || gap < 90) continue;
+      while (j + 1 < count && j - i < 31 && !heldAt(j + 1) && !whole[j + 1] && abs(times[j + 1] - times[j] - gap) <= max(18, gap * 0.1)) { j++; if (chosen[j].tune > 0) tuned++; }
+      var len = j - i + 1; if (len < 6) continue;
+      // back and forth between two notes?
+      for (k = i; k + 3 <= j; k++) {
+        var x = k; while (x + 2 <= j && chosen[x].tune > 0 && chosen[x + 1].tune > 0 && abs(chosen[x + 2].tune - chosen[x].tune) < 0.75 && abs(chosen[x + 1].tune - chosen[x].tune) >= 1) x++;
+        if (x - k >= 3) { var two = PAIRS[turn++ % 4], low = chosen[k].tune < chosen[k + 1].tune ? 0 : 1; for (var y = k; y <= x + 1 && y <= j; y++) lane[y] = two[(y - k + low) % 2]; whole.fill(1, k, min(x + 2, j + 1)); lastEnd = times[min(x + 1, j)]; k = x + 1; }
+      }
+      if (tuned > len * 0.45 || times[i] - lastEnd < 9000 || len < 8) continue;
+      // (starts on a beat where it can, and takes two rounds at most)
+      var to = min(j, i + 15), two2 = PAIRS[turn % 4], trill = gap < 190 || turn % 2 === 1; turn++;
+      for (k = i; k <= to; k++) {
+        var at = k - i, six = at % 6;
+        lane[k] = trill ? (at < 8 ? two2 : PAIRS[(turn + 1) % 4])[at % 2] : (six < 4 ? six : 6 - six); whole[k] = 1;
+      }
+      lastEnd = times[to];
+    }
+    return { lane: lane, hand: hand, whole: whole };
+  }
+
+  /** The moments the song drops: much louder from here on than in the seconds before. At most two, 20 seconds apart. */
+  function dropsOf(a) {
+    return kept(a, 'drops', function () {
+      var n = a.size, sums = new Float64Array(n + 1), i, found = [], before = trunc(3500 / a.hopMs), after = trunc(2500 / a.hopMs), whole;
+      for (i = 0; i < n; i++) sums[i + 1] = sums[i] + a.energy[i];
+      whole = sums[n] / n;
+      for (i = before; i < n - after; i++) {
+        var was = (sums[i] - sums[i - before]) / before, now = (sums[i + after] - sums[i]) / after;
+        if (now > whole && now > was * SET.drop) found.push([now / (was + 0.05 * whole), i]);
+      }
+      found.sort(function (x, y) { return y[0] - x[0]; });
+      var out = [];
+      for (i = 0; i < found.length && out.length < 2; i++) { var ms = found[i][1] * a.hopMs; if (out.every(function (o) { return abs(o - ms) > 20000; })) out.push(ms); }
+      return out;
+    });
+  }
+
+  /**
+   * A lane for every tile (generator 2.0), chosen for the whole song at once: the cheapest path through all the tiles.
+   * Where two tiles in a row have a clear note, the lanes go the way the tune goes: up is right, down is left, a wider jump may skip a lane, and a run that
+   * is longer than the four lanes starts again from the other side. A drum has its own side for the whole song: the duller it sounds, the further left.
+   */
+  function lanePath(chosen, times, count, holds, wish) {
+    var i, l, p, brights = sortedFloats(chosen.slice(0, count).map(function (x) { return x.bright; })), cost = [], back = [];
+    // While a hold is down, its hand is taken: every state is a lane, and which hand holds (0 left, 1 right; 0 when none does).
+    var STATES = LANES * 2, busy = -1, busyEnd = -1;
+    for (i = 0; i < count; i++) {
+      var c = chosen[i], row = new Float64Array(STATES).fill(1e15), from = new Int8Array(STATES), aim, pull;
+      if (c.tune > 0) {      // among the notes of the tune around it: low ones start on the left, so that there is room to climb
+        var under = 0, all = 0;
+        for (p = max(0, i - 8); p <= min(count - 1, i + 8); p++) if (chosen[p].tune > 0) { all++; under += chosen[p].tune < c.tune ? 1 : chosen[p].tune === c.tune ? 0.5 : 0; }
+        aim = under / all * LANES - 0.5; pull = 0.3;
+      } else {
+        var at = binarySearch(brights, c.bright); if (at < 0) at = -at - 1;
+        aim = at / max(1, count) * LANES - 0.5; pull = 0.6;
+      }
+      var inside = busy >= 0 && times[i] < busyEnd + 120;
+      var gap = i ? times[i] - times[i - 1] : 1e9, b = i ? chosen[i - 1] : null, up = b && b.tune > 0 && c.tune > 0 && gap <= 900 && abs(c.tune - b.tune) < 11 ? c.tune - b.tune : NaN;      // (a leap of an octave is more often a note read an octave off)
+      for (var to = 0; to < STATES; to++) {
+        l = to % LANES; var hand = trunc(to / LANES);
+        if (!inside && hand) continue;
+        if (inside && trunc(l / 2) === hand) continue;
+        var best = i ? 1e15 : 0, own = pull * abs(l - aim);
+        if (wish && wish.lane[i] >= 0) own = 3 * abs(l - wish.lane[i]);
+        else if (wish && wish.hand[i] >= 0 && trunc(l / 2) !== wish.hand[i]) own += wish.whole[i] ? 8 : 2;
+        for (var q = 0; q < STATES && i; q++) {
+          if (cost[i - 1][q] >= 1e15) continue;
+          p = q % LANES;
+          if (inside && (busy === i - 1 ? trunc(p / 2) : trunc(q / LANES)) !== hand) continue;
+          var step = l - p, wide = abs(step), v;
+          if (step === 0) v = gap < 200 ? 4 : gap < 450 ? 1.8 : 0.6;      // the same lane twice is slow to play
+          else v = gap < 160 ? 0.15 * (wide - 1) : 0;
+          if (trunc(l / 2) === trunc(p / 2)) v += gap < 100 ? 3 : gap < 170 ? 0.5 : 0;
+          if (up === up) {
+            if (abs(up) < 0.75) v += step === 0 ? (gap < 300 ? 0 : -0.4) : wide === 1 ? 0.2 : 0.6;
+            else {
+              var way = up > 0 ? step : -step;
+              v += way === 1 ? 0 : way === 2 ? (abs(up) >= 5 ? 0.1 : 0.5) : way === 3 ? (abs(up) >= 9 ? 0.3 : 1) : way === 0 ? 1.2 : way === -3 ? 0.9 : way === -2 ? 1.7 : 2.2;
+            }
+          }
+          v += cost[i - 1][q];
+          if (v < best) { best = v; from[to] = q; }
+        }
+        row[to] = own + best;
+      }
+      if (holds[i] > 0) { busy = i; busyEnd = times[i] + holds[i]; }
+      cost.push(row); back.push(from);
+    }
+    var out = new Int32Array(count), last = 0;
+    for (l = 1; l < STATES; l++) if (count && cost[count - 1][l] < cost[count - 1][last]) last = l;
+    for (i = count - 1; i >= 0; i--) { out[i] = last % LANES; last = back[i][last]; }
+    return out;
+  }
+
   /** The tiles of one difficulty, as [t, lane, hold] or, for a slide, [t, lane, hold, to]. */
-  function generate(a, difficultyName, durationMs, parts, strict) {
-    var notes = generateNotes(a, difficultyName, durationMs, parts, strict);
+  function generate(a, difficultyName, durationMs, parts) {
+    var notes = generateNotes(a, difficultyName, durationMs, parts);
     var out = [];
     for (var i = 0; i < notes.length; i++) {
       var nt = notes[i];
@@ -614,33 +839,12 @@
     return out;
   }
 
-  /** Every spot a tile may be on in an "On the beat" level: each beat of the song and the quarters between two, carried on
-   *  evenly to the song's start and end. In whole ms, so that a tile is exactly on one. */
-  function spotsOf(grid, durationMs) {
-    var m = grid.length, all = [], i, t, step;
-    for (step = grid[1] - grid[0], t = grid[0] - step / 4; t >= 0; t -= step / 4) all.unshift(roundToInt(t));
-    for (i = 0; i < m; i++) { all.push(roundToInt(grid[i])); if (i + 1 < m) for (var q = 1; q < 4; q++) all.push(roundToInt(grid[i] + (grid[i + 1] - grid[i]) * q / 4)); }
-    for (step = grid[m - 1] - grid[m - 2], t = grid[m - 1] + step / 4; t <= durationMs; t += step / 4) all.push(roundToInt(t));
-    return all;
-  }
-  /** The place in spots of the one nearest to t. */
-  function spotNear(spots, t) {
-    var k = binarySearch(spots, t);
-    if (k >= 0) return k;
-    k = -k - 1;
-    if (k <= 0) return 0;
-    if (k >= spots.length) return spots.length - 1;
-    return t - spots[k - 1] <= spots[k] - t ? k - 1 : k;
-  }
-
   // The Kotlin generate() with part = ALL, stem = null, whole = a (what the app uses for "Everything").
   // An experiment ("Accurate"): with parts, the song split into its instruments (each one listened to by
   // analyze, and lined up with the whole song by lineUp), every instrument's notes are found by themselves
   // and then put together. Everything after that (how close tiles may be, the beat, lanes, holds, slides)
   // is the same as without, so each difficulty keeps its own pace.
-  // Another experiment ("On the beat"): with strict, every tile, and every end of a hold or a slide, is exactly on a
-  // beat of the song, or a quarter, half or three quarters of the way to the next. A sound close to such a spot gets its tile there; any other gets none.
-  function generateNotes(a, difficulty, durationMs, parts, strict) {
+  function generateNotes(a, difficulty, durationMs, parts) {
     if (DIFFICULTIES.indexOf(difficulty) < 0) throw new Error('Unknown difficulty: ' + difficulty);
     var EASY = difficulty === 'EASY', NORMAL = difficulty === 'NORMAL', HARD = difficulty === 'HARD', EXPERT = difficulty === 'EXPERT';
     var n = a.size;
@@ -667,7 +871,9 @@
     var half = max(4, toInt(f(350 / hop)));
 
     // Expert also takes the quieter sounds the other levels pass over. Hard takes some of them too.
-    var clear = EXPERT ? F1_03 : (HARD ? F1_09 : F1_15);
+    // (2.0: on top of that a sound has to stand well out from the half second or so around it. In a full mix there are always small bumps,
+    // and a tile on one of those is a tile on nothing.)
+    var cut = EXPERT ? SET.cutX : (HARD ? SET.cutH : SET.cut), least = EXPERT ? F1_03 : (HARD ? F1_09 : F1_15);
     var loud = EXPERT ? F0_06 : (HARD ? F0_13 : F0_2);
     // Near-silence gets no tiles.
     var loudness = sortedFloats(energy)[trunc(n / 2)];
@@ -682,11 +888,21 @@
       lo = max(0, i - half);
       hi = min(n, i + half + 1);
       var local = f((prefix[hi] - prefix[lo]) / (hi - lo));
-      if (v > f(f(local * clear) + f(globalMean * loud))) hits.push({ frame: i, strength: f(v - local), bright: brightness[i], src: src });
+      // The calmer the part of the song, the more a sound has to stand out, and the further apart the tiles are.
+      var still = calm ? calm[i] : 0;
+      if (v > f(f(local * least) + f(globalMean * loud))) {
+        var soft = realness(src, i) < cut + SET.calmTop * still;      // too soft for a tile of its own: see the steady streams
+        // Between two steps of the listening (12 ms apart), the top of the bump tells the moment more finely.
+        var bend = env[i - 1] - 2 * v + env[i + 1], fine = bend < 0 ? clampF(0.5 * (env[i - 1] - env[i + 1]) / bend, -0.5, 0.5) : 0;
+        var note = 0, sure = 0;
+        if (src.tune) for (var y = i - 1; y <= i + 1; y++) if (src.clear[y] > sure) { sure = src.clear[y]; note = src.tune[y]; }
+        hits.push({ frame: i, fine: fine, strength: f(v - local), bright: brightness[i], src: src, still: still, soft: soft, tune: sure >= SET.sure ? note : 0 });
+      }
     }
     return hits;
     }
     var lo, hi;
+    var calm = calmOf(a);
     var hits = listen(a);
     if (parts && parts.length) {
       // What counts as a note in one instrument: at least this much of a typical note of the whole song.
@@ -713,6 +929,8 @@
       // A song whose instruments gave next to nothing keeps the notes of the whole song.
       if (merged.length >= hits.length * 0.5) hits = merged;
     }
+    var softs = hits.filter(function (h) { return h.soft; });
+    hits = hits.filter(function (h) { return !h.soft; });
     if (hits.length === 0) return [];
 
     // A faint "new sound" during which the music does not clearly get louder is no note, and gets no tile.
@@ -742,31 +960,16 @@
     // Each step looks at a short stretch of sound; its time is the middle of that stretch.
     var halfFrameMs = f(f(f(hop * FRAME) / HOP) / 2);
     function timeOf(frame) { return toInt(f(f(frame * hop) + halfFrameMs)); }
+    function timeAt(h) { return h.fine === undefined ? timeOf(h.frame) : roundToInt((h.frame + h.fine) * hop + halfFrameMs - 0.5); }
     var grid = beats(a);
     var barLen = bar(a, grid)[0];
-    var spots = strict && grid.length >= 2 ? spotsOf(grid, durationMs) : null;
-    if (spots) {
-      var onSpot = [];
-      for (j = 0; j < hits.length; j++) {
-        var hit = hits[j], heardAt = timeOf(hit.frame), sp = spotNear(spots, heardAt);
-        var quarter = sp > 0 ? spots[sp] - spots[sp - 1] : spots[1] - spots[0];
-        // "Close" leaves out what is played in thirds of a beat: that is a third of a quarter away from the nearest spot.
-        if (abs(spots[sp] - heardAt) > min(60, quarter * 0.28)) continue;
-        hit.spot = sp;
-        var same = onSpot.length ? onSpot[onSpot.length - 1] : null;
-        if (same && same.spot === sp) { if (hit.strength > same.strength) onSpot[onSpot.length - 1] = hit; }
-        else onSpot.push(hit);
-      }
-      hits = onSpot;
-      if (hits.length === 0) return [];
-    }
 
     // Easy and Normal follow the backbone of the song: a sound on the beat counts for much more.
     var weights = EASY ? new Float32Array([1, 0.22, 0.45, 0.22, 0.22])
       : (NORMAL ? new Float32Array([1, 0.4, 0.85, 0.4, 0.4]) : null);
     function weight(h) {
       if (weights === null || grid.length < 2) return h.strength;
-      var step = stepOf(timeOf(h.frame), grid);
+      var step = stepOf(timeAt(h), grid);
       return f(h.strength * weights[step < 0 ? 4 : step]);
     }
 
@@ -777,12 +980,11 @@
     ranked.sort(function (x, y) { return compareFloat(y.w, x.w); });
     for (j = 0; j < ranked.length; j++) {
       var h = ranked[j].h;
-      lo = max(0, toInt(f(h.frame - gapFrames)));
-      hi = min(n - 1, toInt(f(h.frame + gapFrames)));
+      var apart = gapFrames * (1 + SET.calmGap * (h.still || 0));
+      lo = max(0, toInt(f(h.frame - apart)));
+      hi = min(n - 1, toInt(f(h.frame + apart)));
       var free = true;
-      if (spots) {      // the room between tiles is counted from spot to spot
-        for (i = 0; i < chosen.length; i++) if (abs(spots[chosen[i].spot] - spots[h.spot]) < minGap * 0.97) { free = false; break; }
-      } else for (i = lo; i <= hi; i++) if (taken[i]) { free = false; break; }
+      for (i = lo; i <= hi; i++) if (taken[i]) { free = false; break; }
       if (free) {
         taken[h.frame] = 1;
         chosen.push(h);
@@ -790,19 +992,33 @@
     }
     chosen.sort(function (x, y) { return x.frame - y.frame; });
 
+    // Steady streams: where tiles come evenly but for a gap of two, and there is a soft sound right in the middle of it, that sound gets a tile too.
+    if (softs.length && SET.fill) {
+      var more = [], z = 0;
+      for (i = 1; i + 2 < chosen.length; i++) {
+        var wide2 = timeAt(chosen[i + 1]) - timeAt(chosen[i]), before2 = timeAt(chosen[i]) - timeAt(chosen[i - 1]), after2 = timeAt(chosen[i + 2]) - timeAt(chosen[i + 1]), one = wide2 / 2;
+        if (one < minGap || one > 700 || (abs(before2 - one) > one * 0.12 && abs(after2 - one) > one * 0.12)) continue;
+        var middle = timeAt(chosen[i]) + one, found2 = null;
+        while (z < softs.length && timeAt(softs[z]) < middle - 22) z++;
+        for (k = z; k < softs.length && timeAt(softs[k]) <= middle + 22; k++) if (!found2 || softs[k].strength > found2.strength) found2 = softs[k];
+        if (found2) more.push(found2);
+      }
+      chosen = chosen.concat(more); chosen.sort(function (x, y) { return x.frame - y.frame; });
+    }
+
     // Tiles that are close to the beat are put exactly on it, but only where the beat lines are proven.
     var heard = new Int32Array(hits.length);
     var miss = new Float32Array(hits.length);
     var tick;
     for (j = 0; j < hits.length; j++) {
-      heard[j] = timeOf(hits[j].frame);
+      heard[j] = timeAt(hits[j]);
       tick = tickNear(heard[j], grid);
       miss[j] = tick === null ? NaN : heard[j] - tick[0];
     }
     var winLo = 0, winHi = 0;
     var times = new Int32Array(chosen.length);
     for (var c = 0; c < chosen.length; c++) {
-      var t = max(0, timeOf(chosen[c].frame));
+      var t = max(0, timeAt(chosen[c]));
       while (winLo < heard.length && heard[winLo] < t - 1200) winLo++;
       while (winHi < heard.length && heard[winHi] <= t + 1200) winHi++;
       var near = [];
@@ -816,15 +1032,15 @@
         offs.sort();
         var spread = offs[trunc(offs.length / 2)];
         // (Sounds are timed to the nearest 12 ms step, so a spread up to 9 ms is what a perfect fit looks like.)
-        if (spread <= 9 && abs(lean) <= 15) {
+        if (spread <= SET.spread && abs(lean) <= 15) {
           tick = tickNear(f(t - lean), grid);
           if (tick !== null) {
             var on = f(tick[0] + lean);
-            if (abs(f(on - t)) <= min(35, f(tick[1] * F0_3))) out = max(0, roundToInt(on));
+            if (abs(f(on - t)) <= min(spread <= 5 ? 30 : SET.near, f(tick[1] * F0_3))) out = max(0, roundToInt(on));
           }
         }
       }
-      times[c] = spots ? spots[chosen[c].spot] : out;
+      times[c] = out;
     }
     var strengths = sortedFloats(chosen.map(function (x) { return x.strength; }));
     // ---- First pass: a lane and a length for every tile.
@@ -851,86 +1067,46 @@
       }
       return end < 0 ? -1 : toInt(f((end - h.frame) * hop));
     }
+    // ---- Holds: notes that are really held in the song. The best of them (loud and long) are taken, a larger share of the tiles the harder the level.
+    // The other hand may tap on meanwhile, as long as one hand can: on Easy nothing comes until a hold is over.
+    var holdMin = EASY ? 700 : (NORMAL ? 600 : (HARD ? 480 : 400)), oneHand = EASY ? 1e9 : (NORMAL ? 380 : (HARD ? 260 : 185));
+    var wanted = [];
     for (i = 0; i < count; i++) {
-      h = chosen[i];
-      t = times[i];
-      energy = h.src.energy;
-
-      // Lower sounds lean left, higher sounds lean right, compared with the notes around this one.
-      lo = max(0, i - 6);
-      hi = min(chosen.length - 1, i + 6);
-      var below = 0;
-      for (k = lo; k <= hi; k++) {
-        if (chosen[k].bright < h.bright) below += 1;
-        else if (chosen[k].bright === h.bright) below += 0.5;
+      h = chosen[i]; t = times[i];
+      var rung = lasts(h); if (rung < holdMin || !(h.src.flux[2][h.frame] > 0)) continue;
+      var over = t + min(rung, 2400), bound = min(over, durationMs - 200), last2 = t;
+      for (k = i + 1; k < count && times[k] < bound + 250; k++) {      // up to where one hand could not keep up any more
+        if (times[k] - last2 < oneHand) { bound = min(bound, last2 === t ? times[k] - 250 : last2 + 60); break; }
+        last2 = times[k];
       }
-      lane = min(LANES - 1, toInt(f(f(below / (hi - lo + 1)) * LANES)));
-      if (lane === prevLane && t - prevTime < 450) {
-        var up = h.bright === prevBright ? (i % 2 === 0) : h.bright > prevBright;
-        lane += up ? 1 : -1;
-        if (lane < 0) lane = 1;
-        if (lane >= LANES) lane = LANES - 2;
-      }
-      lanes[i] = lane;
-
-      // A long note that keeps ringing becomes a hold tile.
-      var next = i + 1 < chosen.length ? times[i + 1] : durationMs;
-      var gap = next - t;
-      var rings = false;
-      if (gap >= max(700, f(minGap * F1_6))) {
-        var rFrom = h.frame + step120;
-        var rTo = min(n - 1, h.frame + toInt(f((gap - 200) / hop)));
-        if (rTo > rFrom) {
-          var rSum = 0;
-          for (k = rFrom; k <= rTo; k++) rSum = f(rSum + energy[k]);
-          rings = f(f(rSum / (rTo - rFrom + 1)) / max(F0_001, energy[min(n - 1, h.frame + 2)])) > F0_72;
-        }
-      }
-      if (rings) {
-        // Where a note was followed for 400 ms or more, the hold ends where that note stops, when that is
-        // before the next tile. Where none was (a drum hit, say) the hold keeps the length of the gap.
-        length = min(gap - 300, 2400);
-        var sounded = lasts(h);
-        if (sounded >= 400 && sounded < length) length = sounded;
-        holds[i] = length;
-      } else if (h.strength >= big && h.src.flux[2][h.frame] > 0) {
-        // A sung or played note (not a drum) that rings on is held until the next big sound or until it
-        // has faded to half, whichever comes first.
-        k = i + 1;
-        while (k < chosen.length) {
-          ff = chosen[k].frame;
-          if (chosen[k].strength >= big) break;
-          if (energy[min(n - 1, ff + 2)] > f(F1_3 * energy[max(0, ff - 2)])) break;
-          k++;
-        }
-        var until = k < chosen.length ? times[k] : durationMs;
-        var start = energy[min(n - 1, h.frame + 2)];
-        ff = h.frame + step120;
-        var halfStart = f(0.5 * start);
-        while (ff < n && energy[ff] >= halfStart) ff++;
-        var rang = toInt(f((ff - h.frame) * hop));
-        // Below Expert the hold also ends before the next tile, so it never pushes one out of its place.
-        var room = EXPERT ? until : min(until, next);
-        length = min(min(room - t - 250, rang), 2400);
-        var atLeast = EXPERT ? 350 : (HARD ? 500 : (NORMAL ? 700 : 900));
-        // Better, where a note was followed for 400 ms or more: until that note stops, if that still makes a hold.
-        var sounded2 = lasts(h);
-        if (sounded2 >= 400) {
-          var truer = min(min(room - t - 250, sounded2), 2400);
-          if (truer >= atLeast) length = truer;
-        }
-        if (length >= atLeast) holds[i] = length;
-      }
-
-      if (spots && holds[i] > 0) {      // a hold ends on a spot too: the last one it reaches
-        k = spotNear(spots, t + holds[i]);
-        if (spots[k] > t + holds[i] + 40) k--;
-        holds[i] = spots[k] - t >= 300 ? spots[k] - t : 0;
-      }
-      prevLane = lane;
-      prevBright = h.bright;
-      prevTime = t;
+      if (bound < t + holdMin) continue;
+      tick = tickNear(bound, grid);      // it ends on the beat too, where that is near
+      if (tick !== null && abs(tick[0] - bound) <= 70) bound = roundToInt(tick[0]);
+      // Its end stays clear of any tile: letting go and tapping at one moment is a muddle.
+      for (k = i + 1; k < count && times[k] < bound + 120; k++) if (abs(times[k] - bound) < 90) bound = times[k] - 110;
+      if (bound >= t + holdMin) wanted.push({ i: i, end: bound, w: h.strength * Math.sqrt(bound - t) * (h.tune > 0 ? 1.5 : 1) });
     }
+    wanted.sort(function (x, y) { return compareFloat(y.w, x.w) || x.i - y.i; });
+    var most = roundToInt(count * SET.holds[EASY ? 0 : (NORMAL ? 1 : (HARD ? 2 : 3))]), rest = EASY ? 3000 : (NORMAL ? 2200 : (HARD ? 1600 : 1200)), had = [];
+    for (j = 0; j < wanted.length && had.length < most; j++) {
+      var wa = wanted[j], ok = true;
+      for (k = 0; k < had.length; k++) if (times[wa.i] < had[k].end + rest && had[k].end - wa.end < rest && times[had[k].i] < wa.end + rest) { ok = false; break; }
+      if (!ok) continue;
+      had.push(wa); holds[wa.i] = wa.end - times[wa.i];
+    }
+    // Relays: a held note right after another held note is held too, by the other hand (three or four in a row at most).
+    if (!EASY) for (j = 0; j < wanted.length; j++) {
+      var wb = wanted[j], near2 = false, free = holds[wb.i] === 0, chain = 0;
+      for (k = 0; k < had.length && free; k++) {
+        var after3 = times[wb.i] - had[k].end, before3 = times[had[k].i] - wb.end;
+        if (after3 < 150 && before3 < 150) free = false;
+        else if ((after3 >= 150 && after3 <= 900) || (before3 >= 150 && before3 <= 900)) near2 = true;
+        if (times[had[k].i] < wb.end + 4500 && had[k].end > times[wb.i] - 4500) chain++;
+      }
+      if (free && near2 && chain < 4 && had.length < most * 1.4) { had.push(wb); holds[wb.i] = wb.end - times[wb.i]; }
+    }
+    var wish = patternsOf(chosen, times, count, holds, grid);
+    lanes = lanePath(chosen, times, count, holds, wish);
 
     // ---- A part of the song that comes round again gets the same keys again.
     if (grid.length >= 8) {
@@ -958,8 +1134,8 @@
           if (p >= 0 || q >= 0) either++;
           if (p >= 0 && q >= 0) {
             both++;
-            var d = abs(level[p] - level[q]);
-            if (d <= 1) nearC++;
+            var d = abs(level[p] - level[q]), other = chosen[p].tune > 0 && chosen[q].tune > 0 && abs(chosen[p].tune - chosen[q].tune) % 12 > 1;      // (another tune over the same drums is not the same part)
+            if (d <= 1 && !other) nearC++;
             if (d === 0) same++;
           }
         }
@@ -982,22 +1158,59 @@
         if (fromBeat < 0) continue;
         for (var st = 0; st < 4; st++) {
           var pp = at[beatNo * 4 + st], qq = at[fromBeat * 4 + st];
-          if (pp >= 0 && qq >= 0) lanes[pp] = lanes[qq];
+          if (pp >= 0 && qq >= 0 && !wish.whole[pp]) lanes[pp] = lanes[qq];
         }
       }
+    }
+
+    // ---- Two quick taps are never in one lane where another is free for them.
+    for (i = 1; i < count; i++) {
+      if (lanes[i] !== lanes[i - 1] || times[i] - times[i - 1] >= 200 || holds[i] > 0 || holds[i - 1] > 0) continue;
+      var held = -1;
+      for (k = i - 2; k >= 0 && times[k] > times[i] - 2600; k--) if (holds[k] > 0 && times[k] + holds[k] + 120 > times[i]) held = trunc(lanes[k] / 2);
+      var next = i + 1 < count && times[i + 1] - times[i] < 200 ? lanes[i + 1] : -1, bestLane = -1, bestCost = 1e9;
+      for (k = 0; k < LANES; k++) {
+        if (k === lanes[i] || trunc(k / 2) === held) continue;
+        var price = abs(k - lanes[i]) + (k === next ? 3 : 0) + (trunc(k / 2) === trunc(lanes[i] / 2) ? 0.5 : 0);
+        if (price < bestCost) { bestCost = price; bestLane = k; }
+      }
+      if (bestLane >= 0) lanes[i] = bestLane;
+    }
+
+    // ---- A trill (the same two lanes back and forth, quickly) is a thumb each: one of the two lanes is moved to the other hand's side.
+    for (i = 0; i + 3 < count; i = max(i + 1, e)) {
+      e = i;
+      if (lanes[i] === lanes[i + 1] || trunc(lanes[i] / 2) !== trunc(lanes[i + 1] / 2)) continue;
+      while (e + 1 < count && times[e + 1] - times[e] <= 330 && holds[e] === 0 && holds[e + 1] === 0 && lanes[e + 1] !== lanes[e] && (e === i || lanes[e + 1] === lanes[e - 1])) e++;
+      if (e - i < 3) continue;
+      for (k = i; k <= e; k++) if (lanes[k] === 1 && trunc(lanes[i] / 2) === 0) lanes[k] = -2; else if (lanes[k] === 2) lanes[k] = -1;
+      for (k = i; k <= e; k++) if (lanes[k] < 0) lanes[k] = -lanes[k];
     }
 
     // ---- One hand per tile: a tile that comes while a hold or a slide is down is never on the same pair
     // of lanes (left 0-1, right 2-3) as it.
     var notes = [];
+    var tapped = [-1e9, -1e9];                        // when each thumb last tapped
     var busyUntil = [-2147483648, -2147483648];       // per hand (left lanes 0-1, right lanes 2-3)
 
     // ---- Slides: found on Expert; the other difficulties take some of Expert's (see the end).
     var slideEnd = new Int32Array(count).fill(-1);    // on a run's first tile: its last tile
     var slideUp = new Uint8Array(count);
     var slideFull = new Uint8Array(count);
-    var lastSlideAt = -100000;
-    if (EXPERT && !spots) {
+    var slideSnake = new Uint8Array(count);           // follows straight on from the slide before
+    var slideStop = new Int32Array(count);            // (for a slide into a drop: when it ends)
+    var lastSlideAt = -100000, lastSlideEnd = -100000, lastDir = 0, snake = 0;
+    if (EXPERT) {
+      // Into a drop: one big slide that ends just before it, so that the drop itself is a tap.
+      dropsOf(a).forEach(function (d) {
+        var tile = -1, x, y;
+        for (x = 0; x < count; x++) if (abs(times[x] - d) <= 350 && (tile < 0 || chosen[x].strength > chosen[tile].strength)) tile = x;
+        if (tile < 0) return;
+        for (x = 0; x < tile; x++) if (times[x] >= times[tile] - 1300) break;
+        if (x >= tile || times[tile] - times[x] < 560) return;
+        for (y = x; y < tile; y++) if (holds[y] > 0) holds[y] = 0;
+        slideEnd[x] = tile - 1; slideStop[x] = times[tile] - 150; slideUp[x] = 1; slideFull[x] = 1;
+      });
       var s0 = 0;
       while (s0 < count - 2) {
         // As far as the notes keep coming quickly and keep moving one way in pitch.
@@ -1007,15 +1220,21 @@
                times[e + 1] - times[e] >= 1 && times[e + 1] - times[e] <= 170 && times[e + 1] - times[s0] <= 1000) {
           var stepB = f(chosen[e + 1].bright - chosen[e].bright);
           var way = stepB > F0_004 ? 1 : (stepB < -F0_004 ? -1 : 0);
+          if (chosen[e + 1].tune > 0 && chosen[e].tune > 0 && abs(chosen[e + 1].tune - chosen[e].tune) <= 12) way = compareFloat(chosen[e + 1].tune, chosen[e].tune);      // where the notes are clear, they say which way it goes
           if (way === 0 || (dir !== 0 && way !== dir)) break;
           dir = way;
           e++;
         }
-        var run = e - s0 + 1;
+        var run = e - s0 + 1, taken = false;
+        for (k = max(0, s0 - 12); k <= e; k++) if (slideStop[k] && slideEnd[k] >= s0) taken = true;
         length = times[e] - times[s0];
         var climb = abs(f(chosen[e].bright - chosen[s0].bright));
         // Slides are kept rare: at least eight seconds from the start of one to the start of the next.
-        if (run >= 3 && length >= 180 && climb >= F0_04 && times[s0] - lastSlideAt >= 8000) {
+        // But a tune that swings straight back the other way takes its slide with it: a snake, of four at most.
+        var wideTune = chosen[e].tune > 0 && chosen[s0].tune > 0 && abs(chosen[e].tune - chosen[s0].tune) >= 3;
+        var swings = snake < 3 && dir === -lastDir && times[s0] - lastSlideEnd >= 130 && times[s0] - lastSlideEnd <= 1500;
+        if (!taken && run >= 3 && length >= 180 && (climb >= F0_04 || wideTune) && (swings || times[s0] - lastSlideAt >= 8000)) {
+          slideSnake[s0] = swings ? 1 : 0; snake = swings ? snake + 1 : 0; lastDir = dir; lastSlideEnd = times[e];
           lastSlideAt = times[s0];
           slideEnd[s0] = e;
           slideUp[s0] = dir > 0 ? 1 : 0;
@@ -1030,11 +1249,11 @@
       t = times[i];
       if (slideEnd[i] >= 0) {
         e = slideEnd[i];
-        length = times[e] - t;
+        length = slideStop[i] ? slideStop[i] - t : times[e] - t;
         if (slideFull[i]) {
           // A sweep takes both hands' lanes: nothing else is down while it lasts.
           if (busyUntil[0] <= t && busyUntil[1] <= t) {
-            notes.push({ t: t, lane: slideUp[i] ? 0 : LANES - 1, hold: length, to: slideUp[i] ? LANES - 1 : 0 });
+            notes.push({ t: t, lane: slideUp[i] ? 0 : LANES - 1, hold: length, to: slideUp[i] ? LANES - 1 : 0, drop: slideStop[i] > 0, snake: slideSnake[i] > 0 });
             busyUntil[0] = t + length + 120;
             busyUntil[1] = t + length + 120;
             i = e;
@@ -1045,7 +1264,7 @@
           if (busyUntil[hand] > t) hand = 1 - hand;
           if (busyUntil[hand] <= t) {
             var lowLane = hand * 2;
-            notes.push({ t: t, lane: slideUp[i] ? lowLane : lowLane + 1, hold: length, to: slideUp[i] ? lowLane + 1 : lowLane });
+            notes.push({ t: t, lane: slideUp[i] ? lowLane : lowLane + 1, hold: length, to: slideUp[i] ? lowLane + 1 : lowLane, snake: slideSnake[i] > 0 });
             busyUntil[hand] = t + length + 120;
             // Only the run's first note is used up: the rest stay as taps for the other hand.
             continue;
@@ -1054,37 +1273,37 @@
       }
       lane = lanes[i];
       var hold = holds[i];
+      // Left thumb, left two lanes; right thumb, right two. A thumb that tapped only just now gives way to the other when that one is free and more rested.
+      var side = trunc(lane / 2), rested = t - tapped[side];
+      if (rested < 150 && t - tapped[1 - side] > rested && busyUntil[1 - side] <= t) lane = side ? 1 : 2;
       if (busyUntil[trunc(lane / 2)] > t) lane = (lane + 2) % LANES;      // that hand is holding: use the other
       if (busyUntil[trunc(lane / 2)] > t) continue;                       // both hands are holding: no tile
+      if (t - tapped[trunc(lane / 2)] < 160 && busyUntil[1 - trunc(lane / 2)] > t + 60) continue;      // the other thumb is held down, and this one could not keep up alone
       var otherHand = 1 - trunc(lane / 2);
       if (hold > 0 && busyUntil[otherHand] > t) hold = 0;                 // one hold at a time
       notes.push({ t: t, lane: lane, hold: hold, to: lane });
+      tapped[trunc(lane / 2)] = t;
       // A tile closer than a tenth of a second to the next one counts as "at the same time" too.
       busyUntil[trunc(lane / 2)] = hold > 0 ? t + hold + 120 : t + 100;
     }
-    if (EXPERT && !spots) return notes;
+    if (EXPERT) return notes;
 
     // ---- The other difficulties take some of Expert's slides: Hard every second one, Normal every third,
     // Easy every fourth. A slide stands in place of the tiles that were there, with a clear gap either side.
-    // (On the beat, Expert takes all the slides of the usual Expert level, and each is put on the spots.)
-    var oneIn = EXPERT ? 1 : (HARD ? 2 : (NORMAL ? 3 : 4));
+    var oneIn = HARD ? 2 : (NORMAL ? 3 : 4);
     var slides = generateNotes(a, 'EXPERT', durationMs, parts).filter(function (x) { return x.to !== x.lane; });
-    if (spots) slides = slides.map(function (x) {
-      var from = spotNear(spots, x.t), to = max(from + 1, spotNear(spots, x.t + x.hold)), need = 130 * abs(x.to - x.lane);
-      while (to < spots.length && spots[to] - spots[from] < need) to++;
-      if (to >= spots.length || abs(spots[from] - x.t) > 60) return null;
-      return { t: spots[from], lane: x.lane, hold: spots[to] - spots[from], to: x.to };
-    }).filter(function (x) { return x; });
     var clearMs = toInt(minGap);
+    var turnOf = -1, linked = 0;
     for (k = 0; k < slides.length; k++) {
-      if (k % oneIn !== 0) continue;
+      if (slides[k].snake && turnOf >= 0) linked++; else { turnOf++; linked = 0; }
+      if ((turnOf % oneIn !== 0 || linked > (HARD ? 2 : (NORMAL ? 1 : 0))) && !slides[k].drop) continue;
       var sl = slides[k];
       var fromT = sl.t - clearMs;
       var untilT = sl.t + sl.hold + clearMs;
       var blocked = false;
       for (j = 0; j < notes.length; j++) {
         var nt = notes[j];
-        if (nt.hold > 0 && nt.t < untilT && nt.t + nt.hold > fromT) { blocked = true; break; }
+        if (nt.hold > 0 && nt.t < untilT && nt.t + nt.hold > (linked ? sl.t - 120 : fromT)) { blocked = true; break; }
       }
       if (blocked) continue;
       notes = notes.filter(function (x) { return !(x.t >= fromT && x.t <= untilT); });
@@ -1122,7 +1341,7 @@
 
   // ------------------------------------------------------------------ Levels.kt (make, encode)
 
-  var MAKER = 4;
+  var MAKER = 5;      // (5 is generator 2.0)
 
   /** The saved level document for a song, as Levels.encode writes it (parsed). */
   /**
@@ -1151,23 +1370,25 @@
     });
   }
 
-  function makeDoc(a, durationMs, themeText, stems, strict) {
-    if (strict && beats(a).length < 24) throw new Error('no steady beat was found in it');
+  function makeDoc(a, durationMs, themeText, stems, given) {
+    if (given) a = Object.assign({}, a, { given: given });
     var levels = {};
     var parts = stems && stems.length ? lineUp(a, stems) : null;
-    for (var d = 0; d < DIFFICULTIES.length; d++) levels[DIFFICULTIES[d]] = generate(a, DIFFICULTIES[d], durationMs, parts, strict);
+    for (var d = 0; d < DIFFICULTIES.length; d++) levels[DIFFICULTIES[d]] = generate(a, DIFFICULTIES[d], durationMs, parts);
     var grid = beats(a);
     var ticks = [];
     for (var i = 0; i < grid.length; i++) ticks.push(roundToInt(grid[i]));
     var b = bar(a, grid);
-    return {
+    var doc = {
       format: 1, maker: MAKER, lanes: LANES, beats: ticks, bar: [b[0], b[1]],
-      theme: strict ? [205, 265] : parts ? [0, 200] : themeFromText(String(themeText)), levels: levels      // an experiment's keys are red, or blue for one on the beat
+      theme: parts ? [0, 200] : themeFromText(String(themeText)), levels: levels      // an experiment's keys are red
     };
+    if (given) doc.ear = 1;
+    return doc;
   }
 
   var api = {
-    MAKER: MAKER, LANES: LANES, SAMPLE_RATE: SAMPLE_RATE, DIFFICULTIES: DIFFICULTIES,
+    MAKER: MAKER, SET: SET, traitsOf: traitsOf, LANES: LANES, SAMPLE_RATE: SAMPLE_RATE, DIFFICULTIES: DIFFICULTIES,
     analyze: analyze, makeDoc: makeDoc, generate: generate, lineUp: lineUp,
     tempo: tempo, beats: beats, bar: bar, themeFromText: themeFromText, clearHue: clearHue
   };
