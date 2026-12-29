@@ -672,7 +672,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 154;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 155;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2736,7 +2736,7 @@ canvas.addEventListener('pointermove', ev => {
 });
 for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, touchTime(ev)); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) return duelWatch(true); if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) duelMine('left'); else pause(); allUnready(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) return duelWatch(true); if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) { duelMine('left'); if (play && play.duel && play.duel.again) play.duel.again.off(); } else pause(); allUnready(); });
 addEventListener('pagehide', () => { if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) duelMine('left'); allUnready(); });
 
 // ---------------------------------------------------------------- the tutorial
@@ -2854,7 +2854,7 @@ async function sampleStart(song) {
     if (sample !== mine) return;
     const el = mine.el, at = (el.currentTime - mine.from) * 1000, p = Math.max(0, Math.min(1, at / SAMPLE_MS));
     // Anything that takes the list away or covers it ends the sample.
-    if (p >= 1 || el.ended || document.hidden || play || !['home', 'find'].some(id => $(id).classList.contains('on')) || $('duelPop').classList.contains('on')) return sampleStop();
+    if (p >= 1 || el.ended || document.hidden || (play && !(picking && picking.again)) || !['home', 'find'].some(id => $(id).classList.contains('on')) || $('duelPop').classList.contains('on')) return sampleStop();
     el.volume = Math.max(0, Math.min(1, at / 350, (SAMPLE_MS - at) / 600));      // in and out softly
     // The panel is looked up afresh every time, so the green carries on in a list that was drawn again meanwhile.
     for (const row of document.querySelectorAll('.row[data-song="' + CSS.escape(mine.id) + '"]')) {
@@ -2986,7 +2986,7 @@ function showSheet(s) {
     $('diffs').appendChild(b);
   }
   $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal'); ghostShow(s);
-  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.battle ? 'Pick the difficulty for your Battle 1v1 with ' : 'Pick the difficulty to send the 1v1 invite to ') + picking.them.name + '.') : 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
+  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.again ? 'Pick the difficulty for your rematch with ' : picking.battle ? 'Pick the difficulty for your Battle 1v1 with ' : 'Pick the difficulty to send the 1v1 invite to ') + picking.them.name + '.') : 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
 }
 $('sheetBack').onclick = () => { if (backTo === 'find') { backTo = ''; show('find'); current = null; findNow(); } else showHome(); };
 
@@ -3314,7 +3314,7 @@ async function duelSetUp(battle) {
   pickFrom('Invite who?', [...others.map(p => [p.who, p.name]), ...Object.keys(BOTS).map(k => [k, starsOf(BOTS[k]) + '  ' + BOTS[k].name + ' (practice)'])], null, who => { if (full && !BOTS[who]) return tooMany();
     picking = { them: BOTS[who] ? { who, name: BOTS[who].name } : others.find(p => p.who === who), battle }; showHome(); });
 }
-$('pickStop').onclick = () => { if (picking && picking.proud) $('openSettings').click(); else showDuels(); };
+$('pickStop').onclick = () => { if (picking && picking.proud) $('openSettings').click(); else if (picking && picking.again) picking.again.back(); else showDuels(); };
 /** Setting up a battle, after its song: which attacks can be earned in it. Random for each player, unless some are picked here: then both get the same ones. */
 function showArms(song, key) {
   const them = picking && picking.them; if (!them) return;
@@ -3335,7 +3335,7 @@ function showArms(song, key) {
   $('armsRandom').onclick = () => { picked.length = 0; say(); };
   for (const b of $('armsAll').children) b.onclick = ev => {      // the minus takes one away; the plus, and the attack itself, add one
     const k = b.dataset.k, by = ev.target.closest('[data-by]'); if (by && by.dataset.by === '-1') { const at = picked.lastIndexOf(k); if (at >= 0) picked.splice(at, 1); } else if (picked.length < count) picked.push(k); say(); };
-  $('armsGo').textContent = bot ? 'Next' : 'Send invite'; $('armsGo').onclick = () => { $('armsGo').onclick = null; duelSong(song, key, [...picked], count === usual ? 0 : count); };
+  $('armsGo').textContent = bot ? 'Next' : picking.again ? 'Start rematch' : 'Send invite'; $('armsGo').onclick = () => { $('armsGo').onclick = null; duelSong(song, key, [...picked], count === usual ? 0 : count); };
   say();
 }
 $('armsBack').onclick = () => show('sheet');
@@ -3348,6 +3348,7 @@ async function duelSong(song, key, arms = [], count = 0) {
   const them = picking && picking.them, who = them && them.who, battle = !!(picking && picking.battle); if (!them) return;
   const note = text => { $('duelNote').textContent = text; };
   if (BOTS[who]) return showBotRoom(who, song, key, battle, arms, count);
+  if (picking.again) return picking.again.chosen(song, key, arms, count);      // another song for a rematch: the other player is waiting
   showDuels('Sending the invite');
   try {
     const t = await tree(); let out = 0, theirs = 0;
@@ -3462,6 +3463,14 @@ async function roomTick() {
     }
   } catch (e) {} finally { r.busy = false; if (room === r) roomSay(); }
 }
+/** Listens to the other phone while this one gets the song of a match ready. */
+function duelWire(d, early) {
+  // Until this phone has the song ready, what the other one says waits in a line (see duelHeard), and it is told now and then that this phone is still there.
+  d.early = []; const hear = data => { let m; try { m = JSON.parse(data); } catch (e) { return; } if (!m || typeof m !== 'object') return; d.lastAt = Date.now();
+    if (play && play.duel === d) duelGot(m); else if (m.left && m.early) duelOff(d, false); else if (!m.k && d.early.length < 500) d.early.push(m); };
+  d.ch.onmessage = ev => hear(ev.data); d.ch.onclose = () => duelCut(); (early || []).forEach(hear);
+  d.alive = setInterval(() => { if (d.off || d.ended || (play && play.duel === d)) return clearInterval(d.alive); try { d.ch.send('{"k":1}'); } catch (e) {} }, 1000);
+}
 /** Both are ready and here: the match begins. [live]: the phones are linked directly. */
 async function roomStart(r, live) {
   if (r.started) return; r.started = true; clearInterval(r.timer); room = null; readyOn.delete(r.d.dir);
@@ -3469,11 +3478,7 @@ async function roomStart(r, live) {
   const d = duelLoading = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key, battle: isBattle(r.d), arms: armsOf(r.d.invite.attacks), count: r.d.invite.count,
     me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(r.opp) };
   if (live) {
-    // Until this phone has the song ready, what the other one says waits in a line (see duelHeard), and it is told now and then that this phone is still there.
-    d.early = []; const hear = data => { let m; try { m = JSON.parse(data); } catch (e) { return; } if (!m || typeof m !== 'object') return; d.lastAt = Date.now();
-      if (play && play.duel === d) duelGot(m); else if (m.left && m.early) duelOff(d, false); else if (!m.k && d.early.length < 500) d.early.push(m); };
-    d.ch.onmessage = ev => hear(ev.data); d.ch.onclose = () => duelCut(); (r.early || []).forEach(hear);
-    d.alive = setInterval(() => { if (d.off || d.ended || (play && play.duel === d)) return clearInterval(d.alive); try { d.ch.send('{"k":1}'); } catch (e) {} }, 1000);
+    duelWire(d, r.early);
   } else roomClose(r);
   const song = (await allSongs()).find(x => x.id === r.d.invite.song); if (d.off) return;
   if (!song) return duelOff(d, true, 'That song is not on this phone.');
@@ -3483,7 +3488,7 @@ let duelLoading = null;      // the 1v1 whose song is still being made ready on 
 // While this player waits, ready, or is in a match, the screen does not turn itself off: that would take the ready away, or lose the match.
 let awake = null, waking = false;
 setInterval(() => {
-  const want = !document.hidden && !!((room && room.ready) || duelLoading || (play && play.duel && !play.duel.ended));
+  const want = !document.hidden && !!((room && room.ready) || duelLoading || (play && play.duel && (!play.duel.ended || (play.duel.again && play.duel.again.mine))));
   if (want && !awake && !waking && navigator.wakeLock) { waking = true; navigator.wakeLock.request('screen').then(l => { awake = l; l.addEventListener('release', () => { if (awake === l) awake = null; }); }).catch(() => {}).then(() => { waking = false; }); }
   else if (!want && awake) { const l = awake; awake = null; l.release().catch(() => {}); }
 }, 2000);
@@ -3492,10 +3497,10 @@ function duelOff(d, mine, why) {
   if (d.off || d.ended || d.bot) return; d.off = d.ended = true; if (duelLoading === d) duelLoading = null;
   clearInterval(d.beat); clearInterval(d.alive); clearTimeout(d.wait);
   const m = { left: 1, early: 1 }; if (mine && d.live) { try { d.ch.send(JSON.stringify(m)); } catch (e) {} }
-  gh('/contents/' + duelPath(d, me()), { method: 'PUT', keepalive: true, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify(mine && !d.live ? { result: m } : {}))), sha: d.mineSha || undefined }) }).catch(() => {});      // this player's ready goes too
+  if (!d.re) gh('/contents/' + duelPath(d, me()), { method: 'PUT', keepalive: true, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify(mine && !d.live ? { result: m } : {}))), sha: d.mineSha || undefined }) }).catch(() => {});      // this player's ready goes too
   setTimeout(() => { try { if (d.ch) d.ch.close(); } catch (e) {} try { if (d.pc) d.pc.close(); } catch (e) {} }, 1500);
   if (play && play.duel === d) { play.over = true; stopSound(); play = null; } shade(null);
-  showDuels((why || (mine ? 'You left before the match began.' : d.oppName + ' left before the match began.')) + ' It was called off, so nothing was counted. The invite is still here.');
+  showDuels((why || (mine ? 'You left before the match began.' : d.oppName + ' left before the match began.')) + ' It was called off, so nothing was counted.' + (d.re ? '' : ' The invite is still here.'));
 }
 // ---- Bots: practice matches on this phone alone. Nothing of them is written down: no score, no stat, no game, no 1v1.
 /** The screen before a match against a bot. */
@@ -3505,9 +3510,12 @@ function showBotRoom(who, song, key, battle, arms = [], count = 0) {
     <h2 style="text-align:center;margin:14px 0 2px">${esc(song.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(key))} · ${battle ? 'Battle 1v1' : 'Traditional 1v1'}</div>
     <div style="margin:20px 0 6px;padding:14px 16px;border:2px solid #ffd23c;border-radius:16px;background:rgba(255,210,60,.08);text-align:center;line-height:1.45"><b style="display:block;color:#ffd23c;font-size:18px;margin-bottom:4px">For practice only</b>Matches against bots do not count. Nothing from this match goes toward your player stats, your best scores or the leaderboards.</div>
     ${battle ? armsLine(arms) + BATTLE_HOW : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
-  $('botGo').onclick = () => { const img = w => { const i = new Image(); i.src = faceOf(w); return i; };
+  $('botGo').onclick = () => botMatch(who, song, key, battle, arms, count);
+}
+function botMatch(who, song, key, battle, arms, count) {
+  const B = BOTS[who], img = w => { const i = new Image(); i.src = faceOf(w); return i; };
     duelNext = { bot: B, dir: '', opp: who, oppName: B.name, host: true, live: true, ch: null, pc: null, song: song.id, title: song.title, key, battle, arms, count, me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(who) };
-    startPlay(song, key.split('@')[0]); };
+  startPlay(song, key.split('@')[0]);
 }
 /** A bot's own game of the song, by the same rules as the player's. */
 // (It never lets its first attack go by, so every battle has at least one.)
@@ -3809,7 +3817,7 @@ async function duelLineUp(p) {
 /** Something came from the other phone. */
 function duelGot(m) {
   const p = play, d = p && p.duel; if (!d || d.ended) return;
-  d.lastAt = Date.now();
+  d.lastAt = Date.now(); if (m.rm != null) { if (d.me.state !== 'playing') d.asked = m; return; }      // they are at the end already, and want a rematch
   if (m.left && (m.early || !d.begun) && !d.bot) return duelOff(d, false);      // they were gone before it began
   if (m.loaded && !d.bot && (+m.rate || 1) !== p.rate) return duelOff(d, true, d.oppName + ' has an older version, without 1.5x speed for 1v1s.');
   if (m.loaded) { d.themLoaded = true; d.themBattle = +m.battle || 0; } if (m.atk) battleHit(p, m.atk, m.n); if (m.go) d.go = true;
@@ -3862,15 +3870,78 @@ function duelEnd() {
   // was already written down as a finished game, with its best score, like any other.)
   logPlay({ duel: 1, ...(d.battle ? { battle: 1 } : {}), won: won === 'draw' ? 'draw' : won, vs: d.opp, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: b.score, ended: d.me.state + '/' + d.them.state, by: localStorage.who || '', at: Date.now() });
   if (!d.bot && d.me.state === 'won' && d.begun && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }      // won before the song was over: what was played counts too
-  setTimeout(() => { try { if (d.ch) d.ch.close(); } catch (e) {} try { if (d.pc) d.pc.close(); } catch (e) {} }, 1500);
   if (!d.bot) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); }
   if (!d.bot) setTimeout(() => duelDrop(d.dir), d.live ? 500 : 25000);      // the 1v1 leaves both queues
   shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${esc(keyName(d.key))}</div>${d.bot ? '<div style="color:#ffd23c;font-weight:700;font-size:14px">Practice match: nothing was saved</div>' : ''}
     ${versus(a, b, won, d)}
-    <button id="quit" style="margin-top:14px">Back to 1v1</button></div>`);
+    <div id="rematch" style="width:100%;margin-top:10px;text-align:center"></div><button class="line" id="quit">Back to 1v1</button></div>`);
   $('shade').scrollTop = 0;
   const btn = $('quit'); btn.disabled = true; btn.style.opacity = '.4'; setTimeout(() => { btn.disabled = false; btn.style.opacity = ''; }, 1000);
-  btn.onclick = () => { shade(null); play = null; showDuels(); sync(); };
+  btn.onclick = () => { if (d.again) d.again.leave(); shade(null); play = null; showDuels(); sync(); };
+  rematch(p, d);
+}
+/** The rematch button under a result. The link of the match stays open for it: one asks, the other accepts or declines. Once agreed, one of
+ *  them chooses: keep the settings, or change the song. After the first match that is the player who was invited to it, after the next the
+ *  other one, and so on. If they are not on that screen any more it goes out as an invite.
+ *  Every "no" (declined, or taken back) starts a new round, so a "yes" that crossed it on the way counts for nothing. */
+function rematch(p, d) {
+  const them = esc(d.oppName), open = !d.bot && d.live && !!d.ch && d.ch.readyState === 'open', from = Date.now(), diffOf = key => key.split('@')[0];
+  const myPick = (d.re || 0) % 2 ? d.host : !d.host;      // d.re: how many rematches there have been in a row
+  const r = d.again = { mine: false, theirs: false, gone: !open, round: 0, said: '', no: false, choose: false, sent: null }; let heard = Date.now(), beat = 0, moved = false;
+  const send = m => { try { d.ch.send(JSON.stringify(m)); } catch (e) {} };
+  const close = () => { clearInterval(beat); if (d.ch) d.ch.onclose = d.ch.onmessage = null; setTimeout(() => { try { if (d.ch) d.ch.close(); } catch (e) {} try { if (d.pc) d.pc.close(); } catch (e) {} }, 1500); };
+  const home = () => { if (picking && picking.again === r) { show('game'); draw(); } };      // back from picking a song to the result
+  const reset = () => { r.mine = r.theirs = r.choose = false; r.sent = null; };
+  const lost = () => { if (r.gone || moved) return; r.gone = true; reset(); r.said = d.oppName + ' is not on this screen any more.'; close(); home(); draw(); };
+  const start = (o, id) => {
+    if (moved) return; moved = true; clearInterval(beat); const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
+    const next = { dir: d.dir.replace(/[^.]+$/, id), re: (d.re || 0) + 1, opp: d.opp, oppName: d.oppName, host: d.host, live: true, ch: d.ch, pc: d.pc, song: o.song.id, title: o.song.title, key: o.key, battle: d.battle, arms: o.arms, count: o.count,
+      me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(d.opp) };
+    play = null; duelLoading = duelNext = next; duelWire(next); startPlay(o.song, diffOf(o.key)); };
+  const agreed = () => { if (d.host && r.mine && r.theirs && !r.choose) { send({ rm: 'set' }); r.choose = true; draw(); } };
+  const yes = () => { soundOn(); r.mine = true; r.said = ''; send({ rm: 1, n: r.round }); draw(); agreed(); };
+  const no = said => { const back = r.mine ? 1 : 0; reset(); r.round++; r.said = said; send({ rm: 0, n: r.round, back }); home(); draw(); };
+  /** This player has chosen. The other phone answers "go" when it can play that, and only then does either begin. */
+  const pick = (song, key, arms, count) => { soundOn(); r.sent = { song, key, arms, count, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }; r.said = ''; send({ rm: 'pick', id: r.sent.id, song: song.id, key, arms, count }); draw(); };
+  const theirPick = async m => {
+    if (myPick || !r.choose || typeof m.key !== 'string' || !/^[a-z0-9]{8,20}$/.test(m.id || '')) return; const round = r.round;
+    const song = m.song === p.song.id ? p.song : (await allSongs()).find(x => x.id === m.song); if (moved || r.gone || !r.choose || r.round !== round) return;
+    if (!song || !(((song.levels || {}).levels || {})[diffOf(m.key)] || []).length) { r.said = 'The song ' + d.oppName + ' chose is not on this phone yet.'; send({ rm: 'nosong' }); return draw(); }
+    send({ rm: 'go', id: m.id }); start({ song, key: m.key, arms: armsOf(m.arms), count: Math.max(0, Math.min(ATK_MOST, Math.round(+m.count) || 0)) }, m.id); };
+  const hear = m => {
+    if (m.rm === 1) { if ((+m.n || 0) < r.round) return; r.theirs = true; r.no = false; r.said = ''; draw(); agreed(); }
+    else if (m.rm === 0) { const asked = r.mine, had = r.theirs, chose = r.choose; r.round = Math.max(r.round, +m.n || 0); reset(); if (asked && !m.back) { r.no = true; r.said = d.oppName + ' declined the rematch.'; } else if (asked || had) r.said = d.oppName + (chose ? ' cancelled the rematch.' : ' took the rematch back.'); home(); draw(); }
+    else if (m.rm === 'bye') lost();
+    else if (m.rm === 'set' && !d.host) { if (r.mine) { r.theirs = r.choose = true; draw(); } }      // taken back meanwhile: their phone hears that too
+    else if (m.rm === 'pick') theirPick(m);
+    else if (m.rm === 'nosong' && r.sent) { r.said = d.oppName + ' does not have ' + r.sent.song.title + ' on their phone yet. Choose another song, or try again once it has downloaded there.'; r.sent = null; draw(); }
+    else if (m.rm === 'go') { if (r.sent && r.sent.id === m.id) start(r.sent, m.id); else send({ left: 1, early: 1 }); } };
+  const draw = () => {
+    const at = $('rematch'); if (!at || play !== p || moved) return; const line = t => t ? `<div class="dim" style="margin-bottom:6px">${esc(t)}</div>` : '', box = t => `<div style="padding:12px 14px;border:2px solid #2ee66b;border-radius:16px;background:rgba(46,230,107,.08)">${t}</div>`;
+    const choice = '<button id="rmKeep" style="margin-top:10px">Keep Settings</button><button id="rmSong">Change Song</button>', off = '<button class="line" id="rmOff">Cancel rematch</button>';
+    at.innerHTML = d.bot ? (r.choose ? box('<b style="font-size:18px">Rematch</b>' + choice) : '<button id="rmYes">Rematch</button>') : r.gone ? line(r.said) + '<button id="rmInvite">Send a rematch invite</button>'
+      : r.sent ? line('Starting the rematch') + off
+      : r.choose ? (myPick ? box('<b style="font-size:18px">Rematch agreed. You choose</b>' + line(r.said) + choice + off) : box(`<b style="font-size:18px">Rematch agreed</b><div style="margin-top:4px">${them} is choosing the song and settings</div>` + line(r.said) + off))
+      : r.theirs && !r.mine ? box(`<b style="font-size:18px">${them} wants a rematch</b><button id="rmYes" style="margin-top:10px">Accept</button><button class="line" id="rmNo">Decline</button>`)
+      : r.mine ? line(r.theirs ? 'Rematch agreed' : 'Waiting for ' + d.oppName + ' to accept the rematch') + off
+      : line(r.said) + `<button id="rmYes"${r.no ? ' disabled style="opacity:.4"' : ''}>Rematch</button>`;
+    const on = (id, f, wait = from) => { const b = $(id); if (b) b.onclick = () => { if (Date.now() - wait > 1000) f(); }; };      // no touch for a second, as with the button under it
+    const shown = r.choose ? (r.chooseAt = r.chooseAt || Date.now() - 600) : r.chooseAt = 0;      // a second tap on Accept must not land on a choice
+    on('rmYes', d.bot ? () => { soundOn(); r.choose = true; draw(); } : yes); on('rmNo', () => no('You declined the rematch.')); on('rmOff', () => no(''));
+    on('rmKeep', d.bot ? () => { soundOn(); play = null; botMatch(d.opp, p.song, d.key, d.battle, d.arms, d.count); } : () => pick(p.song, d.key, d.arms || [], d.count || 0), shown);
+    on('rmSong', () => { if (d.bot) { shade(null); play = null; } picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, ...(d.bot ? {} : { again: r }) }; showHome(); }, shown);
+    on('rmInvite', () => { shade(null); play = null; picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle }; duelSong(p.song, d.key, d.arms || [], d.count || 0); });
+    if (r.choose || (r.theirs && !r.mine)) at.scrollIntoView({ block: 'nearest' }); };
+  r.back = home; r.chosen = (song, key, arms, count) => { show('game'); pick(song, key, arms, count); };
+  r.off = () => { if (r.mine && !r.gone && !moved) no(''); };      // the app went to the back: this player's wish for a rematch goes
+  r.leave = () => { if (r.gone || moved || d.bot) return; r.gone = true; send({ rm: 'bye' }); close(); };
+  if (open) {
+    d.ch.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } if (!m || typeof m !== 'object') return; heard = Date.now(); hear(m); };
+    d.ch.onclose = lost; beat = setInterval(() => { send({ k: 1 }); if (Date.now() - heard > 12000) return lost();
+      if (!$('game').classList.contains('on') && !(picking && picking.again === r)) { r.leave(); shade(null); if (play === p) play = null; } }, 1000);      // gone elsewhere in the app
+    if (d.asked) hear(d.asked);
+  } else if (!d.bot) close();
+  draw();
 }
 $('openRanks').onclick = () => { show('ranks'); showRanks(0); sync(); };
 // A player's profile, opened by touching them on a leaderboard: picture, name, proudest score, then all their numbers.
