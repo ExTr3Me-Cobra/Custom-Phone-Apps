@@ -672,7 +672,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 161;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 162;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1296,10 +1296,19 @@ async function sync() {
     if (got) { try { await people(t); } catch (e) {} if ($('home').classList.contains('on') && !busy) await listSongs(); }     // this player's own scores on the songs that just came
   } catch (e) {} finally { syncing = false; }
 }
+/** Waits until a song is whole in the library (the other player may be adding it this moment) and gets it. Gives null when it does not come. */
+async function bringSong(id, still) {
+  for (const from = Date.now(); still() && Date.now() - from < 150000; await new Promise(ok => setTimeout(ok, 2000))) try {
+    const have = (await allSongs()).find(x => x.id === id); if (have) return have;
+    const t = await tree(), at = 'songs/' + id + '/'; if (!t[at + 'audio.m4a'] || !t[at + 'meta.json'] || !t[at + 'levels.json']) continue;
+    await getFar({ ...(await (await gh('/contents/' + at + 'meta.json', { raw: true })).json()), id, levelsHash: t[at + 'levels.json'] }, true);
+  } catch (e) {}
+  return null;
+}
 /** Gets a song from the library onto this device. One with no levels yet (fresh from the PC) gets them made here. */
 async function getFar(m, quiet) {
   m = { ...m, title: String(m.title || 'Song').slice(0, 200), artist: String(m.artist || '').slice(0, 200) };
-  say('Getting ' + m.title + ' from your library');
+  if (!quiet) say('Getting ' + m.title + ' from your library');
   const audio = await (await gh('/contents/songs/' + m.id + '/audio.m4a', { raw: true })).arrayBuffer();
   const extra = { by: m.by || undefined, genre: named(m.genre) || undefined, video: m.video || undefined, cover: m.cover || undefined, sources: m.sources || undefined };
   if (m.levelsHash) {
@@ -2740,7 +2749,7 @@ canvas.addEventListener('pointermove', ev => {
 });
 for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, touchTime(ev)); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) return duelWatch(true); if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) { duelMine('left'); if (play && play.duel && play.duel.again) play.duel.again.off(); } else pause(); allUnready(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (play && play.duel && play.duel.again && play.duel.again.on) play.duel.again.on(); return duelWatch(true); } if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) { duelMine('left'); if (play && play.duel && play.duel.again) play.duel.again.off(); } else pause(); allUnready(); });
 addEventListener('pagehide', () => { if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) duelMine('left'); allUnready(); });
 
 // ---------------------------------------------------------------- the tutorial
@@ -2824,7 +2833,7 @@ function lessonDone(i, e) {
 let current = null, busy = false;
 /** For work that finishes in the background (a song added, deleted, rebuilt): refreshes the main page only if the player is
  *  still on it. Someone who has gone into a song or a game meanwhile is left where they are. */
-async function homeAgain() { if ($('home').classList.contains('on') && !play) await showHome(); }
+async function homeAgain() { if ($('home').classList.contains('on') && (!play || (picking && picking.again))) await showHome(); }      // (while a rematch's song is picked, the match before it is still there)
 // ---- Half a minute of a song, played in the list by the button on its cover. It starts at the busiest half
 // minute of the song (where its hardest level has the most tiles), which is nearly always the chorus.
 const SAMPLE_MS = 30000;
@@ -3936,9 +3945,13 @@ function rematch(p, d) {
   const r = d.again = { mine: false, theirs: false, gone: !open, round: 0, said: '', no: false, choose: false, sent: null }; let heard = Date.now(), beat = 0, moved = false;
   const send = m => { try { d.ch.send(JSON.stringify(m)); } catch (e) {} };
   const close = () => { clearInterval(beat); if (d.ch) d.ch.onclose = d.ch.onmessage = null; setTimeout(() => { try { if (d.ch) d.ch.close(); } catch (e) {} try { if (d.pc) d.pc.close(); } catch (e) {} }, 1500); };
-  const home = () => { if (picking && picking.again === r) { show('game'); draw(); } };      // back from picking a song to the result
-  const reset = () => { r.mine = r.theirs = r.choose = false; r.sent = null; };
-  const lost = () => { if (r.gone || moved) return; r.gone = true; reset(); r.said = d.oppName + ' is not on this screen any more.'; close(); home(); draw(); };
+  const home = () => { if (picking && picking.again === r) { adder(false); sorter(false); show('game'); draw(); } };      // back from picking a song to the result
+  const reset = () => { r.mine = r.theirs = r.choose = r.getting = r.far = false; r.sent = r.held = null; };
+  const lost = () => {
+    if (r.gone || moved) return; r.gone = true; reset(); r.said = d.oppName + ' is not on this screen any more.'; close();
+    if (!picking || picking.again !== r) return draw();
+    // In the middle of picking, or adding, a song: that goes on, and the pick is sent as an invite.
+    delete picking.again; shade(null); if (play === p) play = null; $('armsGo').textContent = 'Send invite'; $('pickSay').textContent = d.oppName + ' left the rematch screen. Your pick will be sent as an invite.'; };
   const start = (o, id) => {
     if (moved) return; moved = true; clearInterval(beat); const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
     const next = { dir: d.dir.replace(/[^.]+$/, id), re: (d.re || 0) + 1, opp: d.opp, oppName: d.oppName, host: d.host, live: true, ch: d.ch, pc: d.pc, song: o.song.id, title: o.song.title, key: o.key, battle: d.battle, arms: o.arms, count: o.count,
@@ -3948,10 +3961,15 @@ function rematch(p, d) {
   const yes = () => { soundOn(); r.mine = true; r.said = ''; send({ rm: 1, n: r.round }); draw(); agreed(); };
   const no = said => { const back = r.mine ? 1 : 0; reset(); r.round++; r.said = said; send({ rm: 0, n: r.round, back }); home(); draw(); };
   /** This player has chosen. The other phone answers "go" when it can play that, and only then does either begin. */
-  const pick = (song, key, arms, count) => { soundOn(); r.sent = { song, key, arms, count, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }; r.said = ''; send({ rm: 'pick', id: r.sent.id, song: song.id, key, arms, count }); draw(); };
+  const pick = (song, key, arms, count) => { soundOn(); r.sent = { song, key, arms, count, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }; r.said = ''; r.getting = false; if (!song.pushed) sync(); send({ rm: 'pick', id: r.sent.id, song: song.id, key, arms, count }); draw(); };
   const theirPick = async m => {
-    if (myPick || !r.choose || typeof m.key !== 'string' || !/^[a-z0-9]{8,20}$/.test(m.id || '')) return; const round = r.round;
-    const song = m.song === p.song.id ? p.song : (await allSongs()).find(x => x.id === m.song); if (moved || r.gone || !r.choose || r.round !== round) return;
+    if (myPick || !r.choose || typeof m.key !== 'string' || !/^[a-z0-9]{8,20}$/.test(m.id || '') || !/^[A-Za-z0-9_-]{1,64}$/.test(m.song || '')) return;
+    if (document.hidden) { r.held = m; return; }      // looked at once this player is back
+    const round = r.round, still = () => !moved && !r.gone && r.choose && r.round === round && r.now === m; r.now = m; r.said = '';
+    let song = m.song === p.song.id ? p.song : (await allSongs()).find(x => x.id === m.song); if (!still()) return;
+    if (!song) {      // just added by the other player: it is fetched now
+      r.getting = true; send({ rm: 'getting' }); draw(); song = await bringSong(m.song, still); if (!still()) return; r.getting = false;
+      if (song && document.hidden) { r.held = m; return; } }
     if (!song || !(((song.levels || {}).levels || {})[diffOf(m.key)] || []).length) { r.said = 'The song ' + d.oppName + ' chose is not on this phone yet.'; send({ rm: 'nosong' }); return draw(); }
     send({ rm: 'go', id: m.id }); start({ song, key: m.key, arms: armsOf(m.arms), count: Math.max(0, Math.min(ATK_MOST, Math.round(+m.count) || 0)) }, m.id); };
   const hear = m => {
@@ -3960,14 +3978,16 @@ function rematch(p, d) {
     else if (m.rm === 'bye') lost();
     else if (m.rm === 'set' && !d.host) { if (r.mine) { r.theirs = r.choose = true; draw(); } }      // taken back meanwhile: their phone hears that too
     else if (m.rm === 'pick') theirPick(m);
+    else if (m.rm === 'away') r.far = true; else if (m.rm === 'back') r.far = false;
+    else if (m.rm === 'getting' && r.sent) { r.getting = true; draw(); }
     else if (m.rm === 'nosong' && r.sent) { r.said = d.oppName + ' does not have ' + r.sent.song.title + ' on their phone yet. Choose another song, or try again once it has downloaded there.'; r.sent = null; draw(); }
     else if (m.rm === 'go') { if (r.sent && r.sent.id === m.id) start(r.sent, m.id); else send({ left: 1, early: 1 }); } };
   const draw = () => {
     const at = $('rematch'); if (!at || play !== p || moved) return; const line = t => t ? `<div class="dim" style="margin-bottom:6px">${esc(t)}</div>` : '', box = t => `<div style="padding:12px 14px;border:2px solid #2ee66b;border-radius:16px;background:rgba(46,230,107,.08)">${t}</div>`;
     const choice = '<button id="rmKeep" style="margin-top:10px">Keep Settings</button><button id="rmSong">Change Song</button>', off = '<button class="line" id="rmOff">Cancel rematch</button>';
     at.innerHTML = d.bot ? (r.choose ? box('<b style="font-size:18px">Rematch</b>' + choice) : '<button id="rmYes">Rematch</button>') : r.gone ? line(r.said) + '<button id="rmInvite">Send a rematch invite</button>'
-      : r.sent ? line('Starting the rematch') + off
-      : r.choose ? (myPick ? box('<b style="font-size:18px">Rematch agreed. You choose</b>' + line(r.said) + choice + off) : box(`<b style="font-size:18px">Rematch agreed</b><div style="margin-top:4px">${them} is choosing the song and settings</div>` + line(r.said) + off))
+      : r.sent ? line(r.getting ? d.oppName + ' is downloading ' + r.sent.song.title : 'Starting the rematch') + off
+      : r.choose ? (myPick ? box('<b style="font-size:18px">Rematch agreed. You choose</b>' + line(r.said) + choice + off) : box(`<b style="font-size:18px">Rematch agreed</b><div style="margin-top:4px">${r.getting ? 'Downloading the song ' + them + ' chose' : them + ' is choosing the song and settings'}</div>` + line(r.said) + off))
       : r.theirs && !r.mine ? box(`<b style="font-size:18px">${them} wants a rematch</b><button id="rmYes" style="margin-top:10px">Accept</button><button class="line" id="rmNo">Decline</button>`)
       : r.mine ? line(r.theirs ? 'Rematch agreed' : 'Waiting for ' + d.oppName + ' to accept the rematch') + off
       : line(r.said) + `<button id="rmYes"${r.no ? ' disabled style="opacity:.4"' : ''}>Rematch</button>`;
@@ -3979,11 +3999,14 @@ function rematch(p, d) {
     on('rmInvite', () => { shade(null); play = null; picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle }; duelSong(p.song, d.key, d.arms || [], d.count || 0); });
     if (r.choose || (r.theirs && !r.mine)) at.scrollIntoView({ block: 'nearest' }); };
   r.back = home; r.chosen = (song, key, arms, count) => { show('game'); pick(song, key, arms, count); };
-  r.off = () => { if (r.mine && !r.gone && !moved) no(''); };      // the app went to the back: this player's wish for a rematch goes
+  // The app went to the back. Once agreed that is fine for a while: picking a music file or copying a link does it. Before that, this player's wish for a rematch goes.
+  r.off = () => { if (r.gone || moved) return; if (r.choose && !r.sent) send({ rm: 'away' }); else if (r.mine) no(''); };
+  r.on = () => { heard = Date.now(); if (r.gone || moved || !r.choose) return; send({ rm: 'back' }); const m = r.held; r.held = null; if (m) theirPick(m); };
   r.leave = () => { if (r.gone || moved || d.bot) return; r.gone = true; send({ rm: 'bye' }); close(); };
   if (open) {
     d.ch.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } if (!m || typeof m !== 'object') return; heard = Date.now(); hear(m); };
-    d.ch.onclose = lost; beat = setInterval(() => { send({ k: 1 }); if (Date.now() - heard > 12000) return lost();
+    d.ch.onclose = lost; let was = Date.now(); beat = setInterval(() => { send({ k: 1 }); if (Date.now() - was > 4000) heard = Date.now(); was = Date.now();      // this phone slept: the other one gets its time again
+      if (Date.now() - heard > (r.far ? 180000 : 12000)) return lost();
       if (!$('game').classList.contains('on') && !(picking && picking.again === r)) { r.leave(); shade(null); if (play === p) play = null; } }, 1000);      // gone elsewhere in the app
     if (d.asked) hear(d.asked);
   } else if (!d.bot) close();
