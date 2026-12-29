@@ -695,7 +695,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 181;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 182;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2537,11 +2537,12 @@ function draw(p, now) {
   }
 
   // Tiles.
-  const one = (tile, fade) => {      // gives true for a tile that is still above the screen
+  const one = (tile, fade, trail) => {      // gives true for a tile that is still above the screen
     const tH = e.tiny(tile) && !tile.slide ? tapH * (1 - 0.5 * eased((now - e.tinyFrom + 300) / 300)) : tapH;
     const headY = hitY - (tile.t - now) * pxPerMs;
     if (headY < -tapH - tile.hold * pxPerMs - 40) return true;
-    if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, e.tiny(tile) ? tapH * (1 - 0.5 * eased((now - e.tinyFrom + 300) / 300)) : tapH, pxPerMs, slideHue, boost, clock, fade); return; }
+    if (trail && tile.state !== PENDING && tile.state !== HOLDING) return;
+    if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, e.tiny(tile) ? tapH * (1 - 0.5 * eased((now - e.tinyFrom + 300) / 300)) : tapH, pxPerMs, slideHue, boost, clock, fade, trail); return; }
     const wide = laneWide(tile.lane, open) - pad * 2, left = laneX(tile.lane, open) + pad; if (wide <= 0) return;
     let bottom = headY + tH / 2; const top = headY - tH / 2 - tile.hold * pxPerMs;
     let color = tile.dead ? ASH : boost ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
@@ -2572,6 +2573,7 @@ function draw(p, now) {
       if (tile.hold > 0) { const inset = wide * 0.2 * morph; rr(left + inset, top, wide - 2 * inset, Math.max(4, (tile.state === PENDING ? headY : bottom) - top), corner); if (tile.state === PENDING) { g.fillStyle = tile.dead ? ASH : boost ? boostColor(clock, tile.t, false) : key; across = shape(p, tile, morph, left + wide / 2, headY, wide / 2, tall / 2); } }
       else across = shape(p, tile, morph, left + wide / 2, headY, wide / 2, tall / 2);
     } else { g.fillStyle = color; rr(left, top, wide, bottom - top, corner); }
+    if (trail) { g.globalAlpha = 1; return; }      // only the colour of it: the stripe and the dot are the real tile's
     if (!morph && (tile.state === PENDING || tile.state === HOLDING)) {
       g.fillStyle = WHITE(0.22); rr(left + 5, top + 5, wide - 10, 4, 2);
       if (tile.hold > 0) {
@@ -2589,6 +2591,22 @@ function draw(p, now) {
     }
     if (fade < 1) g.globalAlpha = 1;
   };
+  if (hexed(p, 'strobe', now, 1)) {      // under a strobe every tile drags fading ghosts of itself behind it, but only as far as the next tile in its way
+    const seen = [], end = now + H / pxPerMs + 500; for (let i = e.first; i < e.tiles.length && e.tiles[i].t < end; i++) seen.push(e.tiles[i]);
+    for (const b of e.bombs) if (b.state === PENDING && b.t < end) seen.push(b);
+    if (p.hex) for (const t of p.hex.decoys) if (t.t < end && t.t - now > p.approach / 2) seen.push(t);
+    const span = t => t.slide ? [Math.min(...t.path), Math.max(...t.path)] : [t.lane, t.lane], tall = Math.max(tapH, laneW * 0.62) / 2 + 4;
+    for (const tile of seen) {
+      if (tile.state !== PENDING && tile.state !== HOLDING) continue;
+      const [lo, hi] = span(tile); let stop = -1e4;
+      for (const o of seen) { if (o === tile || o.state !== PENDING) continue; const [l, h] = span(o); if (h < lo || l > hi) continue;
+        if (o.t > tile.t) stop = Math.max(stop, hitY - (o.t - now) * pxPerMs + tall); else if (o.slide && o.t + o.hold > tile.t) stop = 1e4; }
+      if (stop > H) continue;
+      g.save(); g.beginPath(); g.rect(-W, stop, W * 3, H * 2 - stop); g.clip();
+      for (let k = 6; k > 0; k--) { g.save(); g.translate(0, -k * 42 * pxPerMs); one(tile, 0.5 - 0.07 * k, true); g.restore(); }
+      g.restore();
+    }
+  }
   if (p.hex && p.hex.decoys.length && now < p.hex.until + 500) for (const t of p.hex.decoys) { const down = 1 - (t.t - now) / p.approach, fade = Math.min(1, (0.5 - down) / 0.17); if (down > -1.5 && fade > 0) one(t, fade); }      // ghost tiles
   for (const b of e.bombs) if (b.state === PENDING && b.t > now - p.approach) one(b, 1);
   for (let i = e.first; i < e.tiles.length; i++) if (one(e.tiles[i], 1)) break;
@@ -2814,7 +2832,7 @@ function drawFlash(p, now) {
   g.globalAlpha = 0.3 * Math.min(1, at / 500) * (1 - clear); g.drawImage(x.snap, 0, 0, W, H); g.globalAlpha = 1;
 }
 /** A slide: a slanted band from the lane it starts in to the lane it ends in. Tap its head on the line, then drag along the line. */
-function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock, fade = 1) {
+function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock, fade = 1, trail = false) {
   const pad = 3 + laneW * 0.25 * hexed(p, 'ozempic', now, 350), corner = 10, morph = hexed(p, 'shapeshifter', now, 500); let across = 1;
   let color = tile.dead ? ASH : boost ? boostColor(clock, tile.t + 900, false) : hsv(slideHue, 0.75, 0.95); const headColor = color;
   let from = 0, alpha = 1;
@@ -2830,7 +2848,7 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
   g.fillStyle = color; rr(x1 + pad, y1 - tapH * 0.35, laneW - pad * 2, tapH * 0.5, corner);
   if (tile.state === PENDING || tile.state === HOLDING) {
     g.fillStyle = tile.state === HOLDING ? GOLD() : headColor; if (morph) across = shape(p, tile, morph, x0 + laneW / 2, y0, laneW / 2 - pad, Math.max(tapH, laneW * 0.58) / 2); else rr(x0 + pad, y0 - tapH / 2, laneW - pad * 2, tapH, corner);
-    if (tile.dead) { cracks(x0 + pad, y0, laneW - pad * 2, tapH, tile.lane); g.globalAlpha = 1; return; } if (tile.state === PENDING) hitStripe(x0 + laneW / 2 - (laneW / 2 - pad) * across, y0, (laneW - pad * 2) * across, tapH);
+    if (tile.dead) { cracks(x0 + pad, y0, laneW - pad * 2, tapH, tile.lane); g.globalAlpha = 1; return; } if (tile.state === PENDING && !trail) hitStripe(x0 + laneW / 2 - (laneW / 2 - pad) * across, y0, (laneW - pad * 2) * across, tapH);
     const way = tile.to > tile.lane ? 1 : -1, cx = x0 + laneW / 2, a = tapH * 0.18;
     g.fillStyle = WHITE(0.9); g.beginPath(); g.moveTo(cx + way * a, y0); g.lineTo(cx - way * a * 0.6, y0 - a); g.lineTo(cx - way * a * 0.6, y0 + a); g.closePath(); g.fill();
   }
@@ -4172,8 +4190,11 @@ function drawWheel(p, now, clock, F) {
 }
 // ---- the hot potato: there is one in a match. While it lies on a screen, that player's score runs down. A finger can take it and fling it off
 // any edge, and then it comes down on the other player's screen. Every throw has a number, so none is taken twice.
-const POT_R = 36, POT_BURN = 200;      // its size, and the points it costs a second
-const potRest = (x, y, p) => { const top = safeTop + 150; return [Math.max(POT_R + 14, Math.min(W - POT_R - 60, x)), Math.max(top, Math.min(H * p.line - Math.min(H * 0.12, W / LANES * 1.2) - POT_R - 22, y))]; };
+const POT_R = 36, POT_TALL = 32, POT_BURN = 200;      // its size, half its height, and the points it costs a second
+const potRoom = p => [safeTop + 150, H * p.line - Math.min(H * 0.12, W / LANES * 1.2) - POT_R - 22];      // how high and how low it flies
+// Where it may lie: all of it between the middle of the screen and half a key's length above the line.
+const potBand = p => { const low = H * p.line - Math.min(H * 0.12, W / LANES * 1.2) * p.keySize * 0.5 - POT_TALL; return [Math.min(low, H * 0.5 + POT_TALL), low]; };
+const potRest = (x, y, p) => { const [top, low] = potBand(p); return [Math.max(POT_R + 14, Math.min(W - POT_R - 60, x)), Math.max(top, Math.min(low, y))]; };
 // It crosses over as if the two screens lay side by side: off the right edge it comes in from the left, off the top from below, still going the same
 // way, as fast as it was thrown and with the same spin. Then it slows down, bouncing softly off the edges, until it lies still. Speeds go between the
 // phones in screen widths a ms, so a throw is as hard on a bigger phone.
@@ -4186,13 +4207,16 @@ function potLand(p, m) {
   const go = Math.max(m.side === 't' ? 1.9 : 1.2, Math.min(POT_MOST, v)) / v; vx *= go; vy *= go;      // (from below it has the most of the screen to cross)
   const x = m.side === 'r' ? -POT_R : m.side === 'l' ? W + POT_R : POT_R + (W - POT_R * 2) * part(m.x), y = m.side === 'r' || m.side === 'l' ? H * part(m.y) : m.side === 't' ? H + POT_R : -POT_R;
   p.pot = { state: 'fly', fx: x, fy: y, tx: x, ty: y, x, y, at: clock, last: clock, owed: 0, lost: 0, id: null, turn: 0, vx, vy, trail: [], pops: [], first };
+  // Where this flight would end by itself is worked out ahead, and it is steered from there into the band while it slows down.
+  const q = p.pot, end = { ...q, py: y }; let ms = 0; while (ms < 5000 && Math.hypot(end.vx, end.vy) >= POT_REST) { potGlide(p, end, 8); ms += 8; }
+  const [top, low] = potRoom(p), [a, b] = potBand(p); q.py = y; q.ms = ms; q.steer = a + (b - a) * Math.max(0, Math.min(1, (end.py - top) / Math.max(1, low - top))) - end.py;
 }
 /** One stretch of its way across the screen: slower and slower, and back from an edge it runs into. */
 function potGlide(p, q, dt) {
-  const slow = Math.exp(-dt / POT_SLOW), far = POT_SLOW * (1 - slow); q.x += q.vx * far; q.y += q.vy * far; q.vx *= slow; q.vy *= slow; q.turn += (q.vx < 0 ? -1 : 1) * Math.hypot(q.vx, q.vy) * dt * 0.006;
-  const [lx, ly] = potRest(-1e9, -1e9, p), [hx, hy] = potRest(1e9, 1e9, p), off = 0.55;
+  const slow = Math.exp(-dt / POT_SLOW), far = POT_SLOW * (1 - slow); q.x += q.vx * far; q.py += q.vy * far; q.vx *= slow; q.vy *= slow; q.turn += (q.vx < 0 ? -1 : 1) * Math.hypot(q.vx, q.vy) * dt * 0.006;
+  const [lx] = potRest(-1e9, 0, p), [hx] = potRest(1e9, 0, p), [ly, hy] = potRoom(p), off = 0.55;
   if (q.x < lx && q.vx < 0) { q.x = lx; q.vx *= -off; } else if (q.x > hx && q.vx > 0) { q.x = hx; q.vx *= -off; }
-  if (q.y < ly && q.vy < 0) { q.y = ly; q.vy *= -off; } else if (q.y > hy && q.vy > 0) { q.y = hy; q.vy *= -off; }
+  if (q.py < ly && q.vy < 0) { q.py = ly; q.vy *= -off; } else if (q.py > hy && q.vy > 0) { q.py = hy; q.vy *= -off; }
 }
 /** Every frame: it flies, lies there and burns, or leaves. The inviting phone brings it into the match, on either screen by chance. */
 function potStep(p, now) {
@@ -4200,7 +4224,7 @@ function potStep(p, now) {
   if (!d.live || d.them.state !== 'playing' || e.finished) { p.pot = null; return; }
   if (d.host && !d.potN && !d.potOut && e.tiles.length && now > e.tiles[0].t + 4000) { d.potOut = true; if (Math.random() < 0.5) potLand(p, { pot: 1, x: 0.5 }); else { d.potN = 1; duelSend({ pot: 1, x: 0.5 }); } }
   const q = p.pot; if (!q) return; const dt = Math.min(250, clock - q.last); q.last = clock;
-  if (q.state === 'fly') { potGlide(p, q, dt); if (Math.hypot(q.vx, q.vy) < POT_REST) { q.state = 'lie'; q.at = clock; [q.tx, q.ty] = potRest(q.x, q.y, p); if (navigator.vibrate) navigator.vibrate(60); } }
+  if (q.state === 'fly') { potGlide(p, q, dt); const k = Math.min(1, (clock - q.at) / Math.max(1, q.ms)); q.y = q.py + q.steer * k * k * (3 - 2 * k); if (Math.hypot(q.vx, q.vy) < POT_REST) { q.state = 'lie'; q.at = clock; [q.tx, q.ty] = potRest(q.x, q.y, p); if (navigator.vibrate) navigator.vibrate(60); } }
   if (q.state !== 'fly' || clock - q.at > 520) {      // (half a second to see it coming)
     if (q.state === 'lie') { q.x += (q.tx - q.x) * Math.min(1, dt / 90); q.y += (q.ty - q.y) * Math.min(1, dt / 90); }
     if (q.state === 'out') { q.x += q.vx * dt; q.y += q.vy * dt; q.turn += (q.vx < 0 ? -1 : 1) * Math.hypot(q.vx, q.vy) * dt * 0.006; const side = q.x < -POT_R ? 'l' : q.x > W + POT_R ? 'r' : q.y < -POT_R ? 't' : q.y > H + POT_R ? 'b' : null; if (side) { p.pot = null; d.potN++; duelSend({ pot: d.potN, side, x: Math.max(0, Math.min(1, q.x / W)), y: Math.max(0, Math.min(1, q.y / H)), vx: q.vx / W, vy: q.vy / W }); return; } }
@@ -4233,7 +4257,7 @@ function drawPotato(p, clock, F) {
   if (q.state !== 'fly') { const edge = 0.22 + 0.12 * Math.sin(clock * 0.012); for (const x of [0, W]) { const red = g.createLinearGradient(x, 0, x ? W - 34 : 34, 0); red.addColorStop(0, `rgba(255,60,20,${edge})`); red.addColorStop(1, 'rgba(255,60,20,0)'); g.fillStyle = red; g.fillRect(x ? W - 34 : 0, 0, 34, H); } }      // burning: the sides of the screen glow
   potatoAt(q.x, q.y, (q.state === 'held' ? 1.12 : 1) * low, q.turn, clock);
   q.pops = q.pops.filter(o => clock - o.at < 700); g.font = F(800, 17); g.lineWidth = 4; for (const o of q.pops) { const k = (clock - o.at) / 700; g.globalAlpha = 1 - k; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText('-' + o.by, q.x + o.x, q.y - 48 - 44 * k); g.fillStyle = '#ff6b5a'; g.fillText('-' + o.by, q.x + o.x, q.y - 48 - 44 * k); } g.globalAlpha = 1;
-  if (q.first && q.state === 'lie') { g.font = F(800, 16); g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.8)'; const x = Math.max(105, Math.min(W - 105, q.x)); g.strokeText('Fling it off your screen!', x, q.y + 58); g.fillStyle = '#ffd9a0'; g.fillText('Fling it off your screen!', x, q.y + 58); }
+  if (q.first && q.state === 'lie') { g.font = F(800, 16); g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.8)'; const x = Math.max(105, Math.min(W - 105, q.x)); g.strokeText('Fling it off your screen!', x, q.y - 100); g.fillStyle = '#ffd9a0'; g.fillText('Fling it off your screen!', x, q.y - 100); }
 }
 // ---- the match
 const duelStats = p => { const e = p.engine; return { score: e.score, accuracy: e.accuracy, stars: e.stars, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps, life: Math.round(e.life), far: Math.min(100, Math.round(100 * e.resolved / Math.max(1, e.real))) }; };
