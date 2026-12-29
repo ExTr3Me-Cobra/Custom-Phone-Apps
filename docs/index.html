@@ -301,6 +301,9 @@
   .row.fresh { background: #14351f; border: 2px solid #2ee66b; }
   .row.acc { background: #2a0e0e; border: 1px solid #ff4a4a; }
   .row.acc b { color: #ff8d8d; }
+  .row.beat { background: #0a1c30; border: 1px solid #3fa0ff; }
+  .row.beat b { color: #8cc6ff; }
+  .row.beat .accTag { background: #3fa0ff; border-color: #3fa0ff; color: #04121f; }
   .accTag { display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 5px; background: #ff4a4a; color: #2a0505; font-size: 9px; font-weight: 800; letter-spacing: .04em; vertical-align: middle; }
   .new { background: #2ee66b; color: #06301a; font-size: 11px; font-weight: 800; border-radius: 6px; padding: 1px 6px; margin-left: 8px; vertical-align: 2px; }
   .done { color: #2ee66b; font-weight: 800; font-size: 20px; flex: none; width: 22px; text-align: center; }      /* keeps its place when empty, so the leaders line up */
@@ -404,7 +407,7 @@
   <div id="sources"></div>
   <div class="dim" id="sheetNote" style="margin-top:12px"></div>
   <button class="line" id="rebuildOne" style="margin-top:14px">Rebuild this song's levels</button>
-  <button class="line" id="accOne" style="display:none;margin-top:10px;border-color:#ff4a4a;color:#ff8d8d">Make an Accurate copy (experiment)</button>
+  <button class="line" id="accOne" style="display:none;margin-top:10px;border-color:#3fa0ff;color:#8cc6ff"></button>
 </div>
 
 <div id="settings" class="screen">
@@ -459,8 +462,8 @@
   <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
   <div id="devBox" style="display:none;margin-top:18px">
   <label>Experiment</label>
-  <div class="dim">Accurate levels: your PC splits a song into its instruments, a level is made for each one, and they are put together into one. The result is added as a second, red copy of the song that only you see. With this on, adding a song asks Fast or Accurate, and every song's page has a button to make its Accurate copy.</div>
-  <button class="line" id="devSet" style="margin-top:10px;border-color:#ff4a4a;color:#ff8d8d"></button>
+  <div class="dim">On the beat: levels where every tile is exactly on a beat of the song or halfway between two. A sound close to one of those spots gets its tile there, and any other sound gets none. With this on, every song's page has a button that makes a second, blue copy of the song with such levels. It is only on this phone, only you see it, and it changes nothing about the song itself.</div>
+  <button class="line" id="devSet" style="margin-top:10px;border-color:#3fa0ff;color:#8cc6ff"></button>
   </div>
   </div>
   <div class="set">
@@ -675,7 +678,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 166;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 167;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1191,8 +1194,15 @@ const artTag = x => { const u = artOf(x); return u ? `<img src="${esc(u)}" alt="
 /** The owner's name: only Cobra can rebuild levels, and delete songs other people added. */
 const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
 const boss = () => same(localStorage.who, 'Cobra');
-// The experiment (Cobra only): a second copy of a song, with levels made from its separate instruments.
-const isAcc = s => /-acc$/.test(typeof s === 'string' ? s : (s && s.id) || ''), devOn = () => boss() && localStorage.dev === '1';
+// Experiments (Cobra only): a second copy of a song, with levels made another way. The copies' ids end in "-acc", so that nothing about them reaches
+// the leaderboards, the stats or other players.
+// - Accurate, SWITCHED OFF: the PC split the song into its instruments, and one level was made out of all of them (red copies). It took minutes and was
+//   only harder, not truer. Everything of it is still here (accurate, accRun, accAsk; [parts] in levels.js; handle_stems on the PC): ACCURATE = true
+//   brings it back, with accAsk's question when a song is added. Copies from then stay in the library, unseen.
+// - On the beat: every tile on a beat or halfway between two (onBeat; [strict] in levels.js). Its copies are blue and stay on this phone ([local]).
+const ACCURATE = false;
+const isAcc = s => /-acc$/.test(typeof s === 'string' ? s : (s && s.id) || ''), isBeat = s => /-beat-acc$/.test(typeof s === 'string' ? s : (s && s.id) || ''), devOn = () => boss() && localStorage.beatDev === '1';
+const accOn = () => ACCURATE && devOn(), copyShown = s => !isAcc(s) || (isBeat(s) ? devOn() : accOn());
 const canDelete = song => boss() || (!!song.by && same(song.by, localStorage.who));
 const metaOf = song => ({ id: song.id, title: song.title, artist: song.artist, durationMs: song.durationMs, audioType: song.audioType, added: song.added || Date.now(), by: song.by || localStorage.who || '',
   video: song.video || undefined, cover: song.cover || undefined, genre: song.genre || undefined });
@@ -1201,7 +1211,7 @@ const metaOf = song => ({ id: song.id, title: song.title, artist: song.artist, d
  * levels for it, those are taken and kept here instead (unless [replace], after a rebuild).
  */
 async function push(song, replace, known) {
-  if (!OK_ID.test(song.id)) return;
+  if (!OK_ID.test(song.id) || isBeat(song)) return;
   const t = known || await tree(), at = 'songs/' + song.id + '/';
   if (!t[at + 'audio.m4a']) { const audio = song.audio || (await soundOf(song.id)).audio; if (!audio || audio.byteLength > TOO_BIG) return; await putFile(at + 'audio.m4a', audio); }
   if (!t[at + 'meta.json']) await putFile(at + 'meta.json', textBytes(JSON.stringify(metaOf(song))));
@@ -1255,6 +1265,7 @@ async function sync() {
     const t = await tree(), local = await allSongs(), mine = new Map(local.map(x => [x.id, x]));
     const gone = [];
     for (const x of local) {
+      if (isBeat(x)) { if (!local.some(o => o.id === x.id.slice(0, -9))) await dropSong(x.id); continue; }      // only ever on this phone, and gone when its song is
       const sha = t['songs/' + x.id + '/levels.json'];
       try {
         const ms = t['songs/' + x.id + '/meta.json'];
@@ -1278,7 +1289,7 @@ async function sync() {
     try { await genres(t); } catch (e) {}
     const list = [];
     for (const path in t) {
-      const m = /^songs\/([A-Za-z0-9_-]{4,64})\/audio\.m4a$/.exec(path); if (!m || mine.has(m[1]) || (isAcc(m[1]) && !devOn())) continue;
+      const m = /^songs\/([A-Za-z0-9_-]{4,64})\/audio\.m4a$/.exec(path); if (!m || mine.has(m[1]) || !copyShown(m[1])) continue;
       const metaSha = t['songs/' + m[1] + '/meta.json']; if (!metaSha) continue;
       if (!metaCache.has(metaSha)) try { metaCache.set(metaSha, await (await gh('/contents/songs/' + m[1] + '/meta.json', { raw: true })).json()); } catch (e) { continue; }
       const meta = metaCache.get(metaSha); if (!meta || typeof meta !== 'object') continue;      // not a song's details
@@ -1499,7 +1510,7 @@ async function addSound(bytes, audioType, names, knownId, extra) {
 /** The experiment: makes (or makes again) the red Accurate copy of a song. The PC splits the song into its
  *  instruments once (stems/<song>/ in the library); this phone listens to each and puts one level together. */
 async function accurate(song, tell) {
-  if (!devOn()) throw new Error('the experiment is switched off');
+  if (!accOn()) throw new Error('the experiment is switched off');
   if (!signedIn()) throw new Error('sign in first');
   if (isAcc(song)) { const base = (await allSongs()).find(x => x.id === song.id.slice(0, -4)); if (!base) throw new Error('the song it was made from is not on this phone any more'); song = base; }
   let t = await tree(); const at = 'stems/' + song.id + '/';
@@ -1545,9 +1556,21 @@ function accRun(songs) {
     busy = was && !!queue.length; $('add').disabled = busy; await homeAgain(); say(bad.join('\n')); };
   return (accLine = accLine.then(go, go));
 }
+/** The other experiment: makes (or makes again) the blue copy of a song, with every tile on a beat or halfway between two. Needs no PC. */
+async function onBeat(song, tell) {
+  if (!devOn()) throw new Error('the experiment is switched off');
+  if (isBeat(song)) { const base = (await allSongs()).find(x => x.id === song.id.slice(0, -9)); if (!base) throw new Error('the song it was made from is not on this phone any more'); song = base; }
+  const kept = song.audio && song.analysis ? song : await soundOf(song.id), audio = song.audio || kept.audio; if (!audio) throw new Error('its sound is not on this phone');
+  let job = { analysis: song.analysis || kept.analysis, durationMs: song.durationMs, themeText: song.title, strict: true };
+  if (!job.analysis) { const heard = await listenable(audio); job = { ...job, samples: heard.samples, durationMs: heard.durationMs }; }
+  const made = await makeLevels(job, p => tell(Math.round(p * 100) + '%'));
+  const { decoded, fast, fresh, video, sources, levelsHash, pushed, ...keep } = song;
+  const copy = { ...keep, id: song.id + '-beat-acc', durationMs: job.durationMs, levels: made.doc, analysis: made.analysis, audio, best: {}, added: Date.now(), local: true, by: localStorage.who || '' };
+  await putSong(copy); return copy;
+}
 /** With the experiment on, adding a song asks first. Accurate: the answer is the songs that were here before, so the new ones can be told. */
 async function accAsk() {
-  if (!devOn() || !signedIn()) return null;
+  if (!accOn() || !signedIn()) return null;
   const acc = await askBox('How should its levels be made?', 'Fast is how it is today. Accurate adds the song the usual way, then has your PC split it into instruments and adds a second, red copy made from them. That takes a few minutes.', 'Accurate', 'Fast');
   return acc ? new Set((await allSongs()).map(x => x.id)) : null;
 }
@@ -2926,10 +2949,10 @@ const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined
 /** One song as a row of a list. */
 function songRow(s, favs) {
   const top = topOf(s.id), played = Object.keys(s.best || {}).some(k => !/^EASY/.test(k));
-  const row = document.createElement('div'); row.className = (s.fresh ? 'row fresh' : 'row') + (isAcc(s) ? ' acc' : '');
+  const row = document.createElement('div'); row.className = (s.fresh ? 'row fresh' : 'row') + (isBeat(s) ? ' beat' : isAcc(s) ? ' acc' : '');
   const th = s.levels.theme || [141, 150];
   row.dataset.song = s.id;
-  row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${isAcc(s) ? '<span class="accTag">ACCURATE</span>' : ''}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
+  row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${isAcc(s) ? '<span class="accTag">' + (isBeat(s) ? 'ON THE BEAT' : 'ACCURATE') + '</span>' : ''}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
   row.onclick = () => { prefs.fast = false; showSheet(s); };      // a song's page always opens at normal speed
   row.querySelector('.playTap').onclick = ev => { ev.stopPropagation(); if (sample && sample.id === s.id) sampleStop(); else sampleStart(s); };
   return row;
@@ -2938,7 +2961,7 @@ async function listSongs() {
   await wipeOldExpert();
   $('meName').textContent = myName() || 'Settings'; $('meFace').src = faceOf(me());
   { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
-  const proud = !!(picking && picking.proud), every = (await allSongs()).filter(x => proud ? proudKeys(x).length : devOn() || !isAcc(x)).sort(byTitle);   // always in alphabetical order (the experiment's copies only while it is on)
+  const proud = !!(picking && picking.proud), every = (await allSongs()).filter(x => proud ? proudKeys(x).length : copyShown(x) && !(isAcc(x) && picking && !BOTS[picking.them && picking.them.who])).sort(byTitle);   // always in alphabetical order (the experiment's copies only while it is on)
   // The Sort button: All, Favorites, then every genre (whether or not it has songs yet).
   const have = GENRES_AZ, pick = localStorage.genre === 'Favorites' || have.includes(named(localStorage.genre)) ? named(localStorage.genre) : 'All';
   const favs = stored('favs', []);      // the songs this player has put a heart on (hold a song), on this device
@@ -2986,13 +3009,13 @@ function showSheet(s) {
   if (picking && picking.proud) return proudSong(s);       // for a 1v1 this same page picks the difficulty, without the buttons that have no use there
   current = s; show('sheet'); const inviting = !!picking;      // settled now: a quick second tap on a difficulty must not start a game
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
-  if (canDelete(s) && !picking) {       // the genre: Cobra may change any song's, everyone else only a song they added
+  if (canDelete(s) && !picking && !isBeat(s)) {       // the genre: Cobra may change any song's, everyone else only a song they added
     // The same list window as Sort: it opens at its top, with this song's genre marked.
     const paint = () => { $('sheetGenre').innerHTML = 'Genre: <button id="genreSet" style="display:inline-flex;align-items:center;width:auto;height:34px;margin:0 0 0 4px;padding:8px 12px;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;font-weight:600;font-size:14px;line-height:1">' + esc(shown(named(s.genre || 'Other'))) + '</button>';
       $('genreSet').onclick = () => pickFrom('Genre', GENRES_AZ.map(g => [g, shown(g)]), named(s.genre || 'Other'), async v => { s.genre = v; paint(); genreTried.add(s.id); await setGenre(s.id, v, null, 'hand'); }); };
     paint();
   } else $('sheetGenre').textContent = 'Genre: ' + shown(named(s.genre || 'Other'));
-  $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() && !isAcc(s) ? '' : 'none'; $('accOne').style.display = devOn() ? '' : 'none'; $('accOne').textContent = isAcc(s) ? 'Make this Accurate copy again' : 'Make an Accurate copy (experiment)';
+  $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() && !isAcc(s) ? '' : 'none'; $('accOne').style.display = devOn() ? '' : 'none'; $('accOne').textContent = isBeat(s) ? 'Make this copy again' : 'Make an On the beat copy (experiment)';
   $('sheetArt').innerHTML = artTag(s); $('sheetArt').style.display = artOf(s) ? 'block' : 'none';
   // For a minute after a song is added from a search, the other sources that were found can be listened to and used instead.
   const box = $('sources'); box.innerHTML = '';
@@ -4295,6 +4318,7 @@ $('sortList').onclick = ev => { const b = ev.target.closest('button'); if (!b) r
 $('sortClose').onclick = () => sorter(false);
 $('sorter').onclick = ev => { if (ev.target === $('sorter')) sorter(false); };
 $('remove').onclick = async () => {
+  if (current && isBeat(current) && !busy) { if (confirm('Delete this On the beat copy? The song itself stays.')) { await dropSong(current.id); await showHome(); } return; }
   if (!current || busy || !canDelete(current) || !confirm('Delete "' + current.title + '" for everyone? Its sound, levels and scores are wiped from the library and from every device.')) return;
   const song = current; busy = true; show('home'); say('Deleting ' + song.title);
   try { await wipe(song.id); await dropSong(song.id); busy = false; await homeAgain(); }
@@ -4345,12 +4369,14 @@ $('file').onchange = async ev => {
 };
 $('accOne').onclick = async () => {
   if (!devOn() || !current || busy) return;
-  const song = current, again = isAcc(song) || (await allSongs()).some(x => x.id === song.id + '-acc');
-  if (!(await askBox(again ? 'Make the Accurate copy again?' : 'Make an Accurate copy?', again ? 'Its levels are made afresh from the instruments, and its best scores are cleared.' : 'Your PC splits "' + song.title + '" into its instruments, and a second, red copy of the song is added with levels made from them. Only you see it. The song itself is not changed.', 'Yes', 'No'))) return;
-  show('home'); await accRun([song]);
+  const song = current, all = await allSongs(), old = all.find(x => x.id === (isBeat(song) ? song.id : song.id + '-beat-acc'));
+  if (old && !(await askBox('Make the On the beat copy again?', 'Its levels are made afresh, and its best scores are cleared.', 'Yes', 'No'))) return;
+  if (busy) return; busy = true; $('add').disabled = true; show('home'); let made = null, bad = ''; const tell = text => say(song.title + '\nMaking the On the beat copy ' + text); tell('');
+  try { made = await onBeat(song, tell); } catch (e) { bad = 'No On the beat copy of ' + song.title + ': ' + (e.message || e) + '.'; }
+  busy = false; $('add').disabled = false; await homeAgain(); say(bad); if (made && $('home').classList.contains('on')) showSheet(made);
 };
-$('devSet').onclick = async () => { if (!boss()) return; if (localStorage.dev === '1') localStorage.removeItem('dev'); else localStorage.dev = '1'; devShow(); sync(); };
-function devShow() { $('devBox').style.display = boss() ? '' : 'none'; $('devSet').textContent = 'Accurate levels: ' + (devOn() ? 'On' : 'Off'); }
+$('devSet').onclick = async () => { if (!boss()) return; if (devOn()) localStorage.removeItem('beatDev'); else localStorage.beatDev = '1'; devShow(); };
+function devShow() { $('devBox').style.display = boss() ? '' : 'none'; $('devSet').textContent = 'On the beat: ' + (devOn() ? 'On' : 'Off'); }
 $('rate').onclick = () => { prefs.fast = !prefs.fast; showSheet(current); };
 $('rebuildOne').onclick = async () => {
   if (!boss()) return;

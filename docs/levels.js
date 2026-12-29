@@ -604,8 +604,8 @@
   }
 
   /** The tiles of one difficulty, as [t, lane, hold] or, for a slide, [t, lane, hold, to]. */
-  function generate(a, difficultyName, durationMs, parts) {
-    var notes = generateNotes(a, difficultyName, durationMs, parts);
+  function generate(a, difficultyName, durationMs, parts, strict) {
+    var notes = generateNotes(a, difficultyName, durationMs, parts, strict);
     var out = [];
     for (var i = 0; i < notes.length; i++) {
       var nt = notes[i];
@@ -614,12 +614,33 @@
     return out;
   }
 
+  /** Every spot a tile may be on in an "On the beat" level: each beat of the song and halfway between two, carried on
+   *  evenly to the song's start and end. In whole ms, so that a tile is exactly on one. */
+  function spotsOf(grid, durationMs) {
+    var m = grid.length, all = [], i, t, step;
+    for (step = grid[1] - grid[0], t = grid[0] - step / 2; t >= 0; t -= step / 2) all.unshift(roundToInt(t));
+    for (i = 0; i < m; i++) { all.push(roundToInt(grid[i])); if (i + 1 < m) all.push(roundToInt((grid[i] + grid[i + 1]) / 2)); }
+    for (step = grid[m - 1] - grid[m - 2], t = grid[m - 1] + step / 2; t <= durationMs; t += step / 2) all.push(roundToInt(t));
+    return all;
+  }
+  /** The place in spots of the one nearest to t. */
+  function spotNear(spots, t) {
+    var k = binarySearch(spots, t);
+    if (k >= 0) return k;
+    k = -k - 1;
+    if (k <= 0) return 0;
+    if (k >= spots.length) return spots.length - 1;
+    return t - spots[k - 1] <= spots[k] - t ? k - 1 : k;
+  }
+
   // The Kotlin generate() with part = ALL, stem = null, whole = a (what the app uses for "Everything").
   // An experiment ("Accurate"): with parts, the song split into its instruments (each one listened to by
   // analyze, and lined up with the whole song by lineUp), every instrument's notes are found by themselves
   // and then put together. Everything after that (how close tiles may be, the beat, lanes, holds, slides)
   // is the same as without, so each difficulty keeps its own pace.
-  function generateNotes(a, difficulty, durationMs, parts) {
+  // Another experiment ("On the beat"): with strict, every tile, and every end of a hold or a slide, is exactly on a
+  // beat of the song or halfway between two. A sound close to such a spot gets its tile there; any other gets none.
+  function generateNotes(a, difficulty, durationMs, parts, strict) {
     if (DIFFICULTIES.indexOf(difficulty) < 0) throw new Error('Unknown difficulty: ' + difficulty);
     var EASY = difficulty === 'EASY', NORMAL = difficulty === 'NORMAL', HARD = difficulty === 'HARD', EXPERT = difficulty === 'EXPERT';
     var n = a.size;
@@ -723,6 +744,22 @@
     function timeOf(frame) { return toInt(f(f(frame * hop) + halfFrameMs)); }
     var grid = beats(a);
     var barLen = bar(a, grid)[0];
+    var spots = strict && grid.length >= 2 ? spotsOf(grid, durationMs) : null;
+    if (spots) {
+      var onSpot = [];
+      for (j = 0; j < hits.length; j++) {
+        var hit = hits[j], heardAt = timeOf(hit.frame), sp = spotNear(spots, heardAt);
+        var halfBeat = sp > 0 ? spots[sp] - spots[sp - 1] : spots[1] - spots[0];
+        // "Close" leaves out what is played in quarters or thirds of a beat: those are at least a third of a half beat away.
+        if (abs(spots[sp] - heardAt) > min(60, halfBeat * 0.28)) continue;
+        hit.spot = sp;
+        var same = onSpot.length ? onSpot[onSpot.length - 1] : null;
+        if (same && same.spot === sp) { if (hit.strength > same.strength) onSpot[onSpot.length - 1] = hit; }
+        else onSpot.push(hit);
+      }
+      hits = onSpot;
+      if (hits.length === 0) return [];
+    }
 
     // Easy and Normal follow the backbone of the song: a sound on the beat counts for much more.
     var weights = EASY ? new Float32Array([1, 0.22, 0.45, 0.22, 0.22])
@@ -743,7 +780,9 @@
       lo = max(0, toInt(f(h.frame - gapFrames)));
       hi = min(n - 1, toInt(f(h.frame + gapFrames)));
       var free = true;
-      for (i = lo; i <= hi; i++) if (taken[i]) { free = false; break; }
+      if (spots) {      // the room between tiles is counted from spot to spot
+        for (i = 0; i < chosen.length; i++) if (abs(spots[chosen[i].spot] - spots[h.spot]) < minGap * 0.97) { free = false; break; }
+      } else for (i = lo; i <= hi; i++) if (taken[i]) { free = false; break; }
       if (free) {
         taken[h.frame] = 1;
         chosen.push(h);
@@ -785,7 +824,7 @@
           }
         }
       }
-      times[c] = out;
+      times[c] = spots ? spots[chosen[c].spot] : out;
     }
     var strengths = sortedFloats(chosen.map(function (x) { return x.strength; }));
     // ---- First pass: a lane and a length for every tile.
@@ -883,6 +922,11 @@
         if (length >= atLeast) holds[i] = length;
       }
 
+      if (spots && holds[i] > 0) {      // a hold ends on a spot too: the last one it reaches
+        k = spotNear(spots, t + holds[i]);
+        if (spots[k] > t + holds[i] + 40) k--;
+        holds[i] = spots[k] - t >= 300 ? spots[k] - t : 0;
+      }
       prevLane = lane;
       prevBright = h.bright;
       prevTime = t;
@@ -953,7 +997,7 @@
     var slideUp = new Uint8Array(count);
     var slideFull = new Uint8Array(count);
     var lastSlideAt = -100000;
-    if (EXPERT) {
+    if (EXPERT && !spots) {
       var s0 = 0;
       while (s0 < count - 2) {
         // As far as the notes keep coming quickly and keep moving one way in pitch.
@@ -1018,12 +1062,19 @@
       // A tile closer than a tenth of a second to the next one counts as "at the same time" too.
       busyUntil[trunc(lane / 2)] = hold > 0 ? t + hold + 120 : t + 100;
     }
-    if (EXPERT) return notes;
+    if (EXPERT && !spots) return notes;
 
     // ---- The other difficulties take some of Expert's slides: Hard every second one, Normal every third,
     // Easy every fourth. A slide stands in place of the tiles that were there, with a clear gap either side.
-    var oneIn = HARD ? 2 : (NORMAL ? 3 : 4);
+    // (On the beat, runs that quick do not exist: Expert takes all the slides of the usual Expert level, and each is put on the spots.)
+    var oneIn = EXPERT ? 1 : (HARD ? 2 : (NORMAL ? 3 : 4));
     var slides = generateNotes(a, 'EXPERT', durationMs, parts).filter(function (x) { return x.to !== x.lane; });
+    if (spots) slides = slides.map(function (x) {
+      var from = spotNear(spots, x.t), to = max(from + 1, spotNear(spots, x.t + x.hold)), need = 130 * abs(x.to - x.lane);
+      while (to < spots.length && spots[to] - spots[from] < need) to++;
+      if (to >= spots.length || abs(spots[from] - x.t) > 60) return null;
+      return { t: spots[from], lane: x.lane, hold: spots[to] - spots[from], to: x.to };
+    }).filter(function (x) { return x; });
     var clearMs = toInt(minGap);
     for (k = 0; k < slides.length; k++) {
       if (k % oneIn !== 0) continue;
@@ -1100,17 +1151,18 @@
     });
   }
 
-  function makeDoc(a, durationMs, themeText, stems) {
+  function makeDoc(a, durationMs, themeText, stems, strict) {
+    if (strict && beats(a).length < 24) throw new Error('no steady beat was found in it');
     var levels = {};
     var parts = stems && stems.length ? lineUp(a, stems) : null;
-    for (var d = 0; d < DIFFICULTIES.length; d++) levels[DIFFICULTIES[d]] = generate(a, DIFFICULTIES[d], durationMs, parts);
+    for (var d = 0; d < DIFFICULTIES.length; d++) levels[DIFFICULTIES[d]] = generate(a, DIFFICULTIES[d], durationMs, parts, strict);
     var grid = beats(a);
     var ticks = [];
     for (var i = 0; i < grid.length; i++) ticks.push(roundToInt(grid[i]));
     var b = bar(a, grid);
     return {
       format: 1, maker: MAKER, lanes: LANES, beats: ticks, bar: [b[0], b[1]],
-      theme: parts ? [0, 200] : themeFromText(String(themeText)), levels: levels      // an experiment's keys are red
+      theme: strict ? [205, 265] : parts ? [0, 200] : themeFromText(String(themeText)), levels: levels      // an experiment's keys are red, or blue for one on the beat
     };
   }
 
