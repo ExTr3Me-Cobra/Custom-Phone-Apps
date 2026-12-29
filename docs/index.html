@@ -701,7 +701,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 191;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 192;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2872,7 +2872,7 @@ const touchTime = ev => songNow() - lagOf(ev) * play.rate;
 /** A tap at [x] on the board: a tile, the tile beside it for a finger near the edge, a bomb, or a dead tile. False: nothing was there. */
 function tapAt(p, id, x, now) {
   const e = p.engine, open = openOf(p, songNow()), [lane, frac, lanes] = laneAt(x, open), slim = hexed(p, 'ozempic', now, 350), side = slim ? null : lanes[lanes.indexOf(lane) + (frac < 0.24 ? -1 : frac > 0.76 ? 1 : 9)], beside = side != null;
-  const wide = laneWide(lane, open); if (slim && Math.abs(frac - 0.5) * wide > wide / 2 - W / (LANES + open) * SLIM * slim) return e.deadAt(lane, now);      // the tiles are thin, and so is where they can be tapped: beside one is not on it
+  const wide = laneWide(lane, open); if (slim && Math.abs(frac - 0.5) * wide > wide / 2 - W / (LANES + open) * SLIM_TAP * slim) return e.deadAt(lane, now);      // the tiles are thin, and so is where they can be tapped, though twice as wide as they look
   const bomb = e.bombAt(lane, now);
   if (bomb && !(beside && e.near(side, now, e.greatWithin))) { e.boom(bomb, now); blastSound(false, ctx.currentTime, 0.6); if (navigator.vibrate) navigator.vibrate(120); return true; }
   return e.tap(id, lane, now) || (beside && e.tap(id, side, now)) || e.deadAt(lane, now);
@@ -4111,6 +4111,7 @@ function calmAt(p, at) {
 }
 /** Under a mirror: 1 as usual, -1 left and right changed over, and in between while the board turns. */
 const SLIM = 0.375;      // Ozempic: how much of a lane's width a tile loses on each side. A quarter of the lane is left
+const SLIM_TAP = 0.25;      // and how much of it no longer takes a tap: half the lane still does, twice the tile
 const flipOf = (p, now) => { const k = hexed(p, 'mirror', now, FLIP); return k ? 1 - 2 * k : 1; };
 const eased = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); };
 /** How strongly the attack [kind] is at work right now, 0 to 1, easing in and out over [ms]. */
