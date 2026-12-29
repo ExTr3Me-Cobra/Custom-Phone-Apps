@@ -672,7 +672,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 155;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 156;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2331,7 +2331,9 @@ function draw(p, now) {
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   const laneW = W / LANES, hitY = H * p.line, pxPerMs = hitY / p.approach * (1 + 0.4 * hexed(p, 'surge', now, 400));      // (a speed surge: 40% faster, and still on the line on the beat)
   // Under a tilt the whole board slopes, so every tile still meets the line on its beat, whatever its lane.
-  const slope = slopeOf(p, now), flip = flipOf(p, now), sloped = () => { if (slope) g.setTransform(DPR, DPR * slope, 0, DPR, 0, -DPR * slope * W / 2); }, flat = () => { if (slope || flip < 1) g.setTransform(DPR, 0, 0, DPR, 0, 0); };
+  const slope = slopeOf(p, now), flip = flipOf(p, now), over = 1 - 2 * hexed(p, 'upside', now, FLIP), lineY = lineAt(p, now),
+    sloped = () => { if (slope) g.setTransform(DPR, DPR * slope, 0, DPR, 0, -DPR * slope * W / 2);
+      else if (over < 1) { const k = Math.abs(over) < 0.02 ? 0.02 : over; g.setTransform(DPR, 0, 0, DPR * k, 0, DPR * (lineY - k * hitY)); } }, flat = () => { if (slope || flip < 1 || over < 1) g.setTransform(DPR, 0, 0, DPR, 0, 0); };
   const bigH = Math.min(H * 0.12, laneW * 1.2), tapH = bigH * p.keySize, pad = 3, corner = 10;
   const keyHue = p.theme[0], bgHue = p.theme[1];
   // Colours and the background that stay the same for the whole song are worked out once (and again if the screen changes).
@@ -2566,7 +2568,7 @@ function draw(p, now) {
       try { if (img && img.complete && img.naturalWidth) g.drawImage(img, cx - 11, y0 + by - 11, 22, 22); } catch (x) {}
       g.restore(); g.strokeStyle = ring; g.lineWidth = 2; g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.stroke(); });
   }
-  if (p.duel && p.duel.battle) { drawBattle(p, now, hitY, y0, clock); drawFlash(p, now); }
+  if (p.duel && p.duel.battle) { drawBattle(p, now, lineY, y0, clock); drawFlash(p, now); }
   if (boost || gold) {      // what points are worth now, and a ten-second bar for each bonus that is running
     const shadeC = boostColor(clock, 0, false), GOLDC = '#ffd23c';
     g.fillStyle = gold ? GOLDC : shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x' + e.times(now), W / 2 + 96, y0 + 46);
@@ -2729,7 +2731,7 @@ canvas.addEventListener('pointermove', ev => {
   const p = play; if (!p || p.paused || p.over) return;
   // A slide only follows a finger that stays on the perfect line: within about a key's height of it.
   const reach = Math.max(Math.min(H * 0.12, W / LANES * 1.2) * 0.9, 56);
-  const onLine = Math.abs(ev.clientY - H * p.line - slopeOf(p, songNow()) * (ev.clientX - W / 2)) <= reach;
+  const onLine = Math.abs(ev.clientY - lineAt(p, songNow()) - slopeOf(p, songNow()) * (ev.clientX - W / 2)) <= reach;
   const now = touchTime(ev);
   p.engine.drag(ev.pointerId, onLine ? laneOf(flipOf(p, songNow()) < 0 ? W - ev.clientX : ev.clientX) : -1, now);
   p.engine.wiggle(ev.pointerId, ev.clientX, now);
@@ -3524,7 +3526,7 @@ function botMake(B, notes, keySize, gold, strikes, rate = 1) {
   return { B, e, rate, plans: new Map(), goldTry: Math.random() < B.gold, tries: strikes.map((s, n) => !n || Math.random() < B.atk), hex: null, sent: [], stock: [], useAt: -1e9 };
 }
 // What each attack does to a bot: its taps stray more, and more tiles get past it. (Tiny tiles halve its time to hit by the rules themselves.)
-const BOT_HURT = { blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 1.3, 1], surge: [1.5, 2, 2], tilt: [1.45, 1.8, 2], mirror: [1.4, 2.2, 2.5], muffle: [1.35, 1.6, 1], strobe: [1.35, 1.7, 1.5], flash: [2, 5, 1], bombs: [1, 1, 1] };
+const BOT_HURT = { blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 1.3, 1], surge: [1.5, 2, 2], tilt: [1.45, 1.8, 2], mirror: [1.4, 2.2, 2.5], upside: [1.45, 2.2, 1.5], muffle: [1.35, 1.6, 1], strobe: [1.35, 1.7, 1.5], flash: [2, 5, 1], bombs: [1, 1, 1] };
 function botStep(bot, now) {
   const { B, e, plans, rate } = bot, bell = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73;      // about one, either way
   const hurt = t => bot.hex && t >= bot.hex.from && t < bot.hex.until ? BOT_HURT[bot.hex.kind] : [1, 1, 1];
@@ -3550,7 +3552,7 @@ function botStep(bot, now) {
 function botJoin(p, d, notes) {
   const bot = botMake(d.bot, notes, p.keySize, p.engine.goldAt, d.deal || [], p.rate), stats = () => duelStats({ engine: bot.e });
   const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
-  const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, battle: 2 }), 200);
+  const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, battle: 3 }), 200);
     if (m.atk === 'bombs') bot.e.bombs = bombs({ engine: bot.e, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }, songNow());
     if (m.atk && ATTACKS[m.atk]) { const from = songNow(); bot.hex = { kind: m.atk, from, until: from + atkMs(m.atk, p.rate) }; if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
     if (m.done && !done) { done = true; setTimeout(() => duelGot({ done: 1, r: stats() }), 300); }      // the player's song ended first
@@ -3569,6 +3571,7 @@ const ATTACKS = {
   surge: { name: 'Speed surge', ms: 10000, color: '#ff9d2e', icon: [['#ffe14d', 'M4 2l8 6 8-6', 3.200], ['#ff9d2e', 'M4 9l8 6 8-6', 3.200], ['#ff4d2e', 'M4 16l8 6 8-6', 3.200]] },
   tilt: { name: 'Tilt', ms: 10000, color: '#4dd8ff', icon: [['#4dd8ff', 'M10 3.500 19 6.700 14 20.500 5 17.300z', 2.200], ['#fff', 'M8 11.500l8.500 3', 2], ['#ffe14d', 'M1.500 11.500A11 11 0 0 1 5 4M2.500 4H5.300V7M22.500 12.500A11 11 0 0 1 19 20M21.500 20h-2.800v-3', 1.700]] },
   mirror: { name: 'Mirror', ms: 10000, since: 2, color: '#5a9bff', icon: [['#5a9bff', 'M9.500 4v16H1z'], ['#ffd23c', 'M14.500 4v16H23z'], ['#fff', 'M12 1.500v3.500M12 8v3M12 14v3M12 19.500v3', 1.700]] },
+  upside: { name: 'Upside down', ms: 10000, since: 3, color: '#2fe0c8', icon: [['#fff', 'M2.500 3h19', 2.600], ['#2fe0c8', 'M12 7l7 7.500h-4V22H9v-7.500H5z']] },
   bombs: { name: 'Bomb tiles', ms: 10000, since: 2, color: '#ff6a3d', icon: [['#4a5058', 'M10 8a7 7 0 1 0 0 14 7 7 0 0 0 0-14z'], ['#e4eaee', 'M10 8a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 1.500], ['#e4eaee', 'M6.500 15a3.500 3.500 0 0 1 2.500-3.300', 1.600], ['#d9a066', 'M13.500 9c1-3 2.500-4 5-3.500', 2], ['#ffb02e', 'M19.500 1l1 2.700 2.700-.7-1.700 2.300 2 2-2.800-.1-.9 2.800-1.200-2.600-2.700.6 1.700-2.200-1.700-2.300 2.700.3z']] },
   muffle: { name: 'Muffle', ms: 10000, since: 2, color: '#38b6ff', icon: [['#1f86e0', 'M1 6.500c2-2.300 3.800-2.300 5.500 0s3.700 2.300 5.500 0 3.700-2.300 5.500 0 3.700 2.300 5.500 0V20a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z'], ['#a9e4ff', 'M1 6.500c2-2.300 3.800-2.300 5.500 0s3.700 2.300 5.500 0 3.700-2.300 5.500 0 3.700 2.300 5.500 0', 1.600], ['#fff', 'M5 12.500h3l4.500-3v10l-4.500-3H5z'], ['#fff', 'M15.500 12.200c1.500 1.300 1.500 3.300 0 4.600', 1.700]] },
   strobe: { name: 'Strobe', ms: 10000, since: 2, color: '#ffffff', icon: [['#fff', 'M12 6a6 6 0 0 0 0 12z'], ['#000', 'M12 6a6 6 0 0 1 0 12z'], ['#fff', 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', 1.500], ['#ffe14d', 'M12 .8v2.700M12 20.500v2.700M.8 12h2.700M20.500 12h2.700M4 4l2 2M18 18l2 2M20 4l-2 2M6 18l-2 2', 2]] },
@@ -3644,7 +3647,7 @@ function battleHit(p, kind, n) {
   const x = p.hex = { kind, from, until: from + atkMs(kind, p.rate), way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
   if (kind === 'tiny') { p.engine.tinyFrom = from + 300; p.engine.tinyUntil = x.until; }
   if (kind === 'ghosts') x.decoys = decoys(p, from, x.until);
-  if (kind === 'mirror') { x.from = calmAt(p, from + FLIP / 2) - FLIP / 2; x.until = calmAt(p, x.from + atkMs(kind, p.rate) - FLIP / 2) + FLIP / 2; }
+  if (kind === 'mirror' || kind === 'upside') { x.from = calmAt(p, from + FLIP / 2) - FLIP / 2; x.until = calmAt(p, x.from + atkMs(kind, p.rate) - FLIP / 2) + FLIP / 2; }
   if (kind === 'muffle' || kind === 'flash') {
     const t = ctx.currentTime, secs = ms => ms / 1000 / p.rate, on = t + secs(from - now), off = t + secs(x.until - now);
     p.wet = kind === 'flash' ? { on, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on, off, in: 0.4, out: 0.6, low: 420 }; try { sink(p); } catch (e) {}
@@ -3682,7 +3685,7 @@ function bombs(p, now) {
   }
   return out;
 }
-const FLIP = 600;      // how long a mirror takes to turn the board over
+const FLIP = 600;      // how long a mirror, or upside down, takes to turn the board over
 /** The calmest moment to turn the board over, from [at] to 1.5 seconds later: with no slide under way, and as few tiles as can be. */
 function calmAt(p, at) {
   let best = at, least = 1e9;
@@ -3691,6 +3694,8 @@ function calmAt(p, at) {
 }
 /** Under a mirror: 1 as usual, -1 left and right changed over, and in between while the board turns. */
 const flipOf = (p, now) => { const k = hexed(p, 'mirror', now, FLIP); return k ? 1 - 2 * k : 1; };
+/** Where the Perfect line is on the screen. Upside down it goes to the top, as low as it has to be to stay clear of the score and the lead bar. */
+const lineAt = (p, now) => { const y = H * p.line, k = hexed(p, 'upside', now, FLIP); return k ? y + (Math.max(H - y, safeTop + 128 + Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / 2) - y) * k : y; };
 const eased = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); };
 /** How strongly the attack [kind] is at work right now, 0 to 1, easing in and out over [ms]. */
 const hexed = (p, kind, now, ms) => p.hex && p.hex.kind === kind ? Math.min(eased((now - p.hex.from) / ms), eased((p.hex.until - now) / ms)) : 0;
@@ -3803,13 +3808,12 @@ async function duelLineUp(p) {
   clearInterval(d.alive); d.lastAt = Date.now(); for (const m of (d.early || []).splice(0)) duelGot(m);      // what the other phone said while this one was loading
   if (d.live && !d.ended) {
     shade(`<h2>${d.battle ? 'Battle 1v1' : '1v1'}</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`);
-    duelSend({ loaded: 1, battle: 2, rate: p.rate, ...dealt(d) }); await till(() => d.themLoaded, 60000);
+    duelSend({ loaded: 1, battle: 3, rate: p.rate, ...dealt(d) }); await till(() => d.themLoaded, 60000);
     if (d.live && !d.themLoaded && !d.ended && !d.bot) { duelOff(d, true, d.oppName + ' could not get the song ready.'); return false; }
     if (d.host) duelSend({ go: 1, ...dealt(d) }); else await till(() => d.go, 3000);
     if (!d.live) {}      // the link dropped while they waited: the scores are compared at the end
     else if (d.battle && !d.themBattle) { p.engine.strikes = []; d.note = d.oppName + ' has an older version: no attacks'; }
-    else if (d.battle && d.themBattle < 2) { const old = Object.keys(ATTACKS).filter(k => !ATTACKS[k].since).sort(() => Math.random() - 0.5); p.engine.strikes.forEach((s, k) => { s.kind = old[k % old.length]; }); }      // their version knows only the first five
-    else if (d.battle && !p.engine.strikes.length) d.note = 'This song is too short for attacks';
+    else if (d.battle) { const known = Object.keys(ATTACKS).filter(k => (ATTACKS[k].since || 1) <= d.themBattle).sort(() => Math.random() - 0.5); p.engine.strikes.forEach((s, k) => { if (!known.includes(s.kind)) s.kind = known[k % known.length]; }); if (!p.engine.strikes.length) d.note = 'This song is too short for attacks'; }      // an older version of theirs does not know every attack
   }
   if (d.ended || play !== p) return false;
   d.begun = true; return true;
