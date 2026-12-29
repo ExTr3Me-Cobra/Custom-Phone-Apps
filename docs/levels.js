@@ -651,9 +651,10 @@
   // What was settled by trying it on the whole library against two outside judges (see archive/level-generator-1/README.md for how, and for the way back).
   var SET = { cut: -0.7, cutX: -1.2, calmTop: 0.5, calmGap: 0.6, sure: 5, spread: 9, near: 18, fill: 1, drop: 2, holds: [0.035, 0.045, 0.055, 0.07, 0.075], evenMs: 20,
     // The two hardest, made busier in versions 172 and 174: how soft a sound may be (cut; even: where it lands evenly on the beat), how far it has to stand out
-    // (least, loud), how much calm parts thin out (top, gap), and up to which share of the tiles are for both thumbs at once, this far from the rest (twins, twinMs).
-    EXPERT: { cut: -2.1, even: -6, least: 0.9, loud: 0.03, top: 0, gap: 0.25, twins: 0.1, twinMs: 170 },
-    EXTREME: { cut: -2.1, even: -6, least: 0.9, loud: 0.03, top: 0, gap: 0, twins: 0.22, twinMs: 150 } };
+    // (least, loud) and how much calm parts thin out (top, gap). Then the beat is filled up to so many tiles a second in a full part of the song (rate), no finer
+    // than step ms, and calm parts get less by up to thin. Now and then a big hit is for both thumbs at once: up to this share of the tiles (twins), this far from the rest (twinMs) and never two in a row.
+    EXPERT: { cut: -2.1, even: -6, least: 0.9, loud: 0.03, top: 0, gap: 0.25, rate: 6.6, step: 104, thin: 0.45, twins: 0.015, twinMs: 150 },
+    EXTREME: { cut: -2.1, even: -6, least: 0.9, loud: 0.03, top: 0, gap: 0, rate: 8.4, step: 78, thin: 0.25, twins: 0.02, twinMs: 150 } };
 
   /** What can be measured about a new sound at step i: how far it stands out in all, in the bass and in the notes, against its surroundings and the song. */
   function traitsOf(a, i) {
@@ -743,7 +744,71 @@
     for (i = count - 1; i >= 0 && best >= 0; i--) { var g = FINGERS[trunc(best / HELD / RUNS)]; out[i] = g[0]; thumbs[i] = g[1]; best = back[i][best]; }
     return { at: out, thumb: thumbs };
   }
-  /** The big hits are for both thumbs at once, one tile each, where both have had time to get there and have time to go on. (Four lanes are counted 0, 1, 3, 4 here.) */
+  /**
+   * Expert and Extreme are filled up with tiles that no single sound asks for, but that are exactly in time: each beat is divided evenly, and the bars get tiles on those
+   * steps until they are as busy as the level should be there. Loud parts are filled the most, calm ones less, silence not at all. The steps where the song around has
+   * the most going on come first, the same ones bar after bar, so that it feels like its rhythm. The tiles that are there already stay as they are.
+   */
+  function fillBeat(a, chosen, times, holds, grid, barLen, calm, how, halfFrameMs, durationMs) {
+    var count = chosen.length, T = Array.prototype.slice.call(times, 0, count), i, j, k, b, last = grid.length - 1, asIs = { chosen: chosen, times: T, holds: Array.prototype.slice.call(holds, 0, count) };
+    if (last < 8 || count < 8) return asIs;
+    // In threes or in fours? What the song's own tiles off the beat say.
+    var threes = 0, fours = 0;
+    for (i = 0, k = 0; i < count; i++) {
+      while (k + 1 < last && grid[k + 1] <= T[i]) k++;
+      var len = grid[k + 1] - grid[k], into = T[i] - grid[k]; if (into < 0 || into > len) continue;
+      if (abs(into - len / 3) < 18 || abs(into - len * 2 / 3) < 18) threes += 1 / 2;
+      if (abs(into - len / 4) < 18 || abs(into - len / 2) < 18 || abs(into - len * 3 / 4) < 18) fours += 1 / 3;
+    }
+    var typical = sortedFloats(grid.slice(1).map(function (x, n) { return x - grid[n]; }))[trunc(last / 2)], parts = threes > fours * 1.5 ? 3 : 1;
+    while (typical / (parts * 2) >= how.step) parts *= 2;
+    // How far the song's tiles sit from the steps around here: the new ones sit just as far, so that they are in one line with them.
+    var off = [], offAt = [];
+    for (i = 0, k = 0; i < count; i++) {
+      while (k + 1 < last && grid[k + 1] <= T[i]) k++;
+      var size = (grid[k + 1] - grid[k]) / parts, away = T[i] - grid[k], res = away - Math.round(away / size) * size;
+      if (abs(res) <= min(30, size * 0.25)) { off.push(res); offAt.push(T[i]); }
+    }
+    var flux = a.flux[0], n = a.size, loud = sortedFloats(a.energy)[trunc(n / 2)], steps = [], z = 0;
+    for (b = 0; b < last; b++) for (j = 0; j < parts; j++) {
+      var at = grid[b] + (grid[b + 1] - grid[b]) * j / parts;
+      while (z + 1 < offAt.length && abs(offAt[z + 1] - at) <= abs(offAt[z] - at)) z++;
+      var around = off.slice(max(0, z - 8), z + 9), lean = around.length ? sortedFloats(around)[trunc(around.length / 2)] : 0, frame = max(0, min(n - 1, Math.round((at + lean - halfFrameMs) / a.hopMs)));
+      var bump = max(flux[max(0, frame - 1)], max(flux[frame], flux[min(n - 1, frame + 1)])), sound = 0;
+      for (k = max(0, frame - 20); k <= min(n - 1, frame + 20); k++) sound = max(sound, a.energy[k]);
+      steps.push({ t: roundToInt(at + lean), frame: frame, bump: bump, live: sound >= loud * 0.2, bar: trunc(b / barLen), pos: (b % barLen) * parts + j, half: j * 2 % parts === 0 });
+    }
+    // What each step of the bar has in the bars around: four either way.
+    var per = barLen * parts, sum = [], bars = trunc((last - 1) / barLen) + 1;
+    for (i = 0; i < steps.length; i++) { var total = 0, seen = 0; for (k = -4; k <= 4; k++) { var o = steps[i + k * per]; if (o) { total += o.bump; seen++; } } sum.push(total / seen); }
+    var top = sortedFloats(sum)[trunc(sum.length * 0.9)] || 1;
+    // Where the new tiles would like to be, low to high, step by step: from side to side and wandering, another way every four bars.
+    var ROLLS = [[0.1, 0.65, 0.35, 0.9], [0.4, 0.9, 0.1, 0.65], [0.1, 0.9, 0.4, 0.6], [0.35, 0.6, 0.1, 0.9]], shades = sortedFloats(chosen.map(function (x) { return x.bright; }));
+    var all = T.map(function (t, n) { return { t: t, end: t + holds[n], hit: chosen[n], hold: holds[n] }; }), first = T[0] - 50, end = min(T[count - 1], durationMs - 400);
+    for (b = 0; b < bars; b++) {
+      var mine = []; for (i = b * per; i < min(steps.length, (b + 1) * per); i++) mine.push(i);
+      if (!mine.length) continue;
+      var from = steps[mine[0]].t, long = (grid[min(last, (b + 1) * barLen)] - grid[b * barLen]) / 1000, still = calm ? calm[steps[mine[trunc(mine.length / 2)]].frame] : 0;
+      var near = all.filter(function (x) { return x.end > from - 1500 && x.t < from + long * 1000 + 1500; });
+      var want = Math.round(how.rate * (1 - how.thin * still) * long) - near.filter(function (x) { return x.t >= from - 20 && x.t < from + long * 1000 - 20; }).length;
+      mine.sort(function (x, y) { return (sum[y] / top + (steps[y].half ? 0.25 : 0)) - (sum[x] / top + (steps[x].half ? 0.25 : 0)) || x - y; });
+      for (j = 0; j < mine.length && want > 0; j++) {
+        var st = steps[mine[j]], ok = st.live && st.t > first && st.t < end, room = how.step * 0.86;
+        for (k = 0; k < near.length && ok; k++) {
+          var x = near[k], held = x.hold > 0 && st.t > x.t && st.t < x.end + 120;
+          if (abs(x.t - st.t) < room || (x.hold > 0 && abs(x.end - st.t) < 110)) ok = false;
+          else if (held) for (i = 0; i < near.length; i++) if (near[i] !== x && abs(near[i].t - st.t) < 185) ok = false;      // one thumb is alone here
+        }
+        if (!ok) continue;
+        var tune = 0; if (a.tune && a.clear[st.frame] >= SET.sure) tune = a.tune[st.frame];
+        var one = { t: st.t, end: st.t, hold: 0, hit: { frame: st.frame, fine: 0, strength: 0, bright: tune ? a.bright[0][st.frame] : shades[trunc(ROLLS[trunc(b / 4) % 4][st.pos % 4] * (shades.length - 1))], real: 0, src: a, still: still, soft: true, tune: tune, fill: true } };
+        all.push(one); near.push(one); want--;
+      }
+    }
+    all.sort(function (x, y) { return x.t - y.t; });
+    return { chosen: all.map(function (x) { return x.hit; }), times: all.map(function (x) { return x.t; }), holds: all.map(function (x) { return x.hold; }) };
+  }
+  /** Now and then the biggest hit around is for both thumbs at once, one tile each, where both have had time to get there and have time to go on. (Four lanes are counted 0, 1, 3, 4 here.) */
   function twins(notes, how) {
     var over = -1e9, can = [], k;
     for (k = 0; k < notes.length; k++) {
@@ -752,7 +817,10 @@
       over = max(over, n.t + n.hold);
     }
     can.sort(function (x, y) { return compareFloat(y.big, x.big) || x.t - y.t; });
-    can.slice(0, roundToInt(notes.length * how.twins)).forEach(function (n) {
+    var most = roundToInt(notes.length * how.twins), had = [];
+    can.forEach(function (n) {
+      if (had.length >= most || had.some(function (t) { return abs(t - n.t) < 1800; })) return;
+      had.push(n.t);
       var other = n.place === 2 ? (n.thumb ? 1 : 3) : 4 - n.place;
       notes.push({ t: n.t, lane: PLACES[other], hold: 0, to: PLACES[other] });
     });
@@ -777,7 +845,7 @@
     for (k = 0; k < keep.length; k++) {
       var place = got.at[k], thumb = got.thumb[k], to = place, hold = len[k];
       if (abs(sl[k]) === 9) {
-        if (down[0] + 100 > T[k] || down[1] + 100 > T[k]) { hold = 0; } else {
+        if (max(last[0], last[1]) + 100 > T[k]) { hold = 0; } else {
           notes.push({ t: T[k], lane: sl[k] > 0 ? 0 : 3, hold: hold, to: sl[k] > 0 ? 3 : 0 }); last[0] = last[1] = down[0] = down[1] = middle = T[k] + hold; continue; }
       }
       if (T[k] - last[thumb] < (down[1 - thumb] > T[k] ? 150 : 110) || down[thumb] > T[k]) continue;
@@ -1216,6 +1284,10 @@
       }
       if (free && near2 && chain < 4 && had.length < most * 1.4) { had.push(wb); holds[wb.i] = wb.end - times[wb.i]; }
     }
+    if (more) {
+      var filled = fillBeat(a, chosen.slice(0, count), times, holds, grid, barLen, calm, more, halfFrameMs, durationMs);
+      chosen = filled.chosen; times = filled.times; holds = filled.holds; count = chosen.length; lanes = new Int32Array(count);
+    }
     var wish = patternsOf(chosen, times, count, holds, grid, EXTREME);
     lanes = EXTREME ? fingerPath(chosen, times, count, holds, wish, null, null).at : lanePath(chosen, times, count, holds, wish);
 
@@ -1339,7 +1411,8 @@
           dir = way;
           e++;
         }
-        var run = e - s0 + 1, taken = false;
+        var run = e - s0 + 1, taken = false, made = 0;
+        for (k = s0; k <= e; k++) if (chosen[k].fill) made++;
         for (k = max(0, s0 - 12); k <= e; k++) if (slideStop[k] && slideEnd[k] >= s0) taken = true;
         length = times[e] - times[s0];
         var climb = abs(f(chosen[e].bright - chosen[s0].bright));
@@ -1347,7 +1420,7 @@
         // But a tune that swings straight back the other way takes its slide with it: a snake, of four at most.
         var wideTune = chosen[e].tune > 0 && chosen[s0].tune > 0 && abs(chosen[e].tune - chosen[s0].tune) >= 3;
         var swings = snake < 3 && dir === -lastDir && times[s0] - lastSlideEnd >= 130 && times[s0] - lastSlideEnd <= 1500;
-        if (!taken && run >= 3 && length >= 180 && (climb >= F0_04 || wideTune) && (swings || times[s0] - lastSlideAt >= 8000)) {
+        if (!taken && made * 3 <= run && run >= 3 && length >= 180 && (climb >= F0_04 || wideTune) && (swings || times[s0] - lastSlideAt >= 8000)) {
           slideSnake[s0] = swings ? 1 : 0; snake = swings ? snake + 1 : 0; lastDir = dir; lastSlideEnd = times[e];
           lastSlideAt = times[s0];
           slideEnd[s0] = e;
