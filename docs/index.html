@@ -713,7 +713,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 198;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 199;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3409,7 +3409,7 @@ const isBattle = d => !!d && !!d.invite && d.invite.mode === 'battle', kindOf = 
 const oppOf = d => d.from === me() ? d.to : d.from, oppNameOf = d => d.party ? (d.from === me() ? andList([...d.tos, ...d.bots].map(w => partyName(d, w))) : partyName(d, d.from)) : shownName(oppOf(d), d.from === me() ? d.invite.toName : d.invite.fromName);
 function duelAlert(a) { duelAlerts = duelAlerts.filter(x => !(x.kind === a.kind && x.dir === a.dir)); duelAlerts.push(a); duelPop(); }
 async function duelNotice(t) {
-  if (duelLoading || (play && play.duel && !play.duel.bot)) return;
+  if (duelLoading || (play && play.duel && (!play.duel.bot || play.duel.dir))) return;
   const first = duelSeen === null; if (first) duelSeen = [];
   for (const dir of [...readyOn.keys()]) if (!duels.some(d => d.dir === dir)) readyOn.delete(dir);
   for (const d of duels) {
@@ -3475,7 +3475,7 @@ setInterval(duelPop, 1000);
 // changed?" costs nothing while the answer is no; only a yes is followed by a proper look.
 let watchTag = '', watching = false;
 async function duelWatch(now) {
-  if (watching || !signedIn() || !localStorage.who || document.hidden || room || duelLoading || syncing || (play && play.duel && !play.duel.bot)) return;
+  if (watching || !signedIn() || !localStorage.who || document.hidden || room || duelLoading || syncing || (play && play.duel && (!play.duel.bot || play.duel.dir))) return;
   watching = true;
   try {
     let changed = !!now || !watchTag, tag = watchTag;
