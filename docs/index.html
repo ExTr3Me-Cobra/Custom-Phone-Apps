@@ -431,15 +431,17 @@
   <label>Profile Highlights</label>
   <div id="proud"></div>
   </div>
+  <button class="fold" data-fold="lineFold"><span>Perfect line</span><em id="lineN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="lineFold">
   <div class="set">
-  <label>Perfect line: <span id="lineV"></span>% of the way down</label>
+  <label>Position: <span id="lineV"></span>% of the way down</label>
   <input type="range" id="line" min="50" max="90" step="1">
   <button class="line" id="moveLine" style="margin-top:6px">Move the perfect line on the screen</button>
   </div>
   <div class="set">
-  <label style="margin-top:18px">Perfect line thickness: <span id="thickV"></span></label>
+  <label>Thickness: <span id="thickV"></span></label>
   <input type="range" id="thick" min="1" max="12" step="1">
   <div id="thickPrev"><i class="ln"></i><i class="ln"></i><i class="ln"></i><b style="left:1%;animation-delay:0s"></b><b style="left:26%;animation-delay:-.9s"></b><b style="left:51%;animation-delay:-.45s"></b><b style="left:76%;animation-delay:-1.35s"></b><div id="thickShow"></div></div>
+  </div>
   </div>
   <div class="set">
   <label>Sound timing: <span id="offsetV"></span></label>
@@ -695,7 +697,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 185;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 186;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2461,7 +2463,7 @@ function draw(p, now) {
   // Under a tilt the whole board slopes, so every tile still meets the line on its beat, whatever its lane.
   const slope = slopeOf(p, now), flip = flipOf(p, now), sway = swayOf(p, now),
     sloped = () => { if (slope || sway) g.setTransform(DPR, DPR * slope, 0, DPR, DPR * sway, -DPR * slope * W / 2); }, flat = () => { if (slope || sway || flip < 1) g.setTransform(DPR, 0, 0, DPR, 0, 0); };
-  const bigH = Math.min(H * 0.12, W / LANES * 1.2), tapH = bigH * p.keySize, slim = hexed(p, 'ozempic', now, 350), morph = hexed(p, 'shapeshifter', now, 500), pad = 3 + laneW * 0.25 * slim, corner = 10;
+  const bigH = Math.min(H * 0.12, W / LANES * 1.2), tapH = bigH * p.keySize, slim = hexed(p, 'ozempic', now, 350), morph = hexed(p, 'shapeshifter', now, 500), pad = 3 + (laneW * SLIM - 1.5) * slim, corner = 10;
   const keyHue = p.theme[0], bgHue = p.theme[1];
   // Colours and the background that stay the same for the whole song are worked out once (and again if the screen changes).
   let k = p.look; if (!k || k.h !== H || k.dpr !== DPR) { const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, hsv(bgHue, 0.6, 0.2)); bg.addColorStop(1, hsv(bgHue, 0.65, 0.05));
@@ -2587,8 +2589,8 @@ function draw(p, now) {
     if (tile.dead) { if (tile.state === PENDING) cracks(left, headY, wide, tH, tile.lane); }
     else if (tile.state === PENDING) {
       hitStripe(left + wide * (1 - across) / 2, headY, wide * across, tH);
-      g.fillStyle = 'rgba(6,20,12,.55)'; circle(left + wide / 2, headY, Math.min(bigH * 0.17, tH * 0.36));
-      g.fillStyle = tile.bomb ? '#ff9c86' : WHITE(0.95); circle(left + wide / 2, headY, Math.min(bigH * 0.09, tH * 0.19));
+      g.fillStyle = 'rgba(6,20,12,.55)'; circle(left + wide / 2, headY, Math.min(bigH * 0.17, tH * 0.36, wide * 0.45));
+      g.fillStyle = tile.bomb ? '#ff9c86' : WHITE(0.95); circle(left + wide / 2, headY, Math.min(bigH * 0.09, tH * 0.19, wide * 0.27));
       if (tile.bomb) { g.fillStyle = '#7d1206'; circle(left + wide / 2, headY, Math.min(bigH * 0.035, tH * 0.08)); }      // the only thing that gives a bomb away: its dot is a dull red with a dark middle
     }
     if (fade < 1) g.globalAlpha = 1;
@@ -2835,7 +2837,7 @@ function drawFlash(p, now) {
 }
 /** A slide: a slanted band from the lane it starts in to the lane it ends in. Tap its head on the line, then drag along the line. */
 function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, clock, fade = 1, trail = false) {
-  const pad = 3 + laneW * 0.25 * hexed(p, 'ozempic', now, 350), corner = 10, morph = hexed(p, 'shapeshifter', now, 500); let across = 1;
+  const pad = 3 + (laneW * SLIM - 1.5) * hexed(p, 'ozempic', now, 350), corner = 10, morph = hexed(p, 'shapeshifter', now, 500); let across = 1;
   let color = tile.dead ? ASH : boost ? boostColor(clock, tile.t + 900, false) : hsv(slideHue, 0.75, 0.95); const headColor = color;
   let from = 0, alpha = 1;
   if (tile.state === HOLDING) { from = Math.max(0, Math.min(1, (now - tile.t) / tile.hold)); color = GOLD(); }
@@ -2851,7 +2853,7 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
   if (tile.state === PENDING || tile.state === HOLDING) {
     g.fillStyle = tile.state === HOLDING ? GOLD() : headColor; if (morph) across = shape(p, tile, morph, x0 + laneW / 2, y0, laneW / 2 - pad, Math.max(tapH, laneW * 0.58) / 2); else rr(x0 + pad, y0 - tapH / 2, laneW - pad * 2, tapH, corner);
     if (tile.dead) { cracks(x0 + pad, y0, laneW - pad * 2, tapH, tile.lane); g.globalAlpha = 1; return; } if (tile.state === PENDING && !trail) hitStripe(x0 + laneW / 2 - (laneW / 2 - pad) * across, y0, (laneW - pad * 2) * across, tapH);
-    const way = tile.to > tile.lane ? 1 : -1, cx = x0 + laneW / 2, a = tapH * 0.18;
+    const way = tile.to > tile.lane ? 1 : -1, cx = x0 + laneW / 2, a = Math.min(tapH * 0.18, (laneW - pad * 2) * 0.42);
     g.fillStyle = WHITE(0.9); g.beginPath(); g.moveTo(cx + way * a, y0); g.lineTo(cx - way * a * 0.6, y0 - a); g.lineTo(cx - way * a * 0.6, y0 + a); g.closePath(); g.fill();
   }
   g.globalAlpha = 1;
@@ -2866,7 +2868,7 @@ const touchTime = ev => songNow() - lagOf(ev) * play.rate;
 /** A tap at [x] on the board: a tile, the tile beside it for a finger near the edge, a bomb, or a dead tile. False: nothing was there. */
 function tapAt(p, id, x, now) {
   const e = p.engine, open = openOf(p, songNow()), [lane, frac, lanes] = laneAt(x, open), slim = hexed(p, 'ozempic', now, 350), side = slim ? null : lanes[lanes.indexOf(lane) + (frac < 0.24 ? -1 : frac > 0.76 ? 1 : 9)], beside = side != null;
-  const wide = laneWide(lane, open); if (slim && Math.abs(frac - 0.5) * wide > wide / 2 - W / (LANES + open) * 0.25 * slim) return e.deadAt(lane, now);      // the tiles are thin, and so is where they can be tapped: beside one is not on it
+  const wide = laneWide(lane, open); if (slim && Math.abs(frac - 0.5) * wide > wide / 2 - W / (LANES + open) * SLIM * slim) return e.deadAt(lane, now);      // the tiles are thin, and so is where they can be tapped: beside one is not on it
   const bomb = e.bombAt(lane, now);
   if (bomb && !(beside && e.near(side, now, e.greatWithin))) { e.boom(bomb, now); blastSound(false, ctx.currentTime, 0.6); if (navigator.vibrate) navigator.vibrate(120); return true; }
   return e.tap(id, lane, now) || (beside && e.tap(id, side, now)) || e.deadAt(lane, now);
@@ -3943,7 +3945,7 @@ function wheelStep(p, now) {
 function battleLand(p, kind) {
   const now = songNow(), from = now;
   if (kind === 'bombs') { p.engine.bombs = p.engine.bombs.filter(b => b.t > now - 2000).concat(bombs(p, now)); return; }
-  if (kind === 'extreme') { if (extreme(p, now).length) p.extremeAt = performance.now(); return; }
+  if (kind === 'extreme') { if (extreme(p, now)) p.extremeAt = performance.now(); return; }
   const x = p.hex = { kind, from, until: from + atkMs(kind, p.rate), way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
   if (kind === 'tiny') { p.engine.tinyFrom = from + 300; p.engine.tinyUntil = x.until; }
   if (kind === 'ghosts') x.decoys = decoys(p, from, x.until);
@@ -4000,51 +4002,67 @@ function playable(tiles, rest) {
   }
   return true;
 }
-/** Extreme: the middle lane opens, tiles get the size and the timing they have on Extreme, and two and a half seconds of the song, from where tiles come into the screen, are jammed with up to about ten tiles a second.
- *  The song's own tiles stay as they are. Between them the beats are divided as finely as thumbs can go, then come sounds of its Extreme level, and then any gap left is
- *  filled. Two thumbs can always play it (see playable): never two at once, never two too close together for one thumb, and never a tap for a thumb that is held down. */
+/** Extreme: the middle lane opens, tiles get the size and the timing they have on Extreme, and two and a half seconds of the song, from where tiles come into the screen, are jammed with tiles.
+ *  They are the attack's own: nothing is taken from the song's Extreme level. The song's own tiles keep their time, and its holds and slides their lanes; around them the beats are divided as finely as
+ *  two thumbs can go, and the taps are dealt out over the five lanes. Several boards are tried and the densest is kept. Two thumbs can always play it (see playable). */
 function extreme(p, now) {
-  const e = p.engine, rate = p.rate || 1, last = e.tiles.length ? e.tiles[e.tiles.length - 1].t : 0, from = now + p.approach + 100, until = Math.min(from + atkMs('extreme', rate), last - 1), out = []; if (until <= from) return out;
-  const gap = 80 * rate, rest = 130 * rate, tall = Math.max(200 * rate, Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 30), most = Math.round((until - from) / rate / 1000 * 10);
-  let all = e.tiles.filter(t => t.t + t.hold > from - 1500 * rate && t.t < until + 1500 * rate).sort((a, b) => a.t - b.t); const inside = t => t >= from && t <= until; let have = all.filter(t => inside(t.t)).length;
-  const strict = playable(all, rest);      // (a song's own level may ask a little more of a thumb than this: then only the tiles around each new one are looked at)
-  const put = (t, want) => {
-    if (!inside(t) || have >= most) return;
-    if (all.some(k => Math.abs(k.t - t) < gap)) return;      // never two at once
-    t = Math.round(t);
-    const free = FIVE.filter(l => !all.some(k => k.t - tall < t && k.t + k.hold + tall > t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to))); if (!free.length) return;
-    const order = new Map(free.map(l => [l, (l === want ? -2 : 0) + (l === MID ? -0.2 : 0) + Math.random()]));
-    for (const lane of free.sort((a, b) => order.get(a) - order.get(b))) {
-      const tile = { t, lane, to: lane, path: [lane], hold: 0, slide: false, extra: true, state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 };
-      const with1 = all.concat(tile).sort((a, b) => a.t - b.t); if (!playable(strict ? with1 : with1.filter(k => k.t + k.hold > t - 400 * rate && k.t < t + 400 * rate), rest)) continue;
-      all = with1; out.push(tile); have++; return;
-    } };
+  const e = p.engine, rate = p.rate || 1, last = e.tiles.length ? e.tiles[e.tiles.length - 1].t : 0, from = now + p.approach + 100, until = Math.min(from + atkMs('extreme', rate), last - 1); if (until <= from) return null;
+  const gap = 70 * rate, tileMs = size => Math.min(H * 0.12, W / LANES * 1.2) * size / (H * p.line / p.approach), small = tileMs(KEY_SIZE.EXTREME);
+  const inside = t => t >= from && t <= until, near = e.tiles.filter(t => t.t + t.hold > from - 1500 * rate && t.t < until + 1500 * rate).sort((a, b) => a.t - b.t);
+  const tall = Math.max(200 * rate, small + 30), edge = Math.max(tall, (small + tileMs(p.keySize)) / 2 + 30), room = k => k.fresh || inside(k.t) ? tall : edge;      // the time from one tile to the next in the same lane: more beside the song's full-sized tiles before and after
   const b = p.beats.filter(t => t > from - 3000 && t < until + 3000), one = b.length > 1 ? (b[b.length - 1] - b[0]) / (b.length - 1) : 440 * rate, fine = [8, 6, 4, 3, 2, 1].find(n => one / n >= gap) || 1;
   if (!b.length) b.push(from); while (b[0] > from) b.unshift(b[0] - one); while (b[b.length - 1] < until) b.push(b[b.length - 1] + one);      // a song whose beats are not known all the way through
-  for (let i = 0; i + 1 < b.length; i++) for (let k = 0; k < fine; k++) put(b[i] + (b[i + 1] - b[i]) * k / fine);
-  const levels = (p.song && p.song.levels || {}).levels || {}; for (const n of levels.EXTREME || levels.EXPERT || []) put(n[0], n[1]);
-  for (let t = from; t <= until; t += 10 * rate) put(t);      // and whatever gap is still wide enough
-  // Trills (a back and forth between two lanes that keeps going: six quick taps or more) are a thumb each and come in from the outside, never from the middle lane: a tile of the attack that would
-  // make one that does not goes to another lane, or is left out.
-  const outward = () => {
-    for (let i = 0; i + 5 < all.length; i++) {
-      const run = all.slice(i, i + 6), [a, b] = run; if (run.some((t, k) => t.hold || t.lane !== (k % 2 ? b : a).lane || (k && (t.t <= run[k - 1].t || t.t - run[k - 1].t > 330 * rate))) || a.lane === b.lane) continue;
-      if (i && !all[i - 1].hold && all[i - 1].lane === b.lane && a.t > all[i - 1].t && a.t - all[i - 1].t <= 330 * rate) continue;      // it began before this
-      const x = thumbOf(a.lane), y = thumbOf(b.lane); if (x < 0 || (x === y && y >= 0)) { const t = run.find(t => t.extra); if (t) return t; }
-    }
-    return null;
-  };
-  for (let k = 0, t; k < 60 && (t = outward()); k++) {
-    const was = t.lane; let ok = false;
-    if (!t.moved) for (const l of FIVE.filter(l => l !== was).sort(() => Math.random() - 0.5)) {
-      if (all.some(o => o !== t && o.t - tall < t.t && o.t + o.hold + tall > t.t && l >= Math.min(o.lane, o.to) && l <= Math.max(o.lane, o.to))) continue;
-      t.lane = t.to = l; if (playable(strict ? all : all.filter(o => o.t + o.hold > t.t - 400 * rate && o.t < t.t + 400 * rate), rest)) { ok = true; break; }
-    }
-    if (ok) { t.moved = true; t.path = [t.lane]; } else { all.splice(all.indexOf(t), 1); out.splice(out.indexOf(t), 1); }
+  // When there are tiles: the song's own, with the short stretches between them divided evenly; the beats divided, where the song is quiet; and then every stretch that is still wide enough.
+  let times = [...new Set(near.map(t => t.t))]; const add = t => { if (inside(t) && !times.some(k => Math.abs(k - t) < gap)) times.push(t); };
+  const split = most => { times.sort((x, y) => x - y); const more = []; for (let i = 0; i + 1 < times.length; i++) { const far = times[i + 1] - times[i], n = Math.floor(far / gap + 0.02); if (far <= most) for (let k = 1; k < n; k++) more.push(times[i] + far * k / n); } times = times.concat(more); };
+  split(one * 1.05); for (let i = 0; i + 1 < b.length; i++) for (let k = 0; k < fine; k++) add(b[i] + (b[i + 1] - b[i]) * k / fine);
+  split(1e9); times.sort((x, y) => x - y);
+  // A song that already runs so fast that nothing fits by that spacing: up to every other gap in the run gets one squeezed in, as long as it stays under about twelve a second.
+  const spare = Math.round((until - from) / rate / 1000 * 12.5) - times.filter(inside).length, tight = [];
+  for (let i = 0; i + 1 < times.length; i++) { const far = times[i + 1] - times[i]; if (far >= 100 * rate && far < 2 * gap && inside(times[i]) && inside(times[i + 1])) tight.push(Math.round((times[i] + times[i + 1]) / 2)); }
+  const squeezed = k => { if (spare <= 0) return []; const some = tight.filter((t, i) => i % 2 === k % 2); while (some.length > spare) some.splice(Math.floor(Math.random() * some.length), 1); return some; };
+  const own = new Set(near.map(t => t.t)), fill = [...new Set(times.filter(t => inside(t) && !own.has(t)).map(Math.round))], bombed = e.bombs.filter(k => k.state === PENDING);
+  const strict = playable(near, THUMB * rate), count = got => got.filter(k => !k.of).length; let best = [];
+  for (let k = 0; k < 18; k++) {      // now and then with the song's own taps left in their lanes, which always works out
+    const got = dealOut(near, fill.concat(squeezed(k)), { inside, room, rate, tall, bombed, keep: k % 6 === 5 }); if (!got || count(got) <= count(best)) continue;
+    const moved = new Set(got.map(k => k.of)); if (strict && !playable(near.filter(t => !moved.has(t)).concat(got).sort((a, b) => a.t - b.t), THUMB * rate)) continue;
+    best = got;
   }
-  e.tiles.push(...out); e.tiles.sort((x, y) => x.t - y.t);
-  if (out.length) for (const t of e.tiles) if (inside(t.t)) t.ex = true;      // the size and the timing of Extreme, for the song's own tiles in it too
-  if (out.length) p.wide = { from: p.wide && p.wide.until > now + 500 ? p.wide.from : now, until: until + 700 * rate };
+  const out = []; for (const k of best) {
+    if (k.of) { k.of.lane = k.of.to = k.lane; k.of.path = [k.lane]; continue; }
+    out.push({ t: k.t, lane: k.lane, to: k.lane, path: [k.lane], hold: 0, slide: false, extra: true, state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 });
+  }
+  e.tiles.push(...out); e.tiles.sort((x, y) => x.t - y.t); for (const t of e.tiles) if (inside(t.t)) t.ex = true;      // the size and the timing of Extreme, for the song's own tiles in it too
+  p.wide = { from: p.wide && p.wide.until > now + 500 ? p.wide.from : now, until: until + 700 * rate };
+  return out;
+}
+const THUMB = 120;      // the least time, in ms, an Extreme attack leaves a thumb between two taps
+/** One way to deal the taps of an Extreme attack over the lanes: a list of { t, lane, of } (of: the song's own tile it stands for), or null where one of the song's own found no place. */
+function dealOut(near, fill, { inside, room, rate, tall, bombed, keep }) {
+  const free = t => !keep && inside(t.t) && !t.hold && !t.slide && t.state === PENDING && !t.dead, fixed = near.filter(t => !free(t)); let all = fixed.slice();
+  const todo = near.filter(free).map(of => ({ t: of.t, of })).concat(fill.map(t => ({ t }))).sort((a, b) => a.t - b.t), out = [];
+  const trill = (to = out.length, list = out) => {      // the six up to here are a new back and forth that starts on the wrong lane (see the trill rule in levels.js): a thumb each, and never from the middle
+    const run = list.slice(Math.max(0, to - 6), to), [a, b] = run; if (run.length < 6 || a.lane === b.lane || run.some((t, k) => t.lane !== (k % 2 ? b : a).lane || (k && t.t - run[k - 1].t > 330 * rate))) return false;
+    const x = thumbOf(a.lane), y = thumbOf(b.lane); return x < 0 || (x === y && y >= 0);
+  };
+  const place = (c, rest) => {
+    const lanes = FIVE.filter(l => !all.some(k => k.t - room(k) < c.t && k.t + k.hold + room(k) > c.t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to)) && !bombed.some(k => k.lane === l && Math.abs(k.t - c.t) < tall));
+    const last = out.length ? thumbOf(out[out.length - 1].lane) : -1, order = new Map(lanes.map(l => [l, (l === MID ? 0.25 : 0) + (last >= 0 && thumbOf(l) === last ? 0.85 : 0) + Math.random()]));      // rather the other thumb than the same one again
+    for (const lane of lanes.sort((a, b) => order.get(a) - order.get(b))) {
+      const tile = { t: c.t, lane, to: lane, hold: 0, of: c.of, fresh: true }, around = all.concat(tile).filter(k => k.t + k.hold > c.t - 500 * rate && k.t < c.t + 500 * rate).sort((a, b) => a.t - b.t);
+      if (!playable(around, rest)) continue;
+      out.push(tile); if (trill()) { out.pop(); continue; }
+      all.push(tile); return true;
+    }
+    return false;
+  };
+  for (const c of todo) {
+    if (place(c, THUMB * rate) || !c.of) continue;
+    // One of the song's own must have a place: the attack's tiles just before it make way, and then it may ask a little more of a thumb, as the song's own level does.
+    let ok = false; for (let n = 0; n < 4 && !ok; n++) { let i = out.length - 1; while (i >= 0 && out[i].of) i--; if (i < 0 || out[i].t < c.t - 500 * rate) break; const [gone] = out.splice(i, 1); all.splice(all.indexOf(gone), 1); ok = place(c, THUMB * rate); }
+    if (!ok && !place(c, 100 * rate) && !place(c, 60 * rate)) return null;
+  }
+  const board = all.filter(t => inside(t.t)).sort((a, b) => a.t - b.t); for (let i = 6; i <= board.length; i++) if (trill(i, board) && board.slice(i - 6, i).some(t => t.fresh && !t.of)) return null;      // (one can still come about where a tile made way, or with the song's own)
   return out;
 }
 const FLIP = 600;      // how long a mirror takes to turn the board over
@@ -4055,6 +4073,7 @@ function calmAt(p, at) {
   return best;
 }
 /** Under a mirror: 1 as usual, -1 left and right changed over, and in between while the board turns. */
+const SLIM = 0.375;      // Ozempic: how much of a lane's width a tile loses on each side. A quarter of the lane is left
 const flipOf = (p, now) => { const k = hexed(p, 'mirror', now, FLIP); return k ? 1 - 2 * k : 1; };
 const eased = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); };
 /** How strongly the attack [kind] is at work right now, 0 to 1, easing in and out over [ms]. */
@@ -4703,7 +4722,7 @@ $('openSettings').onclick = () => {
   $('myFace').src = faceOf(me());
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {
-    $('lineV').textContent = prefs.line; $('thickV').textContent = prefs.thick; $('thickShow').style.height = prefs.thick + 'px';
+    $('lineV').textContent = prefs.line; $('lineN').textContent = prefs.line + '% down, ' + prefs.thick + ' thick'; $('thickV').textContent = prefs.thick; $('thickShow').style.height = prefs.thick + 'px';
     const o = prefs.offset; $('offsetV').textContent = o === 0 ? 'no change' : o > 0 ? `tiles ${o} ms later` : `tiles ${-o} ms earlier`;
   };
   for (const k of ['line', 'thick', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { const v = +ev.target.value; if (k === 'offset') outKeep(localStorage.testedLag ? +localStorage.testedLag : null, v); else prefs[k] = v; sync(); }; }
@@ -4865,6 +4884,8 @@ $('lineSetThick').oninput = ev => { prefs.thick = +ev.target.value; $('lineSetV'
 const dragLine = ev => { if (lining && lineTour !== 2 && (ev.buttons || ev.pointerType === 'touch')) prefs.line = Math.max(50, Math.min(90, Math.round(ev.clientY / H * 100))); };
 canvas.addEventListener('pointerdown', dragLine); canvas.addEventListener('pointermove', dragLine);
 $('moveLine').onclick = () => lineScreen();
+{ const b = document.querySelector('#settings .fold'), set = open => { b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); };      // the Perfect line's settings: shut until they are wanted, and then as they were left
+  set(!!stored('folds', {}).lineFold); b.onclick = () => { const open = !b.classList.contains('open'); keep('folds', { ...stored('folds', {}), lineFold: open }); set(open); }; }
 $('lineDone').onclick = () => { if (lineTour === 1) return lineScreen(2); lining = false; $('lineDone').hidden = true; $('lineSet').hidden = true; if (lineTour) { lineTour = 0; firstTest() || showHome(); } else $('openSettings').onclick(); };
 
 // The edges of the screen: how far down the top band has to start (the notch or island and the clock), how much the
