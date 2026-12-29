@@ -1637,7 +1637,7 @@ def past(pc, fakes, hub, monkeypatch):
         lib.put(f'songs/{i}/audio.m4a', sound)
         lib.put(f'songs/{i}/meta.json', {'title': 'T ' + i, 'artist': 'A'})
         lib.put(f'songs/{i}/levels.json', {'n': i})
-        lib.put(f'scores/{i}/puffy.json', {'name': 'Puffy', 'levels': 'L', 'best': {'HARD': 500, 'EXPERT': 9}, 'era': 1})
+        lib.put(f'scores/{i}/puffy.json', {'name': 'Puffy', 'levels': 'L', 'best': {'HARD': 500, 'EXPERT': 9}, 'era': 2})
         lib.put(f'ghosts/{i}/puffy/HARD.json', {'run': [1, 2]})
 
     def look():
@@ -1767,3 +1767,20 @@ def test_a_speed_climb_is_called_that_in_its_notifications(pc, fakes, hub, pushe
     hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 1})
     forge.check_mailbox(threads=False)
     assert [p[1] for p in pushes] == ['Cobra invited you to a Speed Climb 1v1', 'Cobra is ready for your Speed Climb 1v1']
+
+
+def test_a_player_challenge_is_told_once(pc, fakes, hub, pushes):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    hub.put('challenges/cobra.puffy.old12345/challenge.json', {'fromName': 'Cobra', 'title': 'Old', 'key': 'HARD', 'score': 5})
+    forge.check_mailbox(threads=False)
+    assert not pushes                                               # what was there before the helper started is not announced
+    hub.put('challenges/cobra.puffy.abc1234/run.json', {'run': []})
+    forge.check_mailbox(threads=False)
+    assert not pushes                                               # only the run so far
+    doc = {'fromName': 'Cobra', 'title': 'Demonberry', 'key': 'HARD@1.5', 'score': 114684}
+    hub.put('challenges/cobra.puffy.abc1234/challenge.json', doc)
+    forge.check_mailbox(threads=False)
+    hub.put('challenges/cobra.puffy.abc1234/challenge.json', {**doc, 'tried': 90000})
+    forge.check_mailbox(threads=False)
+    assert [p[1:3] for p in pushes] == [('Cobra challenged you to beat 114,684', 'Demonberry · Hard 1.5x')]

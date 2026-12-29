@@ -1582,7 +1582,7 @@ def check_mailbox(threads: bool = True) -> float:
             if _BOX['for'] != (repo, token):    # a new token or repository: forget what was known
                 _BOX.update(etag=None, repo_ok=None, tries={}, given_up=set(), trouble=None)
                 _BOX['for'] = (repo, token)
-                _PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={})
+                _PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={}, chals=None, chals_tree=None)
         # One question answers "has anything in the library changed since last time?". While nothing
         # has, GitHub answers "no" for free (it does not count against the hourly allowance).
         status, headers, top = gh('GET', gh_path('') + '?ref=' + BRANCH, etag=_BOX['etag'])
@@ -1797,6 +1797,7 @@ def check_push(top: list):
                     docs[sha] = doc
                     subs.setdefault(who, {})[name] = {'endpoint': doc['endpoint'], 'keys': {'p256dh': str(doc['keys'].get('p256dh', '')), 'auth': str(doc['keys'].get('auth', ''))}}
         _PUSH.update(subs=subs, sub_docs=docs, subs_tree=folders['push'])
+    check_challenges(folders)
     # The 1v1s. The first look after starting only notes what is there: nothing from before is announced.
     first = _PUSH['state'] is None
     if not first and folders.get('duels') == _PUSH['duels_tree']:
@@ -1830,6 +1831,45 @@ def check_push(top: list):
     _PUSH.update(state=new, duels_tree=folders.get('duels') if clean else None)
     if not clean:
         _BOX['etag'] = None                     # looked at again on the next round, changed or not
+
+
+def check_challenges(folders: dict):
+    """Player Challenges (challenges/<from>.<to>.<id>/challenge.json): the player who got a new one is told, once."""
+    tree = folders.get('challenges')
+    known = _PUSH.get('chals')                  # None: the first look after starting, which only notes what is there
+    if known is not None and tree == _PUSH.get('chals_tree'):
+        return
+    now, whole = set(), True
+    for name in (gh_dir('challenges')[1] if tree else {}):
+        m = DUEL_NAME.fullmatch(name)
+        if not m:
+            continue
+        if known is None or name in known:
+            now.add(name)
+            continue
+        try:
+            doc = gh_read(f'challenges/{name}/challenge.json')[0]
+        except GitHubError:
+            whole = False                       # looked at again on the next round
+            continue
+        if not isinstance(doc, dict):
+            whole = False                       # its run is there, the challenge itself is on its way
+            continue
+        now.add(name)
+        known.add(name)                         # remembered before it is sent, so it is never sent twice
+        frm, to = m.group(1), m.group(2)
+        times = _PUSH.setdefault('invited', {}).setdefault(to, [])
+        if len([t for t in times if t > time.time() - 60]) >= INVITES_A_MINUTE:
+            continue
+        times.append(time.time())
+        level, _, fast = str(doc.get('key', '')).partition('@')
+        score = doc.get('score')
+        beat = f' to beat {int(score):,}' if isinstance(score, (int, float)) and 0 < score <= 5e7 else ''
+        push_to(to, f"{str(doc.get('fromName') or frm)[:24]} challenged you{beat}",
+                str(doc.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(level, '') + (' 1.5x' if fast == '1.5' else ''), 'challenge-' + name)
+    _PUSH.update(chals=now, chals_tree=tree if whole else '?')
+    if not whole:
+        _BOX['etag'] = None
 
 
 def push_duel(name: str, frm: str, to: str, tree: str, was, first: bool):

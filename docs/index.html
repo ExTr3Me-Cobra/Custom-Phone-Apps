@@ -181,6 +181,17 @@
   #shade { position: absolute; inset: 0; background: rgba(10,15,12,.97); display: none; flex-direction: column; align-items: center;
     justify-content: center; padding: 28px; text-align: center; gap: 8px; overflow-y: auto; }
   #shade.on { display: flex; }
+  #shade:has(.endTop) { padding-top: calc(env(safe-area-inset-top, 0px) + 74px); justify-content: safe center; }
+  .endTop { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 10px; }
+  .endTop button { flex: 0 1 auto; width: auto; margin: 0; padding: 10px 14px; font-size: 15px; min-height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; background: #131c17; }
+  .endTop .hi { border: 1px solid #f5d547; color: #f5d547; } .endTop .ch { border: 1px solid #ff7a1f; color: #ff8a3c; }
+  .fold { display: flex; align-items: center; gap: 10px; width: 100%; margin: 14px 0 0; padding: 13px 14px; border: 1px solid #22332a; border-radius: 14px; background: #131c17; color: #d7e2dc; font-size: 16px; font-weight: 700; text-align: left; }
+  .fold span { flex: 1; } .fold em { font-style: normal; font-weight: 600; font-size: 13px; color: #7f9488; } .fold em.some { color: #ff8a3c; }
+  .fold svg { flex: none; transition: transform .2s; } .fold.open svg { transform: rotate(180deg); }
+  .foldIn { display: none; padding: 8px 2px 2px; } .fold.open + .foldIn { display: block; }
+  .slot { display: block; width: 100%; text-align: left; margin: 0 0 10px; padding: 12px 14px; border: 1px solid #f5d547; border-radius: 14px; background: #1d1806; color: #e6f0ea; }
+  .slot small { display: block; color: #f5d547; font-size: 12px; margin-bottom: 3px; } .slot i { display: block; font-style: normal; font-weight: 400; font-size: 13px; color: #9db5a8; margin-top: 2px; }
+  #askBox .card img { width: 62px; height: 62px; border-radius: 50%; object-fit: cover; border: 2px solid #ff7a1f; }
   #shade h2 { font-size: 28px; margin: 0; }
   .stars { font-size: 40px; letter-spacing: 4px; color: #2a3630; }
   .stars i { color: #f5d547; font-style: normal; }
@@ -215,7 +226,7 @@
   #thickPrev b { position: absolute; top: -34px; width: 23%; height: 30px; border-radius: 8px; background: #2ee66b; animation: prevFall 1.8s linear infinite; }
   @keyframes prevFall { to { transform: translateY(215px); } }
   #thickShow { position: absolute; left: 0; right: 0; top: 70%; transform: translateY(-50%); background: rgba(46,230,107,.55); }
-  /* The proudest score in Settings: a gold badge that glows, with a light that sweeps across it. */
+  /* The Profile Highlight in Settings: a gold badge that glows, with a light that sweeps across it. */
   .badge { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; border: 2px solid #f5d547;
     background: linear-gradient(135deg, #3a2d05, #1a2a14 55%, #3a2d05); animation: badgeGlow 2.4s ease-in-out infinite; }
   .badge::after { content: ''; position: absolute; top: -20%; bottom: -20%; width: 34%; left: -40%; transform: skewX(-20deg); background: linear-gradient(90deg, transparent, rgba(255,246,190,.55), transparent); animation: badgeShine 2.8s ease-in-out infinite; }
@@ -369,8 +380,9 @@
   <button class="mode battle" id="duelBattle"><b>Battle 1v1</b><small>The same match, with attacks. Bars come down through the song: jerk your phone in time to make the other player's game harder.</small></button>
   <button class="mode climb" id="duelClimb"><b>Speed Climb 1v1</b><small>Every song on Normal, but it keeps getting faster: from normal speed up to 3x at the end. Highest score wins, and the match ends early if someone dies.</small></button>
   <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
-  <h3 class="cap">Invites for you <span id="duelInN"></span></h3><div id="duelIn"></div>
-  <h3 class="cap">Invites you sent <span id="duelOutN"></span></h3><div id="duelOut"></div>
+  <button class="fold" data-fold="duelIn"><span>Invites for you</span><em id="duelInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelIn"></div>
+  <button class="fold" data-fold="duelOut"><span>Invites you sent</span><em id="duelOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelOut"></div>
+  <button class="fold" data-fold="chals"><span>Player Challenges</span><em id="chalsN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="chals"></div>
 </div>
 <div id="room" class="screen">
   <div class="top"><button class="plain" id="roomBack">Back</button><button class="plain" id="roomDrop" style="color:#ff6b6b"></button></div>
@@ -415,7 +427,7 @@
   <div style="display:flex;align-items:center;gap:12px;margin:6px 0 18px"><span class="who" style="width:52px;height:52px"><img id="myFace" alt=""></span><button class="line" id="faceChange" style="margin:0;flex:1">Change profile picture</button></div>
   </div>
   <div class="set">
-  <label>Proudest scores</label>
+  <label>Profile Highlights</label>
   <div id="proud"></div>
   </div>
   <div class="set">
@@ -539,10 +551,10 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, or for a proudest score { proud, slot, other }
+let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, or for a Profile Highlight { proud, slot, other }
 const show = id => { if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
   document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud));
-  for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'proudest score' : 'Pick the song for your ' + (picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
+  for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT', 'EXTREME'];      // Easy is only used by the tutorial
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert', EXTREME: 'Extreme' };
 const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5, EXTREME: 0.5 };
@@ -681,7 +693,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 176;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 177;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -819,7 +831,7 @@ let statsBy = stored('statsBy', {});      // player -> their game logs boiled do
 mod = stored('mod', mod);
 let cards = stored('cards', {});          // player -> their card: { name, proud: { id, key, title }, proud2: the same, at: when they were chosen }
 const proudOf = card => (card && !(card.at >= WIPED_AT)) ? [] : [(card || {}).proud, (card || {}).proud2].filter(p => p && p.id && p.key);
-/** This player's proudest scores, up to two. One chosen before there could be two is the first. */
+/** This player's Profile Highlights, up to two. One chosen before there could be two is the first. */
 const proudPicks = () => { const old = stored('proud', null); return (stored('prouds', null) || [old]).filter(p => p && p.id && p.key).slice(0, 2); };
 const proudKeep = picks => { keep('prouds', picks); localStorage.proudAt = Math.max(Date.now(), (+localStorage.proudAt || 0) + 1); };
 let goneBy = stored('goneBy', {});        // player -> what their best scores on deleted songs come to: { n, songs, top: { score, k, title } }
@@ -920,7 +932,7 @@ async function people(t) {
       for (const k in one.best) { g.n += one.best[k]; if (!g.top || one.best[k] > g.top.score) g.top = { score: one.best[k], k, title: one.title }; }
     }
     keep('goneDocs', whole ? now : { ...had, ...now }); if (whole) { goneBy = by; keep('goneBy', by); } }
-  // Each player's card, people/<player>.json: the score they chose as their proudest, for their profile.
+  // Each player's card, people/<player>.json: the score they chose as their Profile Highlight, for their profile.
   try {
     const had = stored('cardDocs', {}), now = {}, by = {};
     for (const path in t) {
@@ -1233,7 +1245,7 @@ let far = [], syncing = false;       // far: songs in the library that are not o
 const metaCache = new Map();
 const failed = new Set();      // songs that would not download this time; tapping one tries again
 /** Brings this device and the library in step: sends what the library lacks, takes changed levels, lists what is only there. */
-// Once on every device (version 171): everyone starts afresh. Best scores, games, 1v1 results, proudest scores and ghosts from before are taken off it. The library was
+// Once on every device (version 171): everyone starts afresh. Best scores, games, 1v1 results, Profile Highlights and ghosts from before are taken off it. The library was
 // cleared at the same time, and everything in it is kept in backup/wipe-1.json there. What a device alone knows (accuracy and stars, games not yet sent) is put
 // beside it first, as backup/wipe-1/<player>-<time>.json. tools/wipe.js in the game's own repository did it, and can undo it.
 // Score files are marked era 2 from then on: scores in a file without that mark are old ones and are not counted. The same goes for games and ghosts dated before WIPED_AT,
@@ -1839,14 +1851,18 @@ const ghostOn = () => localStorage.ghost === '1';
 const ghostPath = (id, who, key) => 'ghosts/' + id + '/' + who + '/' + key.replace('@1.5', '-fast') + '.json';
 const ghostRuns = new Map();      // fingerprint of a ghost's file -> the run in it, or null when it is no good
 let ghostOut = stored('ghostOut', {});      // runs still to be sent to the library
+/** A finished run as it is written in the library. */
+function ghostDoc(p) {
+  const r = p.engine.run, run = []; for (let i = 0; i < r.length; i += 2) run.push(r[i] - (i ? r[i - 2] : 0), r[i + 1] - (i ? r[i - 1] : 0));      // written as steps, which is much shorter
+  return { levels: p.song.levelsHash, score: p.engine.score, key: p.scoreKey, stats: duelStats(p), run, at: Date.now() };
+}
 /** Puts a finished run in line for the library. */
 function ghostKeep(p) {
   const e = p.engine, id = p.song.id, levels = p.song.levelsHash;
   if (p.climb || !levels || isAcc(id) || !localStorage.who || !(e.score > 0) || e.run.length < 4) return;
   const path = ghostPath(id, me(), p.scoreKey), had = ghostOut[path];
   if (had && had.levels === levels && had.score >= e.score) return;
-  const run = []; for (let i = 0; i < e.run.length; i += 2) run.push(e.run[i] - (i ? e.run[i - 2] : 0), e.run[i + 1] - (i ? e.run[i - 1] : 0));      // written as steps, which is much shorter
-  ghostOut[path] = { levels, score: e.score, key: p.scoreKey, stats: duelStats(p), run, at: Date.now() };
+  ghostOut[path] = ghostDoc(p);
   const all = Object.keys(ghostOut).sort((a, b) => ghostOut[a].at - ghostOut[b].at); while (all.length > 12) delete ghostOut[all.shift()];
   keep('ghostOut', ghostOut);
 }
@@ -1943,6 +1959,7 @@ async function soundMend(p) {
 async function startPlay(song, diff) {
   hush(); if (!queue.length) queueNotes = [];
   const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 has the speed its invite says
+  const chal = song.lesson == null && !duel ? chalNext : null; chalNext = null;      // a Player Challenge: against the run that was sent, at its speed
   show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1964,9 +1981,10 @@ async function startPlay(song, diff) {
   if (!song.vol) song.vol = evenOut(buffer);      // every song plays at about the same loudness
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
   if (song.lesson == null && song.fresh) { delete song.fresh; await patchSong(song.id, cur => { const { fresh, ...rest } = cur; return rest; }); }
-  const rate = song.lesson == null && (duel ? FAST_KEY.test(duel.key) : prefs.fast) ? 1.5 : 1;
+  const rate = song.lesson == null && (duel ? FAST_KEY.test(duel.key) : chal ? FAST_KEY.test(chal.c.key) : prefs.fast) ? 1.5 : 1;
   let ghost = null;      // no answer within a few seconds, or no connection: the song is played without
-  if (song.lesson == null && !duel && ghostOn()) try { ghost = await Promise.race([ghostFor(song, diff + (rate === 1 ? '' : '@1.5')), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
+  if (chal) ghost = { foe: { who: chal.c.from, name: chalName(chal.c) }, run: chal.run };
+  else if (song.lesson == null && !duel && ghostOn()) try { ghost = await Promise.race([ghostFor(song, diff + (rate === 1 ? '' : '@1.5')), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
   if (rate !== 1 && !song.fast) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>');
     await new Promise(ok => setTimeout(ok, 30));
@@ -1988,6 +2006,7 @@ async function startPlay(song, diff) {
     approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset,
     hint: song.hint || '', totalMs: Math.round((climb ? climbSound.sound : buffer).duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
   };
+  if (chal) play.challenge = chal;
   if (climb) play.engine.heal = 0.5;
   // The gold bar passes halfway through the tiles, on phones whose motion sensor can be read (in the tutorial, only in its own lesson).
   const ts = play.engine.tiles, spot = ts.length ? goldSpot(play) : null;
@@ -2214,13 +2233,15 @@ function pause() {
   $('go').onclick = async () => {      // the sound may have been taken away by a call: it is woken first
     $('go').disabled = true; if (!(await soundReady(() => play !== p || !p.paused))) return;
     if (play !== p || !p.paused) return; shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); requestAnimationFrame(frame); };
-  $('again').onclick = () => startPlay(p.song, p.diff);
+  $('again').onclick = () => replay(p);
   $('quit').onclick = quit;
   if (p.song.lesson != null && !localStorage.tutorialDone) $('quit').remove();   // the first tutorial has to be finished
 }
-function quit() { if (play) { play.over = true; stopSound(); } play = null; showHome(); }
+function quit() { const chal = play && play.challenge; if (play) { play.over = true; stopSound(); } play = null; if (chal) showDuels(); else showHome(); }
 function shade(html) { const s = $('shade'); s.classList.toggle('on', html != null); s.innerHTML = html || ''; }
 
+/** The same song once more, against the same challenge if it was one. */
+function replay(p) { chalNext = p.challenge || null; startPlay(p.song, p.diff); }
 /** The life ran out: the run ends here. Nothing of it is kept: no score, no best, no entry in the log of games. */
 function runFailed() {
   const p = play, e = p.engine, far = Math.max(0, Math.min(99, Math.round(100 * e.resolved / Math.max(1, e.real))));
@@ -2236,9 +2257,9 @@ function runFailed() {
     <g transform="rotate(-7 50 88) translate(-3 0)"><path d="M50 88C20 64 4 46 4 28 4 13 15 4 27 4c9 0 17 5 23 14l-8 14 12 12-10 14 9 12z" fill="#ff4d4d"/></g>
     <g transform="rotate(7 50 88) translate(3 0)"><path d="M50 18c6-9 14-14 23-14 12 0 23 9 23 24 0 18-16 36-46 60l3-18-9-12 10-14-12-12z" fill="#d93636"/></g></svg>`;
   shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>
-    <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? '. The ghost of ' + esc(p.ghost.oppName) + ' wins' : ''}</div>
-    <button id="again">Try again</button><button class="line" id="quit">Back to songs</button>`);
-  $('again').onclick = () => startPlay(p.song, p.diff);
+    <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}</div>
+    <button id="again">Try again</button><button class="line" id="quit">${p.challenge ? 'Back to 1v1' : 'Back to songs'}</button>`);
+  $('again').onclick = () => replay(p);
   $('quit').onclick = quit;
   // The buttons take no touch for one full second, so a tap meant for a tile cannot press one by accident.
   const wait = [$('again'), $('quit')]; for (const b of wait) { b.disabled = true; b.style.opacity = '.4'; b.style.transition = 'opacity .2s'; }
@@ -2250,6 +2271,7 @@ async function finish() {
   if (p.duel && p.duel.bot) { duelMine('done'); return; }      // practice: no score, no best, no game is kept
   ghostKeep(p);
   if (p.duel) { duelMine('done'); await record(p); return; }      // told first: while it is written down, the match could end and count this run once more
+  if (p.challenge) chalTried(p.challenge.c, e.score);
   const isBest = await record(p);
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
   shade(`${p.ghost ? '<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
@@ -2257,8 +2279,8 @@ async function finish() {
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>`}
     <div class="dim" id="lean"></div><button class="line" id="fix" hidden></button>
-    ${p.ghost ? '' : '<button id="again">Play again</button>'}<button class="line" id="quit">Back to songs</button>${p.ghost ? '</div>' : ''}`); $('shade').scrollTop = 0;
-  if ($('again')) $('again').onclick = () => startPlay(p.song, p.diff);
+    ${p.challenge ? '<button id="again">Try again</button>' : p.ghost ? '' : '<button id="again">Play again</button>'}<button class="line" id="quit">${p.challenge ? 'Back to 1v1' : 'Back to songs'}</button>${p.ghost ? '</div>' : ''}${endTop(p)}`); $('shade').scrollTop = 0; endTopOn(p);
+  if ($('again')) $('again').onclick = () => replay(p);
   $('quit').onclick = quit;
   // How the taps sat against the music over the whole song: if they lean one way, the sound timing is off by that much.
   // Only Cobra sees this readout and the button that changes the timing.
@@ -2291,9 +2313,26 @@ async function record(p, cut) {
   if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => ({ ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } })); } catch (err) {} sync(); }
   return isBest;
 }
+// ---- After a song on your own: the score as a Profile Highlight, and as a challenge for another player.
+const endTop = p => isAcc(p.song) || !(p.engine.score > 0) ? '' : `<div class="endTop"><button class="hi" id="endHi"><b aria-hidden="true">★</b>Profile Highlight</button><button class="ch" id="endCh">${ghostSvg(20, false).replace(/#7f9488/g, '#ff8a3c')}Challenge</button></div>`;
+function endTopOn(p) { if (!$('endHi')) return; $('endHi').onclick = () => highlightAsk(p); $('endCh').onclick = () => chalAsk(p); }
+/** The two places for a Profile Highlight: the one that is tapped gets this song and difficulty. */
+async function highlightAsk(p) {
+  const id = p.song.id, key = p.scoreKey, songs = await allSongs(), best = ((songs.find(x => x.id === id) || p.song).best || {})[key], picks = proudPicks(), box = $('askBox'), close = () => { box.classList.remove('on'); box.innerHTML = ''; box.onclick = null; };
+  if (!best) return askBox('No score to show yet', 'This run did not leave a best score on this phone.', 'OK');
+  const row = i => { const k = picks[i], song = k && songs.find(x => x.id === k.id), had = song && (song.best || {})[k.key], here = k && k.id === id && k.key === key;
+    return `<button class="slot" data-slot="${i}"><small>Highlight ${i + 1}${here ? ' · this one' : ''}</small>${k ? `${esc((song || k).title || 'Your pick')}<i>${esc(keyName(k.key))}${had ? ' · ' + had.score.toLocaleString() : ''}</i>` : 'Empty<i>Tap to use this one</i>'}</button>`; };
+  box.innerHTML = `<div class="card"><h3>Profile Highlight</h3><div class="dim" style="margin-bottom:14px;line-height:1.4">Where should ${esc(p.song.title)} · ${esc(keyName(key))} go?${best.score > p.engine.score ? ' Your best on it is shown: ' + best.score.toLocaleString() + '.' : ''}</div>${row(0)}${row(1)}<button class="line" id="askNo" style="margin:2px 0 0">Cancel</button></div>`;
+  box.classList.add('on'); $('askNo').onclick = close; box.onclick = ev => { if (ev.target === box) return close();
+    const b = ev.target.closest('[data-slot]'); if (!b) return; const i = +b.dataset.slot, one = { id, key, title: p.song.title }, now = proudPicks(), at = now.findIndex(k => k.id === id && k.key === key);
+    if (at >= 0 && at !== i && now[i]) now[at] = now[i];      // it had the other place: the two change places
+    else if (at >= 0 && at !== i) now.splice(at, 1);
+    now[Math.min(i, now.length)] = one; proudKeep(now); close(); sync();
+    const say = $('endHi'); if (say) say.innerHTML = '<b aria-hidden="true">✓</b>Highlighted'; };
+}
 function ghostResult(p, isBest) {
   const G = p.ghost, a = duelStats(p), b = G.final, won = a.score === b.score ? 'draw' : a.score > b.score;
-  return `<h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You beat the ghost' : won === false ? 'The ghost wins' : 'Draw'}</h2>${isBest ? '<div class="gold">New best score</div>' : ''}
+  return `<h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${p.challenge ? (won === true ? 'Challenge beaten' : won === false ? 'Not beaten yet' : 'Draw') : won === true ? 'You beat the ghost' : won === false ? 'The ghost wins' : 'Draw'}</h2>${isBest ? '<div class="gold">New best score</div>' : ''}
     ${versus(a, b, won, G)}`;
 }
 const NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
@@ -3190,8 +3229,8 @@ let duelNext = null, room = null;     // the match the next game belongs to; the
 const duelDocs = new Map();
 async function dropFile(path, sha) { if (sha) try { await gh('/contents/' + path, { method: 'DELETE', ok: [404, 409, 422], body: JSON.stringify({ message: 'Cobra Keys: delete ' + path, branch: 'main', sha }) }); } catch (e) {} }
 const dropping = new Set();
-async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir); setTimeout(() => dropping.delete(dir), 60000); for (let turn = 0; turn < 4; turn++) try { if (turn) await new Promise(ok => setTimeout(ok, 1500 * turn)); const t = await tree(), left = Object.keys(t).filter(path => path.startsWith(dir + '/')).sort((a, b) => b.endsWith('/invite.json') - a.endsWith('/invite.json')); if (!left.length) return; for (const path of left) await dropFile(path, t[path]); } catch (e) {} }
-const duelBadge = () => { const n = duels.filter(d => d.to === me()).length; $('duelBadge').textContent = n || ''; $('duelBadge').style.display = n ? 'flex' : 'none'; $('openDuel').classList.toggle('hot', n > 0); };
+async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir); setTimeout(() => dropping.delete(dir), 60000); for (let turn = 0; turn < 4; turn++) try { if (turn) await new Promise(ok => setTimeout(ok, 1500 * turn)); const t = await tree(), left = Object.keys(t).filter(path => path.startsWith(dir + '/')).sort((a, b) => /\/(invite|challenge)\.json$/.test(b) - /\/(invite|challenge)\.json$/.test(a)); if (!left.length) return; for (const path of left) await dropFile(path, t[path]); } catch (e) {} }
+const duelBadge = () => { const n = duels.filter(d => d.to === me()).length + chalOpen().length; $('duelBadge').textContent = n || ''; $('duelBadge').style.display = n ? 'flex' : 'none'; $('openDuel').classList.toggle('hot', n > 0); };
 async function duelsRead(t) {
   const list = [], done = stored('duelDone', []);
   for (const path in t) {
@@ -3202,9 +3241,80 @@ async function duelsRead(t) {
     list.push({ dir: 'duels/' + m[1], from: m[2], to: m[3], invite: inv });
   }
   list.sort((a, b) => (b.invite.at || 0) - (a.invite.at || 0));
-  duels = list; keep('duels', list); duelBadge();
+  duels = list; keep('duels', list); try { await chalsRead(t); } catch (e) {} duelBadge();
   try { await duelNotice(t); } catch (e) {}
   if ($('duels').classList.contains('on')) duelsShow();
+}
+// ---- Player Challenges: a run one player sent to another as a ghost, to be beaten whenever they like. Each is a folder, challenges/<from>.<to>.<id>/: run.json (the run, as
+// ghosts are written) and challenge.json (who, which song and difficulty, the score, and the other player's best try so far).
+const CHAL_DIR = /^challenges\/(([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24}))\/challenge\.json$/, CHAL_KEY = /^(NORMAL|HARD|EXPERT|EXTREME)(@1\.5)?$/;
+let chals = stored('chalList', []), chalNext = null, chalSeen = stored('chalSeen', null), chalTry = stored('chalTry', {});      // chalTry: tries on this phone, dir -> best score, until the library has them
+const chalName = c => shownName(c.from === me() ? c.to : c.from, c.from === me() ? c.toName : c.fromName);
+const chalBest = c => Math.max(c.tried || 0, chalTry[c.dir] || 0), chalWon = c => chalBest(c) > c.score, chalOpen = () => chals.filter(c => c.to === me() && !chalWon(c));
+async function chalsRead(t) {
+  const list = [], gone = stored('chalGone', []);
+  for (const path in t) {
+    const m = CHAL_DIR.exec(path), dir = m && 'challenges/' + m[1]; if (!m || (m[2] !== me() && m[3] !== me())) continue;
+    if (gone.includes(dir)) { duelDrop(dir); continue; }
+    try { if (!duelDocs.has(t[path])) duelDocs.set(t[path], await (await gh('/contents/' + path, { raw: true })).json()); } catch (e) { const had = chals.find(c => c.dir === dir); if (had) list.push(had); continue; }
+    const doc = duelDocs.get(t[path]); if (!doc || typeof doc !== 'object' || typeof doc.song !== 'string' || !CHAL_KEY.test(doc.key) || !(doc.score > 0 && doc.score <= 5e7) || !t[dir + '/run.json']) continue;
+    if (!t['songs/' + doc.song + '/levels.json']) { chalDrop(dir); continue; }      // the song was deleted
+    const c = { dir, from: m[2], to: m[3], fromName: String(doc.fromName || m[2]).slice(0, 24), toName: String(doc.toName || m[3]).slice(0, 24), song: doc.song, title: String(doc.title || 'a song').slice(0, 120), key: doc.key, score: +doc.score, tried: +doc.tried > 0 ? +doc.tried : 0, at: +doc.at || 0 };
+    list.push(c);
+    if (c.to === me() && chalTry[dir] > c.tried) try { if (await putFile(path, textBytes(JSON.stringify({ ...doc, tried: chalTry[dir], triedAt: Date.now() })), t[path])) c.tried = chalTry[dir]; } catch (e) {}
+    if (chalTry[dir] <= c.tried) { delete chalTry[dir]; keep('chalTry', chalTry); }
+  }
+  list.sort((a, b) => b.at - a.at); chals = list; keep('chalList', list);
+  for (const dir in chalTry) if (!t[dir + '/challenge.json']) { delete chalTry[dir]; keep('chalTry', chalTry); }
+  keep('chalGone', gone.filter(dir => Object.keys(t).some(path => path.startsWith(dir + '/'))));
+  const first = chalSeen === null; if (first) chalSeen = [];
+  for (const c of chalOpen()) if (!chalSeen.includes(c.dir)) { chalSeen.push(c.dir); if (!first && !$('duels').classList.contains('on')) duelAlert({ kind: 'challenge', dir: c.dir }); }
+  chalSeen = chalSeen.filter(dir => list.some(c => c.dir === dir)); keep('chalSeen', chalSeen);
+}
+function chalDrop(dir) { const gone = stored('chalGone', []); if (!gone.includes(dir)) keep('chalGone', [...gone, dir]); chals = chals.filter(c => c.dir !== dir); keep('chalList', chals); duelDrop(dir); duelBadge(); if ($('duels').classList.contains('on')) duelsShow(); }
+/** A finished try at a challenge: the best one is told to whoever sent it. */
+function chalTried(c, score) { if (!(score > chalBest(c))) return; chalTry[c.dir] = score; keep('chalTry', chalTry); duelBadge(); (async () => { try { await chalsRead(await tree()); } catch (e) {} })(); }
+/** Sending one: who gets it, then once more to be sure. */
+function chalAsk(p) {
+  if (!signedIn() || !localStorage.who) return askBox('Sign in first', 'Challenges go through the song library.', 'OK');
+  if (!p.song.levelsHash || p.engine.run.length < 4) return askBox('Not yet', 'This song is not in the library yet, so other players do not have it. Try again after your next run.', 'OK');
+  if (chals.filter(c => c.from === me() && !chalWon(c)).length >= DUEL_MOST) return askBox('Too many challenges', 'You already have ' + DUEL_MOST + ' challenges out. Remove one on the 1v1 screen first.', 'OK');
+  const others = rankRows(0).filter(o => o.who !== me()), sent = p.sentTo = p.sentTo || new Set(); if (!others.length) return askBox('No one to challenge', 'There are no other players yet.', 'OK');
+  pickFrom('Challenge who?', others.map(o => [o.who, o.name + (sent.has(o.who) ? ' (sent)' : '')]), null, async who => {
+    const to = others.find(o => o.who === who); if (!to || sent.has(who)) return;
+    if (!(await askBox('Challenge ' + to.name + '?', to.name + ' gets your ' + p.engine.score.toLocaleString() + ' on ' + p.song.title + ' · ' + keyName(p.scoreKey) + ' as a ghost to beat.', 'Send challenge', 'Cancel')) || sent.has(who)) return;
+    sent.add(who); const b = $('endCh'), was = b && b.innerHTML; if (b) { b.disabled = true; b.textContent = 'Sending...'; }
+    try {
+      const t = await tree(); if (t['songs/' + p.song.id + '/levels.json'] !== p.song.levelsHash) throw new Error('this song\'s tiles were changed since. Let it download, then play it again');
+      const run = ghostDoc(p), dir = 'challenges/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      if (!(await putFile(dir + '/run.json', textBytes(JSON.stringify(run))))) throw new Error('the library did not take it');      // first the run, so that a challenge is whole once it is seen
+      if (!(await putFile(dir + '/challenge.json', textBytes(JSON.stringify({ fromName: localStorage.who, toName: to.name, song: p.song.id, title: p.song.title, key: p.scoreKey, levels: run.levels, score: run.score, at: Date.now() }))))) throw new Error('the library did not take it');
+      if (b) b.innerHTML = '✓ Sent to ' + esc(to.name); duelsLook();
+      setTimeout(() => { if (b && b.isConnected) b.innerHTML = was; }, 3500);
+    } catch (e) { sent.delete(who); if (b) b.innerHTML = was; askBox('The challenge was not sent', 'Something went wrong: ' + e.message + '.', 'OK'); }
+    if (b) b.disabled = false;
+  });
+}
+/** One challenge, opened from the list or its popup. */
+function chalShow(c) {
+  const mine = c.from === me(), name = chalName(c), best = chalBest(c), box = $('askBox'), close = () => { box.classList.remove('on'); box.innerHTML = ''; box.onclick = null; };
+  box.innerHTML = `<div class="card" style="border-color:#ff7a1f;box-shadow:0 0 26px rgba(255,122,31,.35)"><img src="${faceOf(mine ? c.to : c.from)}" alt=""><h3 style="margin:8px 0 4px">${mine ? 'Your challenge to ' + esc(name) : esc(name) + ' challenged you'}</h3><div class="dim">${esc(c.title)} · ${esc(keyName(c.key))}</div>
+    <div style="margin:12px 0 2px;font-size:13px;color:#9db5a8">Score to beat</div><div style="font-size:32px;font-weight:800;color:#ff8a3c">${c.score.toLocaleString()}</div>
+    <div class="dim" style="margin:4px 0 14px">${chalWon(c) ? 'Beaten with ' + best.toLocaleString() : best ? (mine ? esc(name) + '\'s' : 'Your') + ' best try: ' + best.toLocaleString() : mine ? 'No finished try yet' : 'You have not finished a try yet'}</div>
+    ${mine ? '' : '<button id="chGo">Play</button>'}<button class="line" id="chNo">Close</button><button class="line" id="chDrop" style="color:#ff6b6b">${mine && !chalWon(c) ? 'Take it back' : 'Remove'}</button></div>`;
+  box.classList.add('on'); $('chNo').onclick = close; box.onclick = ev => { if (ev.target === box) close(); }; $('chDrop').onclick = () => { close(); chalDrop(c.dir); };
+  if ($('chGo')) $('chGo').onclick = () => { soundOn(); close(); chalPlay(c); };
+}
+async function chalPlay(c) {
+  const song = (await allSongs()).find(x => x.id === c.song), diff = c.key.split('@')[0], sorry = text => askBox('Not just now', text, 'OK');
+  if (!song || !(((song.levels || {}).levels || {})[diff] || []).length) return sorry('This song has not been downloaded to this phone yet. Try again once it shows in your list.');
+  if (busy) return sorry('A song is being fetched right now. Try again when it is done.');
+  let run = null, now = '';
+  try { const t = await tree(), path = c.dir + '/run.json'; now = t['songs/' + c.song + '/levels.json']; if (!t[path]) return sorry('This challenge is no longer there.'); run = await ghostRead(t[path], path); } catch (e) { return sorry('The challenge could not be loaded. Check your connection and try again.'); }
+  if (!run) return sorry('This challenge could not be read.');
+  if (song.levelsHash !== now) return sorry('This song\'s newest tiles are still downloading. Try again in a moment.');
+  if (run.levels !== now && !sameScores(song.levels, run.levels)) return sorry('This song\'s tiles were rebuilt after the challenge was sent, so it can no longer be played fairly. You can remove it.');
+  if (play) return; hush(); picking = null; showSheet(song); chalNext = { c, run }; startPlay(song, diff);
 }
 // ---- 1v1s while you are doing something else in the app. Ready stays while the app is open, so you can play
 // on your own while you wait; an invite or the other player readying up comes as a popup (after the song, if
@@ -3238,7 +3348,7 @@ async function duelNotice(t) {
   for (const dir in duelRung) if (!duels.some(d => d.dir === dir)) delete duelRung[dir];
   duelSeen = duelSeen.filter(dir => duels.some(d => d.dir === dir));
   keep('duelRung', duelRung); keep('duelSeen', duelSeen);
-  duelAlerts = duelAlerts.filter(a => a.kind === 'lost' || (duels.some(d => d.dir === a.dir) && (a.kind !== 'ready' || (duelTheirs[a.dir] || {}).ready)));
+  duelAlerts = duelAlerts.filter(a => a.kind === 'lost' || (a.kind === 'challenge' && chalOpen().some(c => c.dir === a.dir)) || (duels.some(d => d.dir === a.dir) && (a.kind !== 'ready' || (duelTheirs[a.dir] || {}).ready)));
   if (duelShown && !duelAlerts.includes(duelShown)) { duelShown = null; $('duelPop').classList.remove('on'); }
   duelPop();
 }
@@ -3259,11 +3369,11 @@ function duelPop() {
   if (solo !== duelPop.solo) { duelPop.solo = solo; if (readyOn.size) readyMark(solo ? { playing: Date.now() } : {}); }
   $('gameFire').style.display = inGame && duelAlerts.some(a => a.kind !== 'lost') ? 'flex' : 'none'; $('gameFire').style.marginTop = play && play.duel ? '120px' : '';      // in a 1v1, under the lead bar
   if (duelShown || !duelAlerts.length || inGame || on === 'room' || on === 'signin' || on === 'face' || on === 'perm' || !signedIn()) return;
-  const a = duelShown = duelAlerts[0], d = duels.find(x => x.dir === a.dir), done = () => { duelAlerts = duelAlerts.filter(x => x !== a); duelShown = null; $('duelPop').classList.remove('on'); setTimeout(duelPop, 250); };
+  const a = duelShown = duelAlerts[0], chal = a.kind === 'challenge' ? chals.find(c => c.dir === a.dir) : null, d = chal ? { dir: chal.dir, from: chal.from, to: chal.to, invite: chal } : duels.find(x => x.dir === a.dir), done = () => { duelAlerts = duelAlerts.filter(x => x !== a); duelShown = null; $('duelPop').classList.remove('on'); setTimeout(duelPop, 250); };
   if (a.kind !== 'lost' && !d) return done();
   const head = a.kind === 'lost' ? '' : `<div style="display:flex;align-items:center;justify-content:center;gap:12px"><img src="${faceOf(oppOf(d))}" alt="" draggable="false"><div class="fireMark">${fireSvg('flP')}</div></div>`;
   const about = a.kind === 'lost' ? '' : `<div class="dim">${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}</div>`;
-  $('duelPop').innerHTML = `<div class="card">${head}` + (a.kind === 'invite' ? `<h3>${esc(oppNameOf(d))} invited you to a ${modeName(d)}</h3>${about}<button id="popYes">Open invite</button><button class="line" id="popNo">Later</button>` :
+  $('duelPop').innerHTML = `<div class="card">${head}` + (chal ? `<h3>${esc(oppNameOf(d))} challenged you to beat ${chal.score.toLocaleString()}</h3>${about}<button id="popYes">Open challenge</button><button class="line" id="popNo">Later</button>` : a.kind === 'invite' ? `<h3>${esc(oppNameOf(d))} invited you to a ${modeName(d)}</h3>${about}<button id="popYes">Open invite</button><button class="line" id="popNo">Later</button>` :
     a.kind === 'ready' ? `<h3>${esc(oppNameOf(d))} is ready for your ${modeName(d)}</h3>${about}<button id="popYes">Start ${modeName(d)}</button><button class="line" id="popNo">Skip for now</button>` :
     `<h3>You are no longer ready</h3><div class="dim" style="line-height:1.4">You left Cobra Keys, so your ready was taken away. Ready up again when you want to play your 1v1.</div><button id="popNo">OK</button>`) + '</div>';
   $('duelPop').classList.add('on');
@@ -3271,7 +3381,7 @@ function duelPop() {
     if (a.kind === 'ready' && readyOn.has(a.dir)) { const held = readyOn.get(a.dir);      // still ready, and the other player is told it will be a while
       gh('/contents/' + a.dir + '/' + me() + '.json', { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify({ ready: held.ready, skip: Date.now() }))), sha: held.sha || undefined }) })
         .then(async r => { if (r.ok && readyOn.get(a.dir) === held) held.sha = (await r.json()).content.sha; }).catch(() => {}); } };
-  if ($('popYes')) $('popYes').onclick = async () => { soundOn(); done(); hush();
+  if ($('popYes')) $('popYes').onclick = async () => { soundOn(); done(); hush(); if (chal) { showDuels(); return chalShow(chal); }
     if (a.kind === 'ready' && !readyOn.has(d.dir)) { if ((await allSongs()).some(x => x.id === d.invite.song)) { const at = Date.now(); mine1v1.add(at); readyOn.set(d.dir, { ready: at, sha: null }); }
       else { showRoom(d); room.note = 'This song is not on this phone yet. Open the main page and let it download, then come back.'; return roomSay(); } }
     showRoom(d); };
@@ -3300,7 +3410,19 @@ function duelsShow() {
   $('duelIn').innerHTML = inc.map(row).join('') || '<div class="dim">No one has invited you yet.</div>';
   $('duelOut').innerHTML = out.map(row).join('') || '<div class="dim">You have not invited anyone.</div>';
   $('duelInN').textContent = inc.length + ' of ' + DUEL_MOST; $('duelOutN').textContent = out.length + ' of ' + DUEL_MOST;
+  // Player Challenges: those for this player first, then the ones they sent.
+  const chal = c => { const mine = c.from === me(), name = chalName(c), best = chalBest(c);
+    return `<div class="rank" data-chal="${esc(c.dir)}"><img src="${faceOf(mine ? c.to : c.from)}" alt="" draggable="false"><b>${mine ? 'You challenged ' + esc(name) : esc(name) + ' challenged you'}<small>${esc(c.title)} · ${esc(keyName(c.key))}<br>${mine && chalWon(c) ? 'Beaten with ' + best.toLocaleString() : c.score.toLocaleString() + ' to beat' + (best ? ' · best try ' + best.toLocaleString() : '')}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
+  const waits = chalOpen(), sent = chals.filter(c => c.from === me());
+  $('chals').innerHTML = [...waits, ...sent].map(chal).join('') || '<div class="dim">No challenges yet. Finish a song on your own, then tap Challenge to send your score to someone.</div>';
+  $('chalsN').textContent = waits.length ? waits.length + ' for you' : sent.length ? sent.length + ' sent' : '0';
+  $('duelInN').classList.toggle('some', !!inc.length); $('chalsN').classList.toggle('some', !!waits.length);
+  // Each part opens and shuts, and stays the way it was left. One that was never touched is open while there is something in it.
+  const folds = stored('folds', {}), some = { duelIn: inc.length, duelOut: out.length, chals: waits.length + sent.length };
+  for (const b of document.querySelectorAll('#duels .fold')) { const open = folds[b.dataset.fold] ?? some[b.dataset.fold] > 0; b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); }
 }
+for (const b of document.querySelectorAll('#duels .fold')) b.onclick = () => { keep('folds', { ...stored('folds', {}), [b.dataset.fold]: !b.classList.contains('open') }); duelsShow(); };
+$('chals').onclick = ev => { const at = ev.target.closest('[data-chal]'), c = at && chals.find(x => x.dir === at.dataset.chal); if (c) chalShow(c); };
 const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
 // Coming into 1v1 from outside it (not when stepping back from its own screens): for now, a word of warning every time.
 function enterDuels() { showDuels(); if (!$('askBox').classList.contains('on')) askBox('1v1 is in development', 'This mode is still being worked on, so expect bugs.', 'Got it'); }
@@ -4291,7 +4413,7 @@ function rematch(p, d) {
   draw();
 }
 $('openRanks').onclick = () => { show('ranks'); showRanks(0); sync(); };
-// A player's profile, opened by touching them on a leaderboard: picture, name, proudest score, then all their numbers.
+// A player's profile, opened by touching them on a leaderboard: picture, name, Profile Highlight, then all their numbers.
 const MEDAL = '<svg viewBox="0 0 48 48" width="34" height="34"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#5a3d00"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#5a3d00" stroke-width="2.6"/><rect x="22" y="26" width="4" height="6" fill="#5a3d00"/><rect x="16" y="32" width="16" height="4" rx="1.5" fill="#5a3d00"/></svg>';
 /** Where a score stands on its song and difficulty: 1 for the best, counted from everyone's best scores as last read. */
 const proudPlace = (id, key, who, score) => 1 + ((board[id] || {})[key] || []).filter(o => o.who !== who && o.score > score).length;
@@ -4354,14 +4476,14 @@ const spanOf = ms => { const min = Math.round(ms / 60000); return min >= 60 ? Ma
 async function showProfile(who) {
   const N = n => (+n || 0).toLocaleString(), songs = await allSongs(), mine = who === me();
   const rows = [0, 1, 2, 3].map(rankRows), at = rows.map(r => r.find(p => p.who === who) || { n: 0, name: who }), place = rows.map(r => 1 + r.findIndex(p => p.who === who));
-  // Proudest scores: their picks, with the score as the library has it (their own device knows its own best first).
+  // Profile Highlights: their picks, with the score as the library has it (their own device knows its own best first).
   const picks = mine && (stored('prouds', null) || proudPicks().length) ? proudPicks() : proudOf(cards[who]), badges = [];
   for (const pick of picks) {
     const song = songs.find(x => x.id === pick.id), on = ((board[pick.id] || {})[pick.key] || []).find(o => o.who === who);
     const score = mine && song && (song.best || {})[pick.key] ? song.best[pick.key].score : on ? on.score : null, title = song ? song.title : pick.title;
     if (title && score != null) badges.push({ pick, html: `<div class="badge" data-proud="${badges.length}"${mine ? '' : ' style="cursor:pointer"'}>${nthMedal(proudPlace(pick.id, pick.key, who, score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</b><span class="sub">${esc(keyName(pick.key))}</span></div><div class="pts">${N(score)}</div></div>` });
   }
-  const badge = badges.length ? `<div style="display:flex;flex-direction:column;gap:10px">${badges.map(b => b.html).join('')}</div>` : '<div class="dim">No proudest score chosen yet.</div>';
+  const badge = badges.length ? `<div style="display:flex;flex-direction:column;gap:10px">${badges.map(b => b.html).join('')}</div>` : '<div class="dim">No Profile Highlight chosen yet.</div>';
   // Scores, from everyone's best scores.
   let played = 0, top = null;
   for (const id in board) { let any = false; for (const k in board[id]) for (const o of board[id][k]) if (o.who === who) { any = true; if (!/^EASY/.test(k) && (!top || o.score > top.score)) top = { score: o.score, id, k }; } if (any) played++; }
@@ -4374,21 +4496,21 @@ async function showProfile(who) {
   const mostSong = most && (songs.find(x => x.id === most[0]) || { title: most[1][1] });
   const stat = (label, value) => `<div class="stat"><span>${label}</span><b>${value}</b></div>`, ranked = (n, p) => N(n) + (n > 0 && p ? ' · ' + placeWord(p) : '');
   $('profileBody').innerHTML = `<div class="hero">${faceDot(who)}<h1>${esc(at[0].name)}</h1></div>
-    <h3 style="margin-top:0">Proudest score${badges.length > 1 ? 's' : ''}</h3>${badge}
+    <h3 style="margin-top:0">Profile Highlight${badges.length > 1 ? 's' : ''}</h3>${badge}
     <h3>Scores</h3><div>${stat('Total score', ranked(at[0].n, place[0]))}${stat('Crowns held', ranked(at[2].n, place[2]))}${stat('Songs with a score', N(played))}${stat('Highest score', top ? N(top.score) : '0')}${top ? stat('Scored on', esc((topSong ? topSong.title : 'A deleted song') + ' · ' + keyName(top.k))) : ''}</div>
     <h3>Games</h3><div>${stat('Games finished', ranked(S.n, place[1]))}${stat('Runs failed', N(S.failed))}${stat('Time played', spanOf(S.ms))}${stat('Longest streak', N(S.streak))}${stat('Five star games', N(S.fives))}${mostSong ? stat('Most played song', esc(mostSong.title) + ' · ' + N(most[1][0])) : ''}${fav ? stat('Favorite difficulty', esc(keyName(fav[0]))) : ''}</div>
     <h3>1v1</h3><div>${stat('Matches played', N(S.duels))}${stat('Won', ranked(S.duelWon || 0, place[3]))}${stat('Lost', N(S.duelLost))}</div>
     <h3>Tiles</h3><div>${stat('Tiles hit', N(hits))}${stat('Perfect', N(S.perfect) + (hits ? ' · ' + Math.round(100 * S.perfect / hits) + '%' : ''))}${stat('Great', N(S.great))}${stat('Good', N(S.good))}${stat('Tiles missed', N(S.missed))}${stat('Wrong taps', N(S.wrong))}${stat('Hit rate', hits + S.missed ? Math.round(1000 * hits / (hits + S.missed)) / 10 + '%' : '0%')}</div>
     <div class="dim" style="margin-top:12px">Failed runs are counted on their own line and add to nothing else.</div>`;
   setTimeout(hereLook, 0);
-  // Someone else's proudest score can be challenged: the same song, on the same difficulty and speed.
+  // Someone else's Profile Highlight can be challenged: the same song, on the same difficulty and speed.
   if (!mine) for (const tag of document.querySelectorAll('#profile [data-proud]')) tag.onclick = async () => {
     const pick = badges[+tag.dataset.proud].pick;
     const name = at[0].name, song = songs.find(x => x.id === pick.id), diff = String(pick.key).split('@')[0], fast = /@1\.5$/.test(pick.key);
     if (!song || !(((song.levels || {}).levels || {})[diff] || []).length) return askBox('Not on this phone yet', 'That song has not been downloaded to this phone yet. Try again once it shows in your list.', 'OK');
     if (busy) return askBox('One moment', 'A song is being fetched right now. Try again when it is done.', 'OK');
     const change = fast !== prefs.fast ? ' Your speed setting changes to ' + (fast ? '1.5x' : 'normal') + ' to match.' : '';
-    if (!(await askBox('Challenge ' + name + '\'s proudest score?', song.title + ' · ' + keyName(pick.key) + '.' + change, 'Yes', 'No'))) return;
+    if (!(await askBox('Challenge ' + name + '\'s Profile Highlight?', song.title + ' · ' + keyName(pick.key) + '.' + change, 'Yes', 'No'))) return;
     if (play || !$('profile').classList.contains('on')) return;
     prefs.fast = fast; showSheet(song); startPlay(song, diff);
   };
@@ -4498,17 +4620,17 @@ $('rebuildAll').onclick = async () => {
 // Speed Climb, a kind of 1v1: a song's Normal level, played from normal speed up to three times that. It is known by this in place of a difficulty.
 const CLIMB = 'NORMAL@climb', isClimb = k => /@climb$/.test(k);      // (version 163 sent out invites for it on Easy)
 const keyName = k => { if (isClimb(k)) return LABEL[k.split('@')[0]] + ', 1x to 3x'; const [d, r] = String(k).split('@'); return (LABEL[d] || d) + (r ? ' ' + r + 'x' : ''); };
-/** The proudest scores: up to two songs and difficulties this player picked, shown in Settings as shining badges. */
+/** The Profile Highlights: up to two songs and difficulties this player picked, shown in Settings as shining badges. */
 let proudSlot = 0;
 async function showProud() {
-  const picks = proudPicks(), songs = await allSongs(); let html = picks.length ? '' : '<div class="dim">Pick up to two scores you are most proud of. They shine on your profile as your badges.</div>';
+  const picks = proudPicks(), songs = await allSongs(); let html = picks.length ? '' : '<div class="dim">Pick up to two of your best scores to show off. They shine on your profile as your badges.</div>';
   picks.forEach((pick, i) => {
     const song = songs.find(x => x.id === pick.id), best = song && (song.best || {})[pick.key], tiles = best && (((song.levels || {}).levels || {})[pick.key.split('@')[0]] || []).length;
     html += best ? `<div class="badge"${i ? ' style="margin-top:14px"' : ''}>${nthMedal(proudPlace(pick.id, pick.key, me(), best.score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}${best.accuracy ? ' · ' + best.accuracy + '%' : ''}${tiles ? ' · ' + tiles + ' tiles' : ''}</span></div><div class="pts">${best.score}</div></div>`
       : `<div class="dim"${i ? ' style="margin-top:14px"' : ''}>${esc((song || pick).title || 'Your pick')} · ${esc(keyName(pick.key))}: this score is not on this phone.</div>`;
     html += `<div style="display:flex;gap:10px;margin-top:8px"><button class="line" data-change="${i}" style="flex:1;margin:0">Change</button><button class="line" data-drop="${i}" style="flex:1;margin:0">Remove</button></div>`;
   });
-  if (picks.length < 2) html += `<button class="line" data-change="${picks.length}" style="margin:${picks.length ? 14 : 8}px 0 0">${picks.length ? 'Add a second proudest score' : 'Choose your proudest score'}</button>`;
+  if (picks.length < 2) html += `<button class="line" data-change="${picks.length}" style="margin:${picks.length ? 14 : 8}px 0 0">${picks.length ? 'Add a second Profile Highlight' : 'Choose your Profile Highlight'}</button>`;
   $('proud').innerHTML = html + '<div style="height:18px"></div>';
 }
 $('proud').onclick = ev => { const b = ev.target.closest('button'); if (!b) return;
