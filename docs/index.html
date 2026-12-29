@@ -713,7 +713,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 199;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 200;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1305,6 +1305,7 @@ async function liftFast(files) {
   localStorage.liftedFast = '1';
 }
 async function sync() {
+  if (syncing === 'songs') syncAsked = true;      // new songs are being fetched right now: this look comes after
   if (!signedIn() || syncing || busy) return;
   syncing = true;
   try {
@@ -1336,29 +1337,54 @@ async function sync() {
     try { await flushPlays(t); } catch (e) {}
     try { await ghostFlush(t); } catch (e) {}
     try { await genres(t); } catch (e) {}
-    const list = [];
-    for (const path in t) {
-      const m = /^songs\/([A-Za-z0-9_-]{4,64})\/audio\.m4a$/.exec(path); if (!m || mine.has(m[1]) || (isAcc(m[1]) && !devOn())) continue;
-      const metaSha = t['songs/' + m[1] + '/meta.json']; if (!metaSha) continue;
-      if (!metaCache.has(metaSha)) try { metaCache.set(metaSha, await (await gh('/contents/songs/' + m[1] + '/meta.json', { raw: true })).json()); } catch (e) { continue; }
-      const meta = metaCache.get(metaSha); if (!meta || typeof meta !== 'object') continue;      // not a song's details
-      list.push({ ...meta, title: String(meta.title || 'Song').slice(0, 200), artist: String(meta.artist || '').slice(0, 200), id: m[1], levelsHash: t['songs/' + m[1] + '/levels.json'] || null });
-    }
-    far = list.sort((a, b) => (b.added || 0) - (a.added || 0));
-    if ($('home').classList.contains('on') && !busy) await listSongs();
-    // Every song in the library is downloaded by itself, newest first: whatever anyone adds lands on every device.
-    let got = false;
-    for (const m of far.slice()) {
-      if (busy || play || failed.has(m.id)) continue;
-      busy = true;
-      farNow = m.id; farSay('Downloading');
-      try { await getFar(m); far = far.filter(x => x.id !== m.id); got = true; } catch (e) { failed.add(m.id); } finally { delete farNotes[m.id]; farNow = null; }
-      busy = false;
-      if ($('home').classList.contains('on')) { await listSongs(); say(''); }
-    }
-    if (got) { try { await people(t); } catch (e) {} if ($('home').classList.contains('on') && !busy) await listSongs(); }     // this player's own scores on the songs that just came
+    if (await songsGet(t)) { try { await people(t); } catch (e) {} if ($('home').classList.contains('on') && !busy) await listSongs(); }     // this player's own scores on the songs that just came
   } catch (e) {} finally { syncing = false; }
 }
+/** Every song in the library that is not on this phone is downloaded by itself, newest first: whatever anyone adds
+ *  lands on every device. [wanted], the song of the 1v1 on screen, goes before all others. Says whether any came. */
+let farDrawn = '', songsMissed = false;      // songsMissed: a song's details could not be read, so the next look goes through them again
+const halfSeen = {}, farTries = {};      // song -> when it was first seen without levels; how often it would not download
+async function songsGet(t, wanted) {
+  const mine = new Set((await allSongs()).map(x => x.id)), list = [];
+  for (const path in t) {
+    const m = /^songs\/([A-Za-z0-9_-]{4,64})\/audio\.m4a$/.exec(path); if (!m || mine.has(m[1]) || (isAcc(m[1]) && !devOn())) continue;
+    const metaSha = t['songs/' + m[1] + '/meta.json']; if (!metaSha) continue;
+    if (!metaCache.has(metaSha)) try { metaCache.set(metaSha, await (await gh('/contents/songs/' + m[1] + '/meta.json', { raw: true })).json()); } catch (e) { songsMissed = true; continue; }
+    const meta = metaCache.get(metaSha); if (!meta || typeof meta !== 'object') continue;      // not a song's details
+    list.push({ ...meta, title: String(meta.title || 'Song').slice(0, 200), artist: String(meta.artist || '').slice(0, 200), id: m[1], levelsHash: t['songs/' + m[1] + '/levels.json'] || null });
+  }
+  far = list.sort((a, b) => (b.added || 0) - (a.added || 0));
+  // No levels yet: the phone of whoever added it is making them this moment. This one only makes them itself when they do not come.
+  const making = m => !m.levelsHash && !same(m.by || '', localStorage.who || '') && Date.now() - (halfSeen[m.id] = halfSeen[m.id] || Date.now()) < 180000;
+  for (const m of far) if (making(m)) farNotes[m.id] = 'Its levels are being made'; else if (farNow !== m.id) delete farNotes[m.id];
+  const drawn = far.map(m => m.id + (farNotes[m.id] || '') + failed.has(m.id)).join();
+  if ($('home').classList.contains('on') && !busy && (!wanted && syncing !== 'songs' || drawn !== farDrawn)) await listSongs();
+  farDrawn = drawn; let got = false;
+  for (const m of far.slice().sort((a, b) => (b.id === wanted) - (a.id === wanted))) {
+    const own = !busy; if ((!own && m.id !== wanted) || play || duelLoading || failed.has(m.id) || making(m)) continue;
+    if (own) busy = true;
+    farNow = m.id; farSay('Downloading');
+    try { await getFar(m, !own); far = far.filter(x => x.id !== m.id); got = true; delete farTries[m.id]; }
+    catch (e) { failed.add(m.id); const n = farTries[m.id] = (farTries[m.id] || 0) + 1; setTimeout(() => failed.delete(m.id), Math.min(600000, 10000 * 2 ** n)); }      // tried again by itself, less and less often
+    finally { delete farNotes[m.id]; farNow = null; if (own) busy = false; }
+    if ($('home').classList.contains('on')) { await listSongs(); if (own) say(''); }
+    if (room) roomSong(room);
+  }
+  return got;
+}
+/** Looks for songs someone just added every few seconds, on every screen but a game. While nothing in the library changed this costs next to nothing. */
+let songsTag = '', songsLooking = false, syncAsked = false;
+async function songsWatch() {
+  if (songsLooking || syncing || !signedIn() || !localStorage.who || document.hidden || play || duelLoading || sample || test || lining) return;
+  songsLooking = true;
+  try {
+    const wanted = room && !room.has ? room.d.invite.song : '', t = await tree(), tag = treeWas ? treeWas.tag : '';
+    if ((tag && tag === songsTag && !far.length && !wanted) || syncing || play || duelLoading) return;
+    syncing = 'songs';
+    try { songsMissed = false; const got = await songsGet(t, wanted); songsTag = songsMissed ? '' : tag; if (got) try { await people(t); } catch (e) {} } finally { syncing = false; }
+  } catch (e) {} finally { songsLooking = false; if (syncAsked) { syncAsked = false; sync(); } }
+}
+setInterval(songsWatch, 4000); addEventListener('visibilitychange', () => songsWatch());
 /** Waits until a song is whole in the library (the other player may be adding it this moment) and gets it. Gives null when it does not come. */
 async function bringSong(id, still) {
   for (const from = Date.now(); still() && Date.now() - from < 150000; await new Promise(ok => setTimeout(ok, 2000))) try {
@@ -3467,7 +3493,7 @@ function duelPop() {
         .then(async r => { if (r.ok && readyOn.get(a.dir) === held) held.sha = (await r.json()).content.sha; }).catch(() => {}); } };
   if ($('popYes')) $('popYes').onclick = async () => { soundOn(); done(); hush(); if (chal) { showDuels(); return chalShow(chal); }
     if (a.kind === 'ready' && !readyOn.has(d.dir)) { if ((await allSongs()).some(x => x.id === d.invite.song)) { const at = Date.now(); mine1v1.add(at); readyOn.set(d.dir, { ready: at, sha: null }); }
-      else { showRoom(d); room.note = 'This song is not on this phone yet. Open the main page and let it download, then come back.'; return roomSay(); } }
+      else { showRoom(d); return roomReadyTap(); } }      // it is on its way: ready as soon as it is here
     showRoom(d); };
 }
 setInterval(duelPop, 1000);
@@ -3659,6 +3685,7 @@ const potatoSvg = size => `<svg viewBox="0 0 24 24" width="${size}" height="${si
 async function duelSong(song, key, arms = [], count = 0, potato = false) {
   const them = picking && picking.them, who = them && them.who, battle = !!(picking && picking.battle); if (!them) return;
   const note = text => { $('duelNote').textContent = text; };
+  if (!song.pushed && !BOTS[who]) sync();      // it has not reached the library yet: the others need it
   if (picking.party && !picking.again) return partySong(song, key, arms, count, potato);
   if (BOTS[who]) return showBotRoom(who, song, key, battle, arms, count, potato);
   if (picking.again) return picking.again.chosen(song, key, arms, count, potato);      // another song for a rematch: the other player is waiting
@@ -3692,15 +3719,23 @@ function showRoom(d) {
 }
 /** The button of the room: ready, or not any more. */
 async function roomReadyTap() { const r = room; if (!r || r.started) return; soundOn(); if (r.ready) return roomUnready(false);
-    if (!(await allSongs()).some(x => x.id === r.d.invite.song)) { r.note = 'This song is not on this phone yet. Open the main page and let it download, then come back.'; return roomSay(); }
+    if (r.wish) { r.wish = false; return roomSay(); }
+    if (!(await allSongs()).some(x => x.id === r.d.invite.song)) { if (room === r) { r.wish = true; r.has = false; roomSay(); songsWatch(); } return; }      // this player is made ready when it has come
     if (room !== r || r.started || r.ready || document.hidden) return;      // the player moved on meanwhile
     const at = Date.now(); mine1v1.add(at); readyOn.set(r.d.dir, { ready: at, sha: r.mineSha }); r.ready = true; r.note = ''; r.bothAt = 0; roomSay(); try { await roomWrite(r, { ready: at, here: at }); } catch (e) {} roomTick(); }
+/** Whether the song of the match is on this phone. The moment it is, a player who already tapped Ready up is made ready. */
+async function roomSong(r) {
+  if (r.has || r.started || r.asks) return; r.asks = true;
+  try { const has = (await allSongs()).some(x => x.id === r.d.invite.song); if (room !== r) return; if (!has) { r.has = false; r.inLib = !treeWas || !!treeWas.files['songs/' + r.d.invite.song + '/audio.m4a']; }
+    else { r.has = true; if (r.wish) { r.wish = false; if (!r.ready && !document.hidden) roomReadyTap(); } } roomSay(); } catch (e) {} finally { r.asks = false; }
+}
+const roomLacks = r => r.has !== false ? '' : (r.inLib === false ? 'This song is not in the library yet. It downloads by itself the moment it is.' : 'This song is downloading to your phone.') + (r.wish ? ' You are ready as soon as it is here.' : '');
 function roomSay() {
   const r = room; if (!r) return; if (r.party) return partySay(r); const theirs = !!r.theirs.ready;
   $('roomMe').classList.toggle('ready', r.ready); $('roomThem').classList.toggle('ready', theirs);
-  $('roomReady').textContent = r.ready ? 'Not ready' : 'Ready up'; $('roomReady').className = r.ready ? 'line' : '';
+  $('roomReady').textContent = r.ready ? 'Not ready' : r.wish ? 'Cancel ready' : 'Ready up'; $('roomReady').className = r.ready || r.wish ? 'line' : '';
   const there = theirs && !!r.theirs.here, skipped = theirs && (r.theirs.skip || 0) > ((r.mine || {}).here || 0);
-  $('roomState').textContent = r.note || (r.ready && there ? 'Both ready. Connecting your phones' :
+  $('roomState').textContent = roomLacks(r) || r.note || (r.ready && there ? 'Both ready. Connecting your phones' :
     r.ready && theirs && r.theirs.playing ? r.oppName + ' is in a song right now. They are called over when it ends.' :
     r.ready && skipped ? r.oppName + ' is ready, but chose to skip for now. The match starts when they come to this screen.' :
     r.ready && theirs ? r.oppName + ' is ready and is being called to this screen.' :
@@ -3729,7 +3764,7 @@ function roomUnready(leaving) { const r = room; if (!r || r.started || !r.ready)
 function roomLeave() { const r = room; if (!r) return; clearInterval(r.timer); roomClose(r); room = null; const held = readyOn.get(r.d.dir); if (held && !r.started) roomWrite(r, { ready: held.ready }).catch(() => {}); }
 /** The app went to the back or was closed: every ready of this player is taken away. */
 function allUnready() {
-  const r = room, n = readyOn.size;
+  const r = room, n = readyOn.size; if (r) r.wish = false;
   for (const [dir, v] of readyOn) if (!(r && r.d.dir === dir)) gh('/contents/' + dir + '/' + me() + '.json', { method: 'PUT', keepalive: true, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes('{}')), sha: v.sha || undefined }) }).catch(() => {});
   if (r) roomUnready(true);
   readyOn.clear();
@@ -3747,7 +3782,7 @@ function roomWire(r, ch) {
   ch.onopen = go; if (ch.readyState === 'open') setTimeout(go, 0);
 }
 async function roomTick() {
-  const r = room; if (r && r.party) return partyTick(r); if (!r || r.busy || r.started) return; r.busy = true;
+  const r = room; if (r) roomSong(r); if (r && r.party) return partyTick(r); if (!r || r.busy || r.started) return; r.busy = true;
   try {
     const t = await tree(); if (room !== r || r.started) return;
     if (!t[r.d.dir + '/invite.json']) { r.gone = true; clearInterval(r.timer); roomClose(r); room = null; readyOn.delete(r.d.dir); duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels(r.oppName + (r.host ? ' declined that 1v1.' : ' cancelled that 1v1.')); }
@@ -4608,9 +4643,9 @@ function showPartyRoom(d) {
 }
 function partySay(r) {
   const face = (who, on) => { const i = document.querySelector(`#roomBody [data-seat="${who}"]`); if (i) i.classList.toggle('ready', on); }; face(me(), r.ready); for (const o of r.others) face(o.who, !!o.doc.ready);
-  $('roomReady').textContent = r.ready ? 'Not ready' : 'Ready up'; $('roomReady').className = r.ready ? 'line' : '';
+  $('roomReady').textContent = r.ready ? 'Not ready' : r.wish ? 'Cancel ready' : 'Ready up'; $('roomReady').className = r.ready || r.wish ? 'line' : '';
   const names = f => andList(r.others.filter(f).map(o => o.name)), are = f => r.others.filter(f).length > 1 ? ' are ' : ' is ', not = o => !o.doc.ready, busy = o => o.doc.ready && o.doc.playing, away = o => o.doc.ready && !o.doc.here && !o.doc.playing, ready = o => !!o.doc.ready;
-  $('roomState').textContent = r.note || (!r.ready ? (r.others.some(ready) ? names(ready) + are(ready) + 'ready. Ready up too.' : 'No one is ready yet. The match starts when all of you are.') :
+  $('roomState').textContent = roomLacks(r) || r.note || (!r.ready ? (r.others.some(ready) ? names(ready) + are(ready) + 'ready. Ready up too.' : 'No one is ready yet. The match starts when all of you are.') :
     r.others.some(not) ? 'You are ready. Waiting for ' + names(not) : r.others.some(busy) ? names(busy) + are(busy) + 'in a song right now. The match starts after it.' : r.others.some(away) ? names(away) + are(away) + 'ready and being called to this screen.' : 'Everyone is ready. Connecting your phones');
 }
 function partyWire(r, o, ch) {
