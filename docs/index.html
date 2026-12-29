@@ -681,7 +681,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 175;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 176;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3873,6 +3873,24 @@ function extreme(p, now) {
   for (let i = 0; i + 1 < b.length; i++) for (let k = 0; k < fine; k++) put(b[i] + (b[i + 1] - b[i]) * k / fine);
   const levels = (p.song && p.song.levels || {}).levels || {}; for (const n of levels.EXTREME || levels.EXPERT || []) put(n[0], n[1]);
   for (let t = from; t <= until; t += 10 * rate) put(t);      // and whatever gap is still wide enough
+  // Trills (a back and forth between two lanes that keeps going: six quick taps or more) are a thumb each and come in from the outside, never from the middle lane: a tile of the attack that would
+  // make one that does not goes to another lane, or is left out.
+  const outward = () => {
+    for (let i = 0; i + 5 < all.length; i++) {
+      const run = all.slice(i, i + 6), [a, b] = run; if (run.some((t, k) => t.hold || t.lane !== (k % 2 ? b : a).lane || (k && (t.t <= run[k - 1].t || t.t - run[k - 1].t > 330 * rate))) || a.lane === b.lane) continue;
+      if (i && !all[i - 1].hold && all[i - 1].lane === b.lane && a.t > all[i - 1].t && a.t - all[i - 1].t <= 330 * rate) continue;      // it began before this
+      const x = thumbOf(a.lane), y = thumbOf(b.lane); if (x < 0 || (x === y && y >= 0)) { const t = run.find(t => t.extra); if (t) return t; }
+    }
+    return null;
+  };
+  for (let k = 0, t; k < 60 && (t = outward()); k++) {
+    const was = t.lane; let ok = false;
+    if (!t.moved) for (const l of FIVE.filter(l => l !== was).sort(() => Math.random() - 0.5)) {
+      if (all.some(o => o !== t && o.t - tall < t.t && o.t + o.hold + tall > t.t && l >= Math.min(o.lane, o.to) && l <= Math.max(o.lane, o.to))) continue;
+      t.lane = t.to = l; if (playable(strict ? all : all.filter(o => o.t + o.hold > t.t - 400 * rate && o.t < t.t + 400 * rate), rest)) { ok = true; break; }
+    }
+    if (ok) { t.moved = true; t.path = [t.lane]; } else { all.splice(all.indexOf(t), 1); out.splice(out.indexOf(t), 1); }
+  }
   e.tiles.push(...out); e.tiles.sort((x, y) => x.t - y.t);
   if (out.length) p.wide = { from: p.wide && p.wide.until > now + 500 ? p.wide.from : now, until: until + 700 * rate };
   return out;

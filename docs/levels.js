@@ -808,6 +808,67 @@
     all.sort(function (x, y) { return x.t - y.t; });
     return { chosen: all.map(function (x) { return x.hit; }), times: all.map(function (x) { return x.t; }), holds: all.map(function (x) { return x.hold; }) };
   }
+  /** Can two thumbs play these tiles, with so many ms from a tap or the end of a hold to that thumb's next? The middle lane is for either: every way to share it out is tried. */
+  function canPlay(tiles, rest) {
+    var ways = [[-1e9, -1e9]];
+    for (var i = 0; i < tiles.length; i++) {
+      var n = tiles[i], end = n.t + n.hold, a = n.lane === 1.5 ? -1 : n.lane < 1.5 ? 0 : 1, b = n.to === 1.5 ? -1 : n.to < 1.5 ? 0 : 1, next = [];
+      if (i && tiles[i - 1].t === n.t && tiles[i - 1].lane === n.lane) return false;
+      ways.forEach(function (w) {
+        if (a >= 0 && b >= 0 && a !== b) { if (n.t - max(w[0], w[1]) >= rest * 0.8) next.push([end, end]); return; }
+        if (max(a, b) !== 1 && n.t - w[0] >= rest) next.push([end, w[1]]);
+        if (max(a, b) !== 0 && n.t - w[1] >= rest) next.push([w[0], end]);
+      });
+      ways = next.filter(function (x, p) { return !next.some(function (y, q) { return q !== p && y[0] <= x[0] && y[1] <= x[1] && (q < p || y[0] < x[0] || y[1] < x[1]); }); });
+      if (!ways.length) return false;
+    }
+    return true;
+  }
+  /**
+   * Trills (a back and forth between two lanes that keeps going: six quick taps or more) are a thumb each, and come in from the outside: on the right side they start in the right lane, on
+   * the left side in the left one, and so never in the middle lane. Where one does not, its first tile is moved to the other thumb's side; one that is all on one side is split
+   * between both. What two thumbs could not play then is not done: the first tile is left out instead, or, beside a hold, the thumb that is free taps in one lane.
+   */
+  function trillsIn(notes) {
+    var from = 0, turns = notes.length * 4, i, e, k;
+    var quick = function (x, y) { return !x.hold && !y.hold && y.t > x.t && y.t - x.t <= 330 && y.lane !== x.lane; };
+    /** Tries the tiles from i to e in other lanes; [to] gives each one's. */
+    var move = function (i, e, to) {
+      var was = [], lo = i, hi = e, x, ok, clear = true;
+      while (lo > 0 && notes[lo - 1].t > notes[i].t - 3200) lo--;
+      while (hi + 1 < notes.length && notes[hi + 1].t < notes[e].t + 1200) hi++;
+      var before = canPlay(notes.slice(lo, hi + 1), 110);
+      for (x = i; x <= e; x++) { was.push(notes[x].lane); notes[x].lane = notes[x].to = to(notes[x].lane, x - i); }
+      for (x = i; x <= e && clear; x++) for (k = lo; k <= hi; k++) {      // nothing lands on a hold or a slide, or on another tile
+        var o = notes[k]; if (o === notes[x]) continue;
+        if (notes[x].lane >= min(o.lane, o.to) && notes[x].lane <= max(o.lane, o.to) && notes[x].t > o.t - 90 && notes[x].t < o.t + o.hold + 90) { clear = false; break; }
+      }
+      ok = clear && canPlay(notes.slice(lo, hi + 1), before ? 110 : 100);
+      if (!ok) for (x = i; x <= e; x++) notes[x].lane = notes[x].to = was[x - i];
+      return ok;
+    };
+    for (i = 0; i + 5 < notes.length && turns-- > 0;) {
+      e = i; while (e + 1 < notes.length && quick(notes[e], notes[e + 1]) && (e === i || notes[e + 1].lane === notes[e - 1].lane)) e++;
+      if (e - i < 5) { i = max(i + 1, e); continue; }
+      var a = notes[i].lane, b = notes[i + 1].lane, sideA = a === 1.5 ? 0 : a < 1.5 ? -1 : 1, sideB = b === 1.5 ? 0 : b < 1.5 ? -1 : 1, inner = abs(a - 1.5) < abs(b - 1.5) ? a : b, back = i;
+      if (sideA && sideA !== sideB) { i = e; continue; }
+      var done = false;
+      if (sideA && sideA === sideB) {
+        done = move(i, e, function (l) { return l === inner ? 3 - l : l; }) || move(i, e, function (l) { return l === inner ? l : 3 - l; });
+        if (!done) {      // the other thumb is held down: one thumb taps on in one lane, every second tile where they come fast
+          var swift = (notes[e].t - notes[i].t) / (e - i) < 200;
+          for (k = e; k > i; k--) if (notes[k].lane !== a) { if (swift) notes.splice(k, 1); else notes[k].lane = notes[k].to = a; }
+          done = true;
+        }
+      } else {
+        var far = sideB < 0 ? [2, 3] : [1, 0];
+        done = move(i, i, function () { return far[0]; }) || move(i, i, function () { return far[1]; });
+      }
+      if (!done) notes.splice(i, 1);
+      i = max(0, back - 5);      // what comes just before may have become a trill
+    }
+    return notes;
+  }
   /** Now and then the biggest hit around is for both thumbs at once, one tile each, where both have had time to get there and have time to go on. (Four lanes are counted 0, 1, 3, 4 here.) */
   function twins(notes, how) {
     var over = -1e9, can = [], k;
@@ -856,7 +917,7 @@
       last[thumb] = T[k] + hold; if (hold) { down[thumb] = T[k] + hold; if (place === 2 || to === 2) middle = T[k] + hold; }
     }
     twins(notes, SET.EXTREME);
-    return notes;
+    return trillsIn(notes);
   }
 
   /**
@@ -1476,7 +1537,7 @@
       busyUntil[trunc(lane / 2)] = hold > 0 ? t + hold + 120 : t + 100;
     }
     if (more) twins(notes, more);
-    if (EXPERT) return notes;
+    if (EXPERT) return plain ? notes : trillsIn(notes);
 
     // ---- The other difficulties take some of Expert's slides: Hard every second one, Normal every third,
     // Easy every fourth. A slide stands in place of the tiles that were there, with a clear gap either side.
@@ -1502,7 +1563,7 @@
       } else notes.push(sl);
     }
     notes.sort(function (x, y) { return x.t - y.t; });
-    return notes;
+    return trillsIn(notes);
   }
 
   // ------------------------------------------------------------------ Theme.kt (clear, fromText)
