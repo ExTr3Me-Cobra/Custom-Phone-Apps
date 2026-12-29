@@ -649,7 +649,9 @@
   }
 
   // What was settled by trying it on the whole library against two outside judges (see archive/level-generator-1/README.md for how, and for the way back).
-  var SET = { cut: -0.7, cutH: -0.7, cutX: -1.2, calmTop: 0.5, calmGap: 0.6, sure: 5, spread: 9, near: 18, fill: 1, drop: 2, holds: [0.035, 0.045, 0.055, 0.07, 0.075], cutM: -1.7 };
+  var SET = { cut: -0.7, cutH: -1, cutX: -1.2, calmTop: 0.5, calmGap: 0.6, sure: 5, spread: 9, near: 18, fill: 1, drop: 2, holds: [0.035, 0.045, 0.055, 0.07, 0.075],
+    stepH: 0.11, leastH: 1.03, loudH: 0.06, evenH: -3,      // Hard, made busier in version 172 (evenH, evenM: how soft a sound may be that lands evenly on the beat)
+    cutM: -2.1, leastM: 0.9, loudM: 0.03, topM: 0, gapM: 0, evenM: -6, evenMs: 20, twins: 0.22, twinMs: 150 };      // Extreme (twins: up to this share of its tiles are for both thumbs at once)
 
   /** What can be measured about a new sound at step i: how far it stands out in all, in the bass and in the notes, against its surroundings and the song. */
   function traitsOf(a, i) {
@@ -765,9 +767,22 @@
       if (place === 2 && middle > T[k]) continue;
       if (sl[k] && hold) to = sl[k] > 0 ? (place === 0 ? (sl[k] === 2 && k % 2 ? 2 : 1) : 4) : (place === 5 - 1 ? (sl[k] === -2 && k % 2 ? 2 : 3) : 0);
       if (to === 2 && place !== 2) for (i = k + 1; i < keep.length && T[i] < T[k] + hold + 60; i++) if (got.at[i] === 2) { to = place === 0 ? 1 : 3; break; }      // the other thumb needs the middle
-      notes.push({ t: T[k], lane: PLACES[place], hold: hold, to: PLACES[to] });
+      notes.push({ t: T[k], lane: PLACES[place], hold: hold, to: PLACES[to], place: place, thumb: thumb, big: W.whole[k] ? 0 : C[k].strength });
       last[thumb] = T[k] + hold; if (hold) { down[thumb] = T[k] + hold; if (place === 2 || to === 2) middle = T[k] + hold; }
     }
+    // The big hits are for both thumbs at once, one tile each, where both have had time to get there and have time to go on.
+    var over = -1e9, can = [];
+    for (k = 0; k < notes.length; k++) {
+      var n = notes[k], after = k + 1 < notes.length ? notes[k + 1].t : 1e9;
+      if (n.big > 0 && !n.hold && n.t - over >= SET.twinMs && after - n.t >= SET.twinMs) can.push(n);
+      over = max(over, n.t + n.hold);
+    }
+    can.sort(function (x, y) { return compareFloat(y.big, x.big) || x.t - y.t; });
+    can.slice(0, roundToInt(notes.length * SET.twins)).forEach(function (n) {
+      var other = n.place === 2 ? (n.thumb ? 1 : 3) : 4 - n.place;
+      notes.push({ t: n.t, lane: PLACES[other], hold: 0, to: PLACES[other] });
+    });
+    notes.sort(function (x, y) { return x.t - y.t || x.lane - y.lane; });
     return notes;
   }
 
@@ -934,6 +949,8 @@
     var hop = a.hopMs;
     var energy = a.energy;
     var i, k, j;
+    // Each step looks at a short stretch of sound; its time is the middle of that stretch.
+    var halfFrameMs = f(f(f(hop * FRAME) / HOP) / 2);
 
     // Smooth a little, then compare each moment with the half second around it.
     // Smooth a little, then compare each moment with the half second around it.
@@ -955,8 +972,8 @@
     // Expert also takes the quieter sounds the other levels pass over. Hard takes some of them too.
     // (2.0: on top of that a sound has to stand well out from the half second or so around it. In a full mix there are always small bumps,
     // and a tile on one of those is a tile on nothing.)
-    var cut = EXTREME ? SET.cutM : EXPERT ? SET.cutX : (HARD ? SET.cutH : SET.cut), least = EXPERT ? F1_03 : (HARD ? F1_09 : F1_15);
-    var loud = EXPERT ? F0_06 : (HARD ? F0_13 : F0_2);
+    var cut = EXTREME ? SET.cutM : EXPERT ? SET.cutX : (HARD ? SET.cutH : SET.cut), least = EXTREME ? SET.leastM : EXPERT ? F1_03 : (HARD ? SET.leastH : F1_15);
+    var loud = EXTREME ? SET.loudM : EXPERT ? F0_06 : (HARD ? SET.loudH : F0_2);
     // Near-silence gets no tiles.
     var loudness = sortedFloats(energy)[trunc(n / 2)];
     var hits = [];
@@ -973,12 +990,12 @@
       // The calmer the part of the song, the more a sound has to stand out, and the further apart the tiles are.
       var still = calm ? calm[i] : 0;
       if (v > f(f(local * least) + f(globalMean * loud))) {
-        var soft = realness(src, i) < cut + SET.calmTop * still;      // too soft for a tile of its own: see the steady streams
+        var real = realness(src, i) - (EXTREME ? SET.topM : SET.calmTop) * still, soft = real < cut;      // too soft for a tile of its own: see the steady streams
         // Between two steps of the listening (12 ms apart), the top of the bump tells the moment more finely.
         var bend = env[i - 1] - 2 * v + env[i + 1], fine = bend < 0 ? clampF(0.5 * (env[i - 1] - env[i + 1]) / bend, -0.5, 0.5) : 0;
         var note = 0, sure = 0;
         if (src.tune) for (var y = i - 1; y <= i + 1; y++) if (src.clear[y] > sure) { sure = src.clear[y]; note = src.tune[y]; }
-        hits.push({ frame: i, fine: fine, strength: f(v - local), bright: brightness[i], src: src, still: still, soft: soft, tune: sure >= SET.sure ? note : 0 });
+        hits.push({ frame: i, fine: fine, strength: f(v - local), bright: brightness[i], src: src, still: still, soft: soft, real: real, tune: sure >= SET.sure ? note : 0 });
       }
     }
     return hits;
@@ -1011,6 +1028,14 @@
       // A song whose instruments gave next to nothing keeps the notes of the whole song.
       if (merged.length >= hits.length * 0.5) hits = merged;
     }
+    // Hard and Extreme also take a softer sound where it lands right on the beat or an even part of it: there it is part of the rhythm, and not just a bump.
+    var even = (HARD || EXTREME) ? beats(a) : [], floor = EXTREME ? SET.evenM : SET.evenH;
+    if (even.length > 1) for (j = 0, k = 0; j < hits.length; j++) {
+      if (!hits[j].soft || hits[j].real < floor) continue;
+      var at4 = timeAt(hits[j]); while (k + 2 < even.length && even[k + 1] <= at4) k++;
+      var part = (even[k + 1] - even[k]) / 4, off4 = (at4 - even[k]) / part; if (off4 < -0.5 || off4 > 4 + 0.5) continue;
+      if (abs(off4 - roundToInt(off4)) * part <= SET.evenMs) hits[j].soft = false;
+    }
     var softs = hits.filter(function (h) { return h.soft; });
     hits = hits.filter(function (h) { return !h.soft; });
     if (hits.length === 0) return [];
@@ -1035,13 +1060,11 @@
     var minGap;
     if (EASY) minGap = clampF(f(beat * F0_9), 380, 620);
     else if (NORMAL) minGap = clampF(f(beat * F0_45), 210, 330);
-    else if (HARD) minGap = clampF(f(beat * F0_19), 100, 150);
+    else if (HARD) minGap = clampF(f(beat * SET.stepH), 90, 120);
     else minGap = clampF(f(beat * F0_11), 60, 90);
     if (EXTREME) minGap = clampF(f(beat * F0_11), 56, 74);
     var gapFrames = f(minGap / hop);
 
-    // Each step looks at a short stretch of sound; its time is the middle of that stretch.
-    var halfFrameMs = f(f(f(hop * FRAME) / HOP) / 2);
     function timeOf(frame) { return toInt(f(f(frame * hop) + halfFrameMs)); }
     function timeAt(h) { return h.fine === undefined ? timeOf(h.frame) : roundToInt((h.frame + h.fine) * hop + halfFrameMs - 0.5); }
     var grid = beats(a);
@@ -1063,7 +1086,7 @@
     ranked.sort(function (x, y) { return compareFloat(y.w, x.w); });
     for (j = 0; j < ranked.length; j++) {
       var h = ranked[j].h;
-      var apart = gapFrames * (1 + (EXTREME ? 0.5 : 1) * SET.calmGap * (h.still || 0));
+      var apart = gapFrames * (1 + (EXTREME ? SET.gapM : 1) * SET.calmGap * (h.still || 0));
       lo = max(0, toInt(f(h.frame - apart)));
       hi = min(n - 1, toInt(f(h.frame + apart)));
       var free = true;
