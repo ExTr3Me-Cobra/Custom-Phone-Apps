@@ -18,7 +18,7 @@ $root = Join-Path $env:LOCALAPPDATA 'Cobra Keys Forge'
 $bin = Join-Path $root 'bin'
 $py = Join-Path $root 'env\Scripts\python.exe'
 $pyw = Join-Path $root 'env\Scripts\pythonw.exe'
-$ci = [bool]$env:COBRA_FORGE_CI               # the automatic check on GitHub: no shortcuts, no firewall rule
+$ci = [bool]$env:COBRA_FORGE_CI               # the automatic check on GitHub: no shortcuts
 
 function Say($text) { Write-Host "`n== $text" -ForegroundColor Green }
 function Check($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (exit code $LASTEXITCODE)." } }
@@ -110,12 +110,12 @@ if ($tray) {
 }
 
 if (-not $ci) {
-    Say 'Letting phones on your home network reach it (Windows will ask for permission once)'
-    $rule = "Remove-NetFirewallRule -DisplayName 'Cobra Keys Forge' -ErrorAction SilentlyContinue; " +
-        "New-NetFirewallRule -DisplayName 'Cobra Keys Forge' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 47707 -RemoteAddress LocalSubnet -Profile Any | Out-Null; " +
-        "New-NetFirewallRule -DisplayName 'Cobra Keys Forge' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 47707 -RemoteAddress LocalSubnet -Profile Any | Out-Null"
-    try { Start-Process powershell -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '-NoProfile', '-Command', $rule }
-    catch { Write-Host '   Skipped. If the phone cannot find this PC, run this installer again and answer Yes.' -ForegroundColor Yellow }
+    # Only the old Android app reached this PC over the home network. The opening made for it is closed.
+    if (Get-NetFirewallRule -DisplayName 'Cobra Keys Forge' -ErrorAction SilentlyContinue) {
+        Say 'Closing the opening for the old Android app (Windows will ask for permission once)'
+        try { Start-Process powershell -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '-NoProfile', '-Command', "Remove-NetFirewallRule -DisplayName 'Cobra Keys Forge'" }
+        catch { Write-Host '   Skipped. That is fine: the helper no longer listens to the network anyway.' -ForegroundColor Yellow }
+    }
 
     Say 'Adding shortcuts (Start menu, and start with Windows)'
     $shell = New-Object -ComObject WScript.Shell
@@ -153,16 +153,15 @@ if (-not $ci) {
     Say 'Starting it'
     Start-Process $pyw -ArgumentList "`"$forge`"", '--open' -WorkingDirectory $root
     if ($tray) {
-        Write-Host "`nDone. The Cobra Keys helper window is opening. It shows this PC's 6-digit code." -ForegroundColor Green
+        Write-Host "`nDone. The Cobra Keys helper window is opening." -ForegroundColor Green
         Write-Host 'From now on the helper lives next to the clock: click the small arrow (^) there to see its green'
         Write-Host 'snake icon. Click the icon to open the window again. Closing the window does not stop the helper.'
     }
     else {
-        Write-Host "`nDone. A page with this PC's 6-digit code is opening in your browser." -ForegroundColor Green
+        Write-Host "`nDone. The helper's page is opening in your browser." -ForegroundColor Green
     }
-    Write-Host 'On the phone: Cobra Keys > Settings (the cog) > PC helper > Find my PC, then type the code.'
     Write-Host ''
-    Write-Host 'For the web version of the game (works away from home too): in that same window, paste your'
+    Write-Host 'If the song library is not connected yet: in that same window, paste your'
     Write-Host 'GitHub token into the "Song library" box and press Save. You only do this once.'
 }
-else { Write-Host "`nInstalled (check mode: no shortcuts, firewall rule or start)." }
+else { Write-Host "`nInstalled (check mode: no shortcuts or start)." }

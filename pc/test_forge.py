@@ -137,12 +137,18 @@ def test_upload_split_and_fetch():
         assert second.returncode == 0 and second.stdout == b'' and second.stderr == b''
         assert proc.poll() is None and json.loads(http('GET', base + '/hello', code))['paired'] is True
         assert open(os.path.join(work, 'forge.log'), encoding='utf-8').read().count('is running') == 1
-        # The "is there a PC here?" shout gets an answer.
+        # Nothing on the network can reach it, only this PC.
         import socket
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.settimeout(3)
-        s.sendto(b'COBRA_KEYS_FIND', ('127.0.0.1', forge.PORT))
-        assert json.loads(s.recvfrom(256)[0])['port'] == forge.PORT
+        try:
+            s.connect(('10.255.255.255', 1))
+            mine = s.getsockname()[0]
+        except OSError:
+            mine = '127.0.0.1'
+        s.close()
+        if not mine.startswith('127.'):
+            with pytest.raises(OSError):
+                socket.create_connection((mine, forge.PORT), timeout=2)
     finally:
         proc.terminate()
         proc.wait(5)
@@ -303,9 +309,9 @@ def test_the_home_listener_is_unchanged(pc):
     assert pc.json('POST', '/jobs', pc.code, {'artist': 'no title'}) == (400, {'error': 'bad request'})
     assert pc.json('POST', '/jobs', pc.code, b'[1]') == (400, {'error': 'bad request'})
     assert pc.json('POST', '/jobs', pc.code, b'{"title": "x", "pad": "' + b'x' * 70000 + b'"}')[0] == 400
-    # The status page: the code, and nothing about a token that is not there.
+    # The status page: no code on it any more, and nothing about a token that is not there.
     page = pc.ask('GET', '/')[2].decode()
-    assert pc.code in page and 'no token yet' in page
+    assert pc.code not in page and 'no token yet' in page
 
 
 # ---- links
@@ -1504,7 +1510,7 @@ def test_the_code_cannot_be_found_by_trying_them_all(pc):
     for i in range(30):                             # looking for the PC without a code is never counted
         pc.ask('GET', '/hello')
     assert paired(pc.code) is True
-    # The status page shows the code: only for this PC itself, not for a web site that points its name here.
+    # The status page is only for this PC itself, not for a web site that points its name here.
     assert pc.ask('GET', '/', headers={'Host': 'evil.example:47707'})[0] == 403
     assert pc.ask('GET', '/', headers={'Host': f'localhost:{pc.port}'})[0] == 200
     # A size that is not a number is refused, not crashed on.

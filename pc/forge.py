@@ -1,16 +1,11 @@
-"""Cobra Keys Forge: the PC helper for the Cobra Keys phone game.
+"""Cobra Keys Forge: the PC helper for the Cobra Keys web game.
 
-The phone sends a song's title, artist and length. This program finds the closest match on YouTube,
-downloads its sound, splits it into instruments on the graphics card (Demucs), and hands the song and
-one small sound file per instrument back to the phone, which builds the levels.
+The game keeps its songs in a private GitHub repository. This program looks in that repository every few
+seconds for links a phone has asked for, finds the closest match on YouTube, downloads its sound and puts
+the song there. It can also split a song into instruments on the graphics card (Demucs).
 
-The phone can also send a music file of its own to be split.
-
-It listens on the home network only for phones that know this PC's code (shown on the status page,
-http://localhost:47707). It is never reachable from the internet.
-
-The web version of the game keeps its songs in a private GitHub repository. This program looks in that
-repository every few seconds for links a phone has asked for, fetches those songs and puts them there.
+It only makes outgoing connections. Its status page (http://localhost:47707) can be opened on this PC
+alone: nothing on the home network or the internet can reach it.
 
 Nothing is sent anywhere except to YouTube (to find and fetch the song), Spotify (to read a link) and
 GitHub (the song library).
@@ -307,7 +302,7 @@ def download(url: str, folder: Path, say, m4a: bool = False) -> Path:
 #
 # Spotify does not hand songs to other programs. What this reads is what Spotify's own "embed" player
 # shows the public: each song's title, artist and length. The song itself is then found on YouTube.
-# (The same as the Android app's Spotify.kt.)
+# (As the old Android app did it.)
 
 SPOTIFY_LINK = re.compile(r'(?:open\.spotify\.com/(?:intl-[A-Za-z-]+/)?(?:embed/)?|spotify:)(track|playlist|album)[/:]([A-Za-z0-9]{22})')
 SPOTIFY_SHORT = re.compile(r'https?://(?:spotify\.link|spotify\.app\.link)/[A-Za-z0-9_-]+')
@@ -1925,20 +1920,19 @@ def mailbox():
 
 PAGE = """<!doctype html><meta charset=utf-8><title>Cobra Keys Forge</title>
 <style>body{font:16px system-ui;background:#0a0f0c;color:#e6f0ea;max-width:640px;margin:40px auto;padding:0 20px}
-h1{color:#2ee66b}.code{font-size:44px;font-weight:700;letter-spacing:6px;color:#f5d547}
+h1{color:#2ee66b}
 .card{background:#121a15;border-radius:14px;padding:14px 18px;margin:10px 0}small{color:#9db5a8}
 .good{color:#2ee66b}.bad{color:#f5a547}
 input,button{font:inherit;border-radius:8px;border:1px solid #2a3a31;background:#0a0f0c;color:#e6f0ea;padding:6px 10px}</style>
 <h1>Cobra Keys Forge</h1><p>This PC finds your songs, splits them into instruments and sends them to the game.</p>%NOTE%
-<div class=card><small>Code for the phone (Cobra Keys &gt; Settings &gt; PC helper)</small><div class=code>%CODE%</div>
-<small>This PC: %NAME% &middot; %ADDR% &middot; Splitting runs on %DEVICE%</small></div>
+<div class=card><small>This PC: %NAME% &middot; Splitting runs on %DEVICE%</small></div>
 <div class=card><small>Song library for the web game (GitHub: %REPO%)</small><br>%LIBRARY%
 <form method=post action=/library-token style="margin-top:10px"><input type=password name=token size=28 autocomplete=off
 placeholder="Paste a GitHub token here"> <button>Save</button></form>
 <small>The token lets this PC put songs in your private library. Make one on GitHub: Settings &gt; Developer settings &gt;
 Fine-grained tokens, for that one repository only, with the permission "Contents: Read and write".
 Saving an empty box forgets the token.</small></div>%JOBS%
-<p><small>Leave this program running. The Android app must be on the same Wi-Fi as this PC; the web game works from anywhere.</small></p>
+<p><small>Leave this program running. The game works from anywhere.</small></p>
 <script>setInterval(function(){var a=document.activeElement;if(!a||a.tagName!='INPUT')location.reload()},3000)</script>"""
 
 
@@ -1960,15 +1954,6 @@ def library_line() -> str:
 
 MAX_JSON = 64 * 1024        # far more than any request to /jobs needs
 LOOPBACK = ('127.0.0.1', '::1', 'localhost')
-
-
-def lan_address() -> str:
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(('10.255.255.255', 1))
-            return s.getsockname()[0]
-    except OSError:
-        return '127.0.0.1'
 
 
 WRONG, WRONG_LOCK = {}, threading.Lock()      # wrong codes given, by address: (how many, locked until)
@@ -2020,14 +2005,14 @@ class Handler(BaseHTTPRequestHandler):
             host = (self.headers.get('Host') or '').lower()
             host = host[1:host.index(']')] if host.startswith('[') and ']' in host else host.rsplit(':', 1)[0]
             if self.client_address[0] not in ('127.0.0.1', '::1') or host not in LOOPBACK or self.headers.get('X-Forwarded-For'):
-                return self.send_json({'error': 'open this page on the PC itself'}, 403)      # the page shows the code
+                return self.send_json({'error': 'open this page on the PC itself'}, 403)      # the page can change the token
             rows = ''.join(
                 f'<div class=card><b>{esc(j.title)}</b> <small>{esc(j.artist)}</small><br>{esc(j.message)}'
                 f'{"" if j.progress is None else f" ({int(j.progress * 100)}%)"}</div>'
                 for j in sorted(JOBS.values(), key=lambda j: -j.started)[:12])
             note = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('note') or [''])[0][:200]
-            html = (PAGE.replace('%CODE%', config()['code']).replace('%NAME%', esc(socket.gethostname()))
-                    .replace('%ADDR%', f'{lan_address()}:{PORT}').replace('%DEVICE%', esc(device_guess()))
+            html = (PAGE.replace('%NAME%', esc(socket.gethostname()))
+                    .replace('%DEVICE%', esc(device_guess()))
                     .replace('%NOTE%', f'<div class=card><b class=bad>{esc(note)}</b></div>' if note else '')
                     .replace('%REPO%', esc(library_config()[0])).replace('%LIBRARY%', library_line())
                     .replace('%JOBS%', rows or '<div class=card><small>No songs asked for yet.</small></div>'))
@@ -2133,7 +2118,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 doc = json.loads(self.rfile.read(length).decode('utf-8'))
                 # "format": "m4a" hands the song back as AAC in an .m4a file (iPhones cannot play Opus).
-                # It is kept apart from the copy the Android app gets, which stays as it always was.
+                # It is kept apart from the plain copy, which stays as it was downloaded.
                 m4a = doc.get('format') == 'm4a'
                 end = '-m4a' if m4a else ''
                 if doc.get('link'):
@@ -2318,7 +2303,7 @@ class Window:
             root.iconphoto(True, self.picture)
         except Exception:  # noqa: BLE001 - the window is fine without its own little picture
             pass
-        font, small, big = ('Segoe UI', 10), ('Segoe UI', 9), ('Segoe UI', 30, 'bold')
+        font, small = ('Segoe UI', 10), ('Segoe UI', 9)
 
         def label(parent, text='', fg=WHITE, f=font, **more):
             w = tk.Label(parent, text=text, fg=fg, bg=parent['bg'], font=f, justify='left', anchor='w', **more)
@@ -2336,8 +2321,6 @@ class Window:
         label(head, 'This PC finds your songs and sends them to the game.', PALE, small)
 
         c = card()
-        label(c, 'Code for the Android app (Cobra Keys > Settings > PC helper)', PALE, small)
-        self.code = label(c, '', YELLOW, big)
         self.where = label(c, '', PALE, small)
 
         c = card()
@@ -2385,8 +2368,7 @@ class Window:
 
     def refresh(self):
         """Fills in the window from how things stand now."""
-        self.code.configure(text=config()['code'])
-        where = f'This PC: {socket.gethostname()}  -  {lan_address()}:{PORT}'
+        where = f'This PC: {socket.gethostname()}'
         self.where.configure(text=where + (f'  -  splitting runs on {self.device}' if self.device else ''))
         self.repo.configure(text=f'Song library for the web game (GitHub: {library_config()[0]})')
         words, good = library_words()
@@ -2566,20 +2548,6 @@ def ask_running_helper_to_show() -> bool:
         return False
 
 
-def beacon():
-    """Answers the phone's "is there a Cobra Keys PC here?" shout on the home network."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind(('', PORT))
-    while True:
-        try:
-            data, sender = s.recvfrom(256)
-            if data.startswith(b'COBRA_KEYS_FIND'):
-                s.sendto(json.dumps({'app': 'cobra-keys-forge', 'port': PORT, 'name': socket.gethostname()}).encode(), sender)
-        except OSError:
-            time.sleep(1)
-
-
 def keep_ytdlp_fresh():
     """YouTube changes often and old yt-dlp versions stop working, so it is updated every few days."""
     stamp = home() / 'ytdlp-updated'
@@ -2653,13 +2621,12 @@ def main():
         sys.exit(selftest())
     if '--guicheck' in sys.argv:
         sys.exit(gui_check())
-    code = config()['code']
     show = '--open' in sys.argv        # the Start menu shortcut: show the window as well
     server = None
     # Straight after "Restart helper" the old copy may need a moment to let go of the port.
     for _ in range(40 if '--after-restart' in sys.argv else 1):
         try:
-            server = Server(('0.0.0.0', PORT), Handler)
+            server = Server(('127.0.0.1', PORT), Handler)      # this PC alone
             break
         except OSError:
             time.sleep(0.5)
@@ -2672,11 +2639,10 @@ def main():
         sys.exit(0)
     tidy()
     threading.Thread(target=worker, daemon=True).start()
-    threading.Thread(target=beacon, daemon=True).start()
     threading.Thread(target=keep_ytdlp_fresh, daemon=True).start()
     threading.Thread(target=mailbox, daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    log(f'Cobra Keys Forge is running. Status page (it shows the code for the phone): http://localhost:{PORT}')
+    log(f'Cobra Keys Forge is running. Status page: http://localhost:{PORT}')
     if show:
         SHOW.set()
     try:
