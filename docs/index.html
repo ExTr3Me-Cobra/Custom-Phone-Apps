@@ -353,7 +353,7 @@
     <b style="font-size:18px">Add a song</b>
     <div id="addWays">
       <button id="addLink" style="margin-top:14px">Add from a Spotify or YouTube link</button>
-      <button class="line" id="add">Add a music file</button>
+      <button class="line" id="add">Add from device</button>
     </div>
     <div id="addPaste" style="display:none">
       <label style="margin-top:12px">Paste a Spotify or YouTube link</label>
@@ -701,7 +701,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 189;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 190;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
