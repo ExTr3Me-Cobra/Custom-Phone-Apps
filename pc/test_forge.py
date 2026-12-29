@@ -1758,3 +1758,12 @@ def test_a_mostly_silent_song_never_reaches_the_library(pc, fakes, hub):
     said = json.loads(hub.files['status/rquiet1.json'])
     assert said['state'] == 'error' and 'silence (70%)' in said['error']
     assert not [p for p in hub.files if p.startswith(('songs/', 'requests/'))]
+def test_a_speed_climb_is_called_that_in_its_notifications(pc, fakes, hub, pushes):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    forge.check_mailbox(threads=False)
+    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'EASY@climb', 'mode': 'climb'})
+    forge.check_mailbox(threads=False)
+    hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 1})
+    forge.check_mailbox(threads=False)
+    assert [p[1] for p in pushes] == ['Cobra invited you to a Speed Climb 1v1', 'Cobra is ready for your Speed Climb 1v1']

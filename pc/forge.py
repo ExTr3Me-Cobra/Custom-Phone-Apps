@@ -1843,7 +1843,7 @@ def push_duel(name: str, frm: str, to: str, tree: str, was, first: bool):
         now['invite'] = doc if isinstance(doc, dict) else {}
     inv = now['invite']
     song = str(inv.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(str(inv.get('key', '')).split('@')[0], '')
-    mode = 'Battle 1v1' if inv.get('mode') == 'battle' else '1v1'
+    mode = {'battle': 'Battle 1v1', 'climb': 'Speed Climb 1v1'}.get(str(inv.get('mode')), '1v1')
     names = {frm: str(inv.get('fromName') or frm)[:24], to: str(inv.get('toName') or to)[:24]}
     became = []
     for who in (frm, to):
