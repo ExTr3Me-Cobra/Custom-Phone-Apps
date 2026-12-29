@@ -701,7 +701,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 190;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 191;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3860,7 +3860,7 @@ function botStep(bot, now) {
   if (bot.goldTry && e.goldAt != null && now >= e.goldAt) { bot.goldTry = false; e.jerk(now); }
   e.strikes.forEach((s, n) => { if (bot.tries[n] && now >= s.t) { bot.tries[n] = false; if (e.strike(now)) { bot.stock.push(...usesOf(s.kind, n).map(u => ({ atk: u.kind, n: u.n }))); bot.useAt = Math.max(bot.useAt, now + 1000 + Math.random() * 7000); } } });
   if (bot.stock.length && now >= bot.useAt) { const m = bot.stock.splice(Math.floor(Math.random() * bot.stock.length), 1)[0]; if (m.atk === 'roulette') m.pick = spun(); bot.sent.push(m); bot.useAt = now + (m.pick ? (WHEEL + WHEEL_REST) * rate : 0) + coolMs(m.pick || m.atk, rate) + 1000 + Math.random() * 6000; }
-  e.update(now); e.life = Math.max(e.life, 5);      // a bot always plays to the end, so there is always a whole song to practise on
+  e.update(now);
 }
 /** Puts a bot in the other player's place: it says what another phone would say, and hears what this one sends. */
 function botJoin(p, d, notes) {
@@ -3875,7 +3875,8 @@ function botJoin(p, d, notes) {
     if (m.done && !done) { done = true; setTimeout(() => duelGot({ done: 1, r: stats() }), 300); }      // the player's song ended first
     if (m.dead) setTimeout(() => duelGot({ end: 1, r: stats() }), 0); };
   const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); d.lastAt = Date.now(); if (!p.source || p.over || done) return;
-    const now = songNow(); botStep(bot, now); const back = botPotato(bot, now, Date.now()); if (back) duelGot(back); for (const m of bot.sent.splice(0)) duelGot(m);
+    const now = songNow(); botStep(bot, now); if (bot.e.life <= 0) { done = true; return duelGot({ dead: 1, r: stats() }); }      // its life ran out: the match is over, as with a real player
+    const back = botPotato(bot, now, Date.now()); if (back) duelGot(back); for (const m of bot.sent.splice(0)) duelGot(m);
     if (now > end) { done = true; duelGot({ done: 1, r: stats() }); } else if (Date.now() - told > 200) { told = Date.now(); duelGot({ s: bot.e.score }); } }, 25);
   d.ch = { readyState: 'open', send: text => hear(JSON.parse(text)), close: () => clearInterval(timer) };
 }
