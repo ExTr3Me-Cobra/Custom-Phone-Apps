@@ -672,7 +672,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 157;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 158;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1595,6 +1595,7 @@ class Engine {
     this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(435 * stretch);      // the time either side of the bar
     // Battle 1v1: bars that send an attack, caught like the gold bar, with the same leeway; and the time in which tiles are tiny.
     this.strikes = []; this.strikeWithin = this.goldWithin; this.tinyFrom = this.tinyUntil = -1e9;
+    this.safe = [];      // stretches [from, until] in which a mistake costs nothing: no life, no points, no streak. Hits count as always
     this.bombs = []; this.bombEarly = Math.floor(170 * stretch); this.bombLate = Math.floor(130 * stretch); this.blasts = 0;      // bomb tiles, and when a tap sets one off
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
     this.run = [];      // every change of the score, [song time in ms, score] after one another: what a ghost is made of
@@ -1647,8 +1648,8 @@ class Engine {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
       if (tile.state === PENDING && now > tile.t + this.late * (this.tiny(tile) ? 0.5 : 1) + this.grace) {
-        if (tile.extra) { tile.state = MISSED; tile.at = now; this.miss(tile.lane, now, EXTRA_COST, 2); continue; }
-        tile.state = MISSED; tile.at = now; this.resolved++; this.missedTiles++; this.miss(tile.lane, now, MISS_COST, tile.dead ? 5 : 16);
+        if (tile.extra) { tile.state = MISSED; tile.at = now; this.miss(tile.lane, now, EXTRA_COST, 2, tile.t); continue; }
+        tile.state = MISSED; tile.at = now; this.resolved++; this.missedTiles++; this.miss(tile.lane, now, MISS_COST, tile.dead ? 5 : 16, tile.t);
       } else if (tile.state === HOLDING && tile.slide) this.follow(tile, now);
       else if (tile.state === HOLDING && now >= tile.t + tile.hold) this.finishHold(tile, tile.hold);
     }
@@ -1780,8 +1781,10 @@ class Engine {
     this.add(Math.floor(heldMs / 8));
     if (heldMs >= tile.hold - 150) this.add(50);
   }
-  miss(lane, now, cost, hurt = cost === MISS_COST ? 16 : 10) {
-    this.misses++; this.score = Math.max(0, this.score - cost); this.note(now); this.combo = 0; this.cleanHits = 0;
+  /** [due] is when the tile was to be hit: one that came by in a safe stretch is only given up on a little later, and is free all the same. */
+  miss(lane, now, cost, hurt = cost === MISS_COST ? 16 : 10, due = now) {
+    this.misses++; if (this.safe.some(([a, b]) => (now >= a && now <= b) || (due >= a && due <= b))) return;
+    this.score = Math.max(0, this.score - cost); this.note(now); this.combo = 0; this.cleanHits = 0;
     this.life = Math.max(0, this.life - hurt);      // a missed tile costs 16, a wrong tap 10, a tile a bomb killed 5 (they come in fours), one of an Extreme 2 (there are dozens)
     if (now < this.boostUntil) this.boostUntil = now;
     this.mult = 1;
@@ -3558,7 +3561,7 @@ function botJoin(p, d, notes) {
   const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, battle: 4 }), 200);
     if (m.atk === 'bombs') bot.e.bombs = bombs({ engine: bot.e, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }, songNow());
     if (m.atk === 'extreme') extreme({ engine: bot.e, song: p.song, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }, songNow());
-    if (m.atk && ATTACKS[m.atk]) { const from = songNow() + (m.atk === 'extreme' ? p.approach : 0); bot.hex = { kind: m.atk, from, until: from + atkMs(m.atk, p.rate) }; if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
+    if (m.atk && ATTACKS[m.atk]) { const from = songNow() + (m.atk === 'extreme' ? p.approach : 0); bot.hex = { kind: m.atk, from, until: from + atkMs(m.atk, p.rate) }; if (m.atk === 'upside') bot.e.safe = turnsOf(bot.hex, p.rate); if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
     if (m.done && !done) { done = true; setTimeout(() => duelGot({ done: 1, r: stats() }), 300); }      // the player's song ended first
     if (m.dead) setTimeout(() => duelGot({ end: 1, r: stats() }), 0); };
   const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); d.lastAt = Date.now(); if (!p.source || p.over || done) return;
@@ -3576,7 +3579,7 @@ const ATTACKS = {
   tilt: { name: 'Tilt', ms: 10000, color: '#4dd8ff', icon: [['#4dd8ff', 'M10 3.500 19 6.700 14 20.500 5 17.300z', 2.200], ['#fff', 'M8 11.500l8.500 3', 2], ['#ffe14d', 'M1.500 11.500A11 11 0 0 1 5 4M2.500 4H5.300V7M22.500 12.500A11 11 0 0 1 19 20M21.500 20h-2.800v-3', 1.700]] },
   mirror: { name: 'Mirror', ms: 10000, since: 2, color: '#5a9bff', icon: [['#5a9bff', 'M9.500 4v16H1z'], ['#ffd23c', 'M14.500 4v16H23z'], ['#fff', 'M12 1.500v3.500M12 8v3M12 14v3M12 19.500v3', 1.700]] },
   upside: { name: 'Upside down', ms: 10000, since: 3, color: '#2fe0c8', icon: [['#fff', 'M2.500 3h19', 2.600], ['#2fe0c8', 'M12 7l7 7.500h-4V22H9v-7.500H5z']] },
-  extreme: { name: 'Extreme', ms: 5000, cool: 7000, since: 4, color: '#ff3d7f', icon: [['#ff3d7f', 'M1.500 2h4.500v4.500H1.500zM12.700 1h4.500v4.500h-4.500zM7.100 6.500h4.500V11H7.100zM18.200 7h4.500v4.500h-4.500zM12.700 12.500h4.500V17h-4.500zM1.500 18h4.500v4.500H1.500zM18.200 18.500h4.500V23h-4.500z'], ['#fff', 'M1.500 9.500h4.500V14H1.500zM7.100 15h4.500v4.500H7.100z']] },
+  extreme: { name: 'Extreme', ms: 2500, cool: 3000, since: 4, color: '#ff3d7f', icon: [['#ff3d7f', 'M1.500 2h4.500v4.500H1.500zM12.700 1h4.500v4.500h-4.500zM7.100 6.500h4.500V11H7.100zM18.200 7h4.500v4.500h-4.500zM12.700 12.500h4.500V17h-4.500zM1.500 18h4.500v4.500H1.500zM18.200 18.500h4.500V23h-4.500z'], ['#fff', 'M1.500 9.500h4.500V14H1.500zM7.100 15h4.500v4.500H7.100z']] },
   bombs: { name: 'Bomb tiles', ms: 10000, since: 2, color: '#ff6a3d', icon: [['#4a5058', 'M10 8a7 7 0 1 0 0 14 7 7 0 0 0 0-14z'], ['#e4eaee', 'M10 8a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 1.500], ['#e4eaee', 'M6.500 15a3.500 3.500 0 0 1 2.500-3.300', 1.600], ['#d9a066', 'M13.500 9c1-3 2.500-4 5-3.500', 2], ['#ffb02e', 'M19.500 1l1 2.700 2.700-.7-1.700 2.300 2 2-2.800-.1-.9 2.800-1.200-2.600-2.700.6 1.700-2.200-1.700-2.300 2.700.3z']] },
   muffle: { name: 'Muffle', ms: 10000, since: 2, color: '#38b6ff', icon: [['#1f86e0', 'M1 6.500c2-2.300 3.800-2.300 5.500 0s3.700 2.300 5.500 0 3.700-2.300 5.500 0 3.700 2.300 5.500 0V20a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z'], ['#a9e4ff', 'M1 6.500c2-2.300 3.800-2.300 5.500 0s3.700 2.300 5.500 0 3.700-2.300 5.500 0 3.700 2.300 5.500 0', 1.600], ['#fff', 'M5 12.500h3l4.500-3v10l-4.500-3H5z'], ['#fff', 'M15.500 12.200c1.500 1.300 1.500 3.300 0 4.600', 1.700]] },
   strobe: { name: 'Strobe', ms: 10000, since: 2, color: '#ffffff', icon: [['#fff', 'M12 6a6 6 0 0 0 0 12z'], ['#000', 'M12 6a6 6 0 0 1 0 12z'], ['#fff', 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z', 1.500], ['#ffe14d', 'M12 .8v2.700M12 20.500v2.700M.8 12h2.700M20.500 12h2.700M4 4l2 2M18 18l2 2M20 4l-2 2M6 18l-2 2', 2]] },
@@ -3641,6 +3644,8 @@ function stockTap(p, x, y, now) {
   if (navigator.vibrate) navigator.vibrate(35);
   return true;
 }
+/** Upside down turns the board twice. While it turns, and half a second longer, mistakes are free. */
+const turnsOf = (x, rate) => [[x.from, x.from + FLIP + 500 * rate], [x.until - FLIP, x.until + 500 * rate]];
 /** An attack came in: it runs at once, with nothing said about it. */
 function battleHit(p, kind, n) {
   const d = p.duel, A = Object.prototype.hasOwnProperty.call(ATTACKS, kind) && ATTACKS[kind];
@@ -3651,11 +3656,12 @@ function battleHit(p, kind, n) {
   d.took.add(n);
   const now = songNow(), from = now;
   if (kind === 'bombs') { p.engine.bombs = p.engine.bombs.filter(b => b.t > now - 2000).concat(bombs(p, now)); return; }
-  if (kind === 'extreme') { extreme(p, now); return; }
+  if (kind === 'extreme') { if (extreme(p, now).length) p.extremeAt = performance.now(); return; }
   const x = p.hex = { kind, from, until: from + atkMs(kind, p.rate), way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
   if (kind === 'tiny') { p.engine.tinyFrom = from + 300; p.engine.tinyUntil = x.until; }
   if (kind === 'ghosts') x.decoys = decoys(p, from, x.until);
   if (kind === 'mirror' || kind === 'upside') { x.from = calmAt(p, from + FLIP / 2) - FLIP / 2; x.until = calmAt(p, x.from + atkMs(kind, p.rate) - FLIP / 2) + FLIP / 2; }
+  if (kind === 'upside') p.engine.safe = turnsOf(x, p.rate);
   if (kind === 'muffle' || kind === 'flash') {
     const t = ctx.currentTime, secs = ms => ms / 1000 / p.rate, on = t + secs(from - now), off = t + secs(x.until - now);
     p.wet = kind === 'flash' ? { on, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on, off, in: 0.4, out: 0.6, low: 420 }; try { sink(p); } catch (e) {}
@@ -3693,7 +3699,7 @@ function bombs(p, now) {
   }
   return out;
 }
-/** Extreme: five seconds of the song, from where tiles come into the screen, are filled up to about nine tiles a second. The song's own tiles stay
+/** Extreme: two and a half seconds of the song, from where tiles come into the screen, are filled up to about nine tiles a second. The song's own tiles stay
  *  as they are; between them come those of its Expert level, and then the beats divided finer and finer, so it all still sits on the music.
  *  Two thumbs can always play it: never two at once, never two close together in one lane, and slower beside a hold or a slide. */
 function extreme(p, now) {
@@ -3778,11 +3784,25 @@ function drawStock(p, now, hitY, clock, F) {
     g.font = F(700, 15); g.lineWidth = 4; g.strokeText('Tap its bubble to use it', W / 2, H * 0.57 + 26); g.fillStyle = '#fff'; g.fillText('Tap its bubble to use it', W / 2, H * 0.57 + 26); g.globalAlpha = 1;
   }
 }
-/** Over the board: the attacks this player has, and the one they just sent. (An attack on them has no sign: they see only what it does.) */
+/** Extreme came in: "Difficulty: 00", and the number rolls up to 99 like a counter, from green to red. */
+function drawDifficulty(age, y, F) {
+  const ROLL = 1000, END = 2000; if (age < 0 || age >= END) return;
+  const q = Math.min(1, age / ROLL), v = 99 * (1 - (1 - q) * (1 - q)), done = age - ROLL, pop = done > 0 && done < 260 ? Math.sin(done / 260 * Math.PI) * 0.16 : 0, k = 0.6 + 0.4 * (1 - Math.pow(1 - Math.min(1, age / 170), 3)) + pop, col = hsv(140 - 140 * v / 99, 0.75, 1);
+  const label = 'Difficulty:', dw = 25, gap = 10; g.save(); g.globalAlpha = Math.min(1, age / 120, (END - age) / 350); g.translate(W / 2, y); g.scale(k, k);
+  g.font = F(800, 27); const lw = g.measureText(label).width, wide = lw + gap + dw * 2, x = -wide / 2;
+  g.fillStyle = 'rgba(10,4,12,.82)'; rr(x - 18, -32, wide + 36, 64, 18); g.strokeStyle = col; g.lineWidth = 2.5; g.beginPath(); g.roundRect(x - 18, -32, wide + 36, 64, 18); g.stroke();
+  g.textAlign = 'left'; g.fillStyle = '#fff'; g.fillText(label, x, 10);
+  g.beginPath(); g.rect(x + lw + gap - 2, -28, dw * 2 + 4, 56); g.clip(); g.textAlign = 'center'; g.fillStyle = col; g.font = F(800, 40);
+  const ones = v % 10, tens = Math.floor(v / 10) + (v < 90 ? Math.max(0, ones - 9) : 0);
+  [tens, q < 1 ? v : 9].forEach((n, i) => { const at = Math.floor(n), part = n - at; for (const j of [0, 1]) g.fillText(String((at + j) % 10), x + lw + gap + dw * (i + 0.5), 14 + (j - part) * 50); });
+  g.restore();
+}
+/** Over the board: the attacks this player has, and the one they just sent. (An attack on them has no sign, they see only what it does; but Extreme shows its number.) */
 function drawBattle(p, now, hitY, y0, clock) {
   const d = p.duel, shot = p.shot, F = (w, s) => `${w} ${s}px -apple-system,Roboto,sans-serif`; g.textAlign = 'center';
   if (d.note && now < 5000) { g.font = F(600, 13); const w = Math.min(W - 20, g.measureText(d.note).width + 24); g.fillStyle = 'rgba(0,0,0,.72)'; rr(W / 2 - w / 2, y0 + 118, w, 28, 14); g.fillStyle = '#ffb37a'; g.fillText(d.note, W / 2, y0 + 137, W - 36); }
   drawStock(p, now, hitY, clock, F);
+  if (p.extremeAt != null) drawDifficulty(clock - p.extremeAt, hitY < H / 2 ? H * 0.62 : H * 0.4, F);
   if (!shot) return;
   const age = clock - shot.at, ox = W - 23, oy = y0 + 94, A = ATTACKS[shot.kind], FLY = 520, sx = shot.x, sy = shot.y;
   if (age < 420) { const q = age / 420; g.globalAlpha = 1 - q; g.strokeStyle = '#fff'; g.lineWidth = 5 * (1 - q) + 1; circle(sx, sy, BUBBLE + 34 * q, true); g.globalAlpha = 1; }
