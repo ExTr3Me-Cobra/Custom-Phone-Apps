@@ -487,6 +487,11 @@
   <button class="line" id="motionAsk" style="margin-top:10px;display:none">Allow motion</button>
   </div>
   <div class="set">
+  <label style="margin-top:18px">Songs kept on this phone</label>
+  <div class="dim">The songs you played last stay on this phone and work without internet. Older ones stay in your list with your scores, and download again when you pick them.</div>
+  <button class="line" id="keepSet" style="margin-top:10px"></button>
+  </div>
+  <div class="set">
   <label style="margin-top:18px">Levels</label>
   <div class="dim">Levels are saved and never change by themselves. After an update that changes how levels are made, this makes every song's levels afresh and clears all best scores.</div>
   <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
@@ -613,7 +618,7 @@ const prefs = {
 // ---------------------------------------------------------------- saved songs (IndexedDB, on this device only)
 // A song is kept in two parts: its details (title, levels, best scores) in "songs", and what is heavy (the sound
 // itself, and what the level maker heard in it) in "sound". Lists, scores and syncing only ever read the details;
-// the sound is read when a song is played, uploaded or rebuilt. Songs saved before this split still have their
+// the sound is read when a song is played, uploaded or rebuilt (and may not be here at all: see soundsTrim). Songs saved before this split still have their
 // sound inside their details: they work as they are, every write moves the one it touches, and splitSongs moves
 // the rest one song at a time. Each move is a single step for the phone's storage: it happens whole or not at all.
 const HEAVY = ['audio', 'analysis'];
@@ -670,6 +675,55 @@ async function soundOf(id) {
   const got = {}; await store('readonly', (s, a) => { a.get(id).onsuccess = ev => { got.new = ev.target.result; if (!got.new || got.new.audio == null) s.get(id).onsuccess = ev2 => { got.old = ev2.target.result; }; }; });
   const out = { ...(got.old ? apart(got.old)[1] || {} : {}), ...(got.new || {}) }; delete out.id; return out;
 }
+// Every song's details, levels and scores are on every phone, but the sound only of the ones played last here (15, unless Settings says
+// otherwise). The others keep their place in the list and their sound is downloaded again when it is needed.
+const KEEP_SONGS = 15, keepMost = () => localStorage.keepSongs === 'all' ? Infinity : +localStorage.keepSongs > 0 ? +localStorage.keepSongs : KEEP_SONGS;
+let soundsDue = true, soundHeld = null; const soundsOn = new Map();      // whether there may be something to clear away; a sound this phone had no room to save; downloads going on
+/** A song was played or added here just now: its sound is among the ones that stay. */
+const usedSong = id => { const used = stored('usedSongs', {}); used[id] = Date.now(); keep('usedSongs', used); soundsDue = true; };
+const soundIds = async () => new Set(await store('readonly', (s, a) => a.getAllKeys()));
+const soundHere = async id => !!(soundHeld && soundHeld.id === id) || (await soundIds()).has(id);
+/** A song's sound, from this phone or else from the library. Asked for twice at once, it is downloaded once. */
+async function soundGet(id) {
+  if (soundHeld && soundHeld.id === id) return soundHeld.audio.slice(0);
+  const had = (await soundOf(id)).audio; if (had) return had;
+  if (!signedIn()) throw new Error('its sound is not on this phone');
+  let on = soundsOn.get(id);
+  if (!on) {
+    on = (async () => {
+      const audio = await (await gh('/contents/songs/' + id + '/audio.m4a', { raw: true })).arrayBuffer(); if (!audio.byteLength) throw new Error('its sound did not arrive');
+      const save = () => store('readwrite', (s, a) => { const r = s.getKey(id); r.onsuccess = () => { if (r.result === undefined) return; const q = a.get(id); q.onsuccess = () => a.put({ ...(q.result || {}), id, audio }); }; });
+      try { await save(); } catch (e) { try { await soundsTrim(3); await save(); } catch (e2) { soundHeld = { id, audio }; } }      // the phone is full: room is made, and if that is not enough it plays without being saved
+      soundsDue = true; return audio;
+    })();
+    soundsOn.set(id, on); const off = () => soundsOn.delete(id); on.then(off, off);
+  }
+  return (await on).slice(0);
+}
+/** Starts getting a song's sound ahead of time, when it is not here. */
+const soundSoon = id => { soundHere(id).then(here => here || soundGet(id)).catch(() => {}); };
+/** Clears away the sound of all but the [most] songs played last. Only what the library surely has, and nothing that is in use. */
+async function soundsTrim(most) {
+  if (most === Infinity || !signedIn() || localStorage.songsSplit !== '2') return;
+  const ids = await soundIds(); if (ids.size <= most) return;
+  const t = await tree();
+  if (localStorage.usedRead !== '1') {      // the first time: what was played last comes from this player's own log of games
+    const used = {}, see = list => { for (const e of Array.isArray(list) ? list : []) if (e && typeof e.song === 'string' && +e.at > (used[e.song] || 0)) used[e.song] = +e.at; }; see(plays);
+    for (const path of Object.keys(t).filter(p => p.startsWith('plays/' + me() + '/') && /\/\d{4}-\d\d\.json$/.test(p)).sort().reverse()) { if (Object.keys(used).length >= KEEP_SONGS) break; see(await (await gh('/contents/' + path, { raw: true })).json()); }
+    const now = stored('usedSongs', {}); for (const id in used) now[id] = Math.max(now[id] || 0, used[id]); keep('usedSongs', now); localStorage.usedRead = '1';
+  }
+  const used = stored('usedSongs', {}), songs = (await allSongs()).filter(x => ids.has(x.id)).sort((a, b) => (used[b.id] || 0) - (used[a.id] || 0));
+  const inUse = new Set([...soundsOn.keys(), play && play.song.id, duelLoading && duelLoading.song, room && room.d.invite.song, sample && sample.id, current && $('sheet').classList.contains('on') && current.id,
+    ...duels.filter(d => readyOn.has(d.dir)).map(d => d.invite.song)]);
+  const drop = songs.slice(most).filter(x => x.pushed && x.levelsHash && t['songs/' + x.id + '/audio.m4a'] && !inUse.has(x.id));
+  if (drop.length) await store('readwrite', (s, a) => { for (const x of drop) a.delete(x.id); });
+}
+/** Every few seconds, outside a game: clears away what may go, or, when all songs are to stay, gets one that is missing. */
+async function soundsKeep() {
+  if (busy) return;
+  if (keepMost() === Infinity) { if (!soundsDue) return; const ids = await soundIds(), lacks = (await allSongs()).find(x => x.pushed && !ids.has(x.id)); if (lacks) await soundGet(lacks.id); else soundsDue = false; return; }
+  if (!soundsDue) return; soundsDue = false; try { await soundsTrim(keepMost()); } catch (e) { soundsDue = true; }
+}
 /** Moves the sound of songs saved before the split, one song at a time, while nothing else is going on. Also
  *  clears away sound whose song is gone. Safe to stop at any moment and to run again. */
 let splitting = false;
@@ -708,7 +762,7 @@ async function importPack(file) {
   if (heard) heardEnough(heard.samples);
   const old = (await allSongs()).find(s => s.id === song.id);
   if (old && JSON.stringify(old.levels) === JSON.stringify(song.levels)) song.best = old.best || {};
-  await putSong(song);
+  await putSong(song); usedSong(song.id);
 }
 
 // ---------------------------------------------------------------- the library: sign-in, sharing songs between devices, songs from links
@@ -716,7 +770,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 202;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 203;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1381,6 +1435,8 @@ async function songsWatch() {
   if (songsLooking || syncing || !signedIn() || !localStorage.who || document.hidden || play || duelLoading || sample || test || lining) return;
   songsLooking = true;
   try {
+    try { await soundsKeep(); } catch (e) {}
+    if (syncing || play || duelLoading) return;
     const wanted = room && !room.has ? room.d.invite.song : '', t = await tree(), tag = treeWas ? treeWas.tag : '';
     if ((tag && tag === songsTag && !far.length && !wanted) || syncing || play || duelLoading) return;
     syncing = 'songs';
@@ -1391,17 +1447,17 @@ setInterval(songsWatch, 4000); addEventListener('visibilitychange', () => songsW
 /** Waits until a song is whole in the library (the other player may be adding it this moment) and gets it. Gives null when it does not come. */
 async function bringSong(id, still) {
   for (const from = Date.now(); still() && Date.now() - from < 150000; await new Promise(ok => setTimeout(ok, 2000))) try {
-    const have = (await allSongs()).find(x => x.id === id); if (have) return have;
+    const have = (await allSongs()).find(x => x.id === id); if (have) { await soundGet(id); return have; }
     const t = await tree(), at = 'songs/' + id + '/'; if (!t[at + 'audio.m4a'] || !t[at + 'meta.json'] || !t[at + 'levels.json']) continue;
     await getFar({ ...(await (await gh('/contents/' + at + 'meta.json', { raw: true })).json()), id, levelsHash: t[at + 'levels.json'] }, true);
   } catch (e) {}
   return null;
 }
-/** Gets a song from the library onto this device. One with no levels yet (fresh from the PC) gets them made here. */
-async function getFar(m, quiet) {
+/** Gets a song from the library onto this device: its details and levels, and with [sound] its sound too. One with no levels yet (fresh from the PC) gets them made here. */
+async function getFar(m, quiet, sound) {
   m = { ...m, title: String(m.title || 'Song').slice(0, 200), artist: String(m.artist || '').slice(0, 200) };
   if (!quiet) say('Getting ' + m.title + ' from your library');
-  const audio = await (await gh('/contents/songs/' + m.id + '/audio.m4a', { raw: true })).arrayBuffer();
+  const audio = sound || !m.levelsHash ? await (await gh('/contents/songs/' + m.id + '/audio.m4a', { raw: true })).arrayBuffer() : undefined;
   const extra = { by: m.by || undefined, genre: named(m.genre) || undefined, video: m.video || undefined, cover: m.cover || undefined, sources: m.sources || undefined };
   if (m.levelsHash) {
     const levels = await (await gh('/contents/songs/' + m.id + '/levels.json', { raw: true })).json();
@@ -1409,6 +1465,7 @@ async function getFar(m, quiet) {
     await putSong({ id: m.id, title: m.title, artist: m.artist || '', durationMs: m.durationMs || 0, levels, audio, audioType: m.audioType || 'audio/mp4',
       best: {}, added: Date.now(), pushed: true, levelsHash: m.levelsHash, ...extra, fresh: marking || undefined });
   } else await addSound(audio, m.audioType || 'audio/mp4', { title: m.title, artist: m.artist || '' }, m.id, extra);
+  if (sound) usedSong(m.id); soundsDue = true;
   far = far.filter(x => x.id !== m.id);
 }
 async function fetchFar(m) {
@@ -1449,7 +1506,7 @@ async function askPc(doc, carry, item) {
       if ((await allSongs()).some(o => o.id === x.id)) continue;
       try {
         await getFar({ by: doc.by || localStorage.who || '', id: x.id, title: x.title || 'Song', artist: x.artist || '', audioType: 'audio/mp4', levelsHash: t['songs/' + x.id + '/levels.json'] || null,
-          video: x.video, cover: x.cover, sources: (x.sources && x.sources.length ? x.sources : null) || (carry && carry.sources), ...(carry && carry.video ? { video: carry.video } : {}) });
+          video: x.video, cover: x.cover, sources: (x.sources && x.sources.length ? x.sources : null) || (carry && carry.sources), ...(carry && carry.video ? { video: carry.video } : {}) }, false, true);
       } catch (e) { note += (note ? '\n' : '') + (x.title || 'A song') + ': ' + e.message; }
     }
   };
@@ -1581,7 +1638,7 @@ async function addSound(bytes, audioType, names, knownId, extra) {
     audio: bytes, audioType, best: {}, added: Date.now(), by: localStorage.who || '', ...(extra || {}), fresh: marking || undefined };
   const old = (await allSongs()).find(x => x.id === id);
   if (old) { song.levels = old.levels; song.best = old.best || {}; song.pushed = old.pushed; song.levelsHash = old.levelsHash; }   // already here: its levels stay
-  await putSong(song);
+  await putSong(song); if (same(song.by || '', localStorage.who || '')) usedSong(id);
   if (signedIn()) { say('Saving ' + names.title + ' to your library'); try { await push(song); } catch (e) {} }
 }
 /** Makes a song's levels afresh with the level maker this page has now. Best scores go, since the levels change. */
@@ -1614,7 +1671,7 @@ async function accurate(song, tell) {
     tell('Listening to the ' + st.name);
     try { stems.push((await listenable(await (await gh('/contents/' + at + st.file, { raw: true })).arrayBuffer())).samples); } catch (e) {} }
   if (!stems.length) throw new Error('this phone could not read the instruments');
-  const kept = song.audio && song.analysis ? song : await soundOf(song.id), audio = song.audio || kept.audio;
+  const kept = song.audio && song.analysis ? song : await soundOf(song.id), audio = song.audio || kept.audio || await soundGet(song.id);
   if (!audio) throw new Error('its sound is not on this phone');
   let job = { analysis: song.analysis || kept.analysis, durationMs: song.durationMs, themeText: song.title + '|' + song.artist + '|' + song.id, stems };
   if (!job.analysis) { const heard = await listenable(audio); job = { ...job, samples: heard.samples, durationMs: heard.durationMs }; }
@@ -1647,7 +1704,7 @@ async function rebuild(song, note) {
   if (!job.analysis) job.analysis = kept.analysis;
   if (job.analysis && !job.analysis.tune) job.analysis = null;      // listened to before generator 2.0, which hears notes too: listen again
   if (song.levels && song.levels.ear) job.beats = song.levels.beats;      // beats found by a better ear than the phone's are kept
-  if (!job.analysis) { const audio = song.audio || kept.audio; if (!audio) throw new Error('its sound is not on this phone'); const heard = await listenable(audio); job = { ...job, samples: heard.samples, durationMs: heard.durationMs }; }
+  if (!job.analysis) { const audio = song.audio || kept.audio || await soundGet(song.id); const heard = await listenable(audio); job = { ...job, samples: heard.samples, durationMs: heard.durationMs }; }
   const made = await makeLevels(job, p => note && note(p));
   const { decoded, fast, ...keep } = song;
   const fresh = { ...keep, durationMs: job.durationMs, levels: made.doc, analysis: made.analysis, best: {}, added: Date.now(), pushed: false };
@@ -2023,19 +2080,27 @@ async function startPlay(song, diff) {
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   if (!(await soundReady(() => duel && duel.off))) return;
   if (duel && duel.off) return;
-  let buffer;
+  let buffer, away = false, left = false;
   try {
-    let sound = song.decoded ? null : song.audio ? song.audio.slice(0) : (await soundOf(song.id)).audio;
+    if (!song.decoded && !song.audio && !(await soundHere(song.id))) {      // not among the songs kept on this phone
+      const real = duel && (duel.party || !duel.bot); away = true;
+      shade('<h2>Loading</h2><div class="dim">Downloading the song</div>' + (real ? '' : '<button class="line" id="x">Back</button>'));
+      if (!real) $('x').onclick = () => { left = true; if (duel) showDuels(); else show('sheet'); };
+    }
+    let sound = song.decoded ? null : song.audio ? song.audio.slice(0) : await soundGet(song.id);
+    if (left || (away && !$('game').classList.contains('on'))) return;
     if (!song.decoded && !sound) throw new Error('no sound');
+    if (away) { away = false; shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>'); }
     buffer = song.decoded || await new Promise((ok, no) => ctx.decodeAudioData(sound, ok, no)); sound = null;
   } catch (e) {
-    if (duel && duel.off) return;
-    if (duel && (duel.party || !duel.bot)) return duelOff(duel, true, 'This phone could not read the sound of that song.');
-    shade('<h2>This song would not open</h2><div class="dim">This browser could not read its sound.</div><button id="x">Back</button>');
+    if ((duel && duel.off) || left) return;
+    if (duel && (duel.party || !duel.bot)) return duelOff(duel, true, away ? 'This phone could not download that song.' : 'This phone could not read the sound of that song.');
+    shade(away ? '<h2>This song would not download</h2><div class="dim">It is not one of the songs kept on this phone, and getting it did not work. Check your connection and try again.</div><button id="x">Back</button>'
+      : '<h2>This song would not open</h2><div class="dim">This browser could not read its sound.</div><button id="x">Back</button>');
     $('x').onclick = () => { if (duel) showDuels(); else show('sheet'); };
     return;
   }
-  song.decoded = buffer;
+  song.decoded = buffer; if (song.lesson == null) usedSong(song.id);
   if (!song.vol) song.vol = evenOut(buffer);      // every song plays at about the same loudness
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
   if (song.lesson == null && song.fresh) { delete song.fresh; await patchSong(song.id, cur => { const { fresh, ...rest } = cur; return rest; }); }
@@ -3062,7 +3127,7 @@ async function sampleStart(song) {
   sampleStop(); hush();
   const mine = sample = { id: song.id, el: new Audio(), url: '', from: busiestFrom(song) / 1000, tick: 0, began: false };
   try {
-    const audio = (await soundOf(song.id)).audio; if (sample !== mine) return; if (!audio) throw 0;
+    const audio = await soundGet(song.id); if (sample !== mine) return;
     mine.url = URL.createObjectURL(new Blob([audio], { type: song.audioType || 'audio/mp4' }));
     const el = mine.el; el.preload = 'auto'; el.volume = 0; el.src = mine.url;
     await new Promise((ok, no) => { el.onloadedmetadata = ok; el.onerror = no; setTimeout(no, 8000); }); if (sample !== mine) return;
@@ -3156,7 +3221,7 @@ async function listSongs() {
 }
 function showSheet(s) {
   if (picking && picking.proud) return proudSong(s);       // for a 1v1 this same page picks the difficulty, without the buttons that have no use there
-  current = s; show('sheet'); const inviting = !!picking;      // settled now: a quick second tap on a difficulty must not start a game
+  current = s; show('sheet'); if (!s.decoded && !s.audio) soundSoon(s.id); const inviting = !!picking;      // settled now: a quick second tap on a difficulty must not start a game
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
   if (canDelete(s) && !picking) {       // the genre: Cobra may change any song's, everyone else only a song they added
     // The same list window as Sort: it opens at its top, with this song's genre marked.
@@ -3181,7 +3246,7 @@ function showSheet(s) {
         hush(); for (const n of box.querySelectorAll('.hear')) n.remove();
         const note = document.createElement('div'); note.className = 'dim hear'; note.style.marginTop = '8px'; note.textContent = 'Getting the sound'; d.appendChild(note);
         try {
-          const blob = using ? new Blob([s.audio || (await soundOf(s.id)).audio], { type: s.audioType || 'audio/mp4' })
+          const blob = using ? new Blob([s.audio || await soundGet(s.id)], { type: s.audioType || 'audio/mp4' })
             : new Blob([await (await gh('/contents/previews/' + x.video + '.m4a', { raw: true })).arrayBuffer()], { type: 'audio/mp4' });
           if (!note.isConnected) return;
           const a = document.createElement('audio'); a.controls = true; a.src = URL.createObjectURL(blob); a.style.cssText = 'width:100%;margin-top:8px'; a.className = 'hear';
@@ -3501,7 +3566,7 @@ function duelPop() {
       gh('/contents/' + a.dir + '/' + me() + '.json', { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify({ ready: held.ready, skip: Date.now() }))), sha: held.sha || undefined }) })
         .then(async r => { if (r.ok && readyOn.get(a.dir) === held) held.sha = (await r.json()).content.sha; }).catch(() => {}); } };
   if ($('popYes')) $('popYes').onclick = async () => { soundOn(); done(); hush(); if (chal) { showDuels(); return chalShow(chal); }
-    if (a.kind === 'ready' && !readyOn.has(d.dir)) { if ((await allSongs()).some(x => x.id === d.invite.song)) { const at = Date.now(); mine1v1.add(at); readyOn.set(d.dir, { ready: at, sha: null }); }
+    if (a.kind === 'ready' && !readyOn.has(d.dir)) { if ((await allSongs()).some(x => x.id === d.invite.song) && await soundHere(d.invite.song)) { const at = Date.now(); mine1v1.add(at); readyOn.set(d.dir, { ready: at, sha: null }); }
       else { showRoom(d); return roomReadyTap(); } }      // it is on its way: ready as soon as it is here
     showRoom(d); };
 }
@@ -3550,7 +3615,7 @@ const inboxSeen = dir => { const seen = stored('inSeen', []); if (!seen.includes
 for (const id of ['chalIn', 'chalOut']) $(id).onclick = ev => { const at = ev.target.closest('[data-chal]'), c = at && chals.find(x => x.dir === at.dataset.chal); if (c) chalShow(c); };
 const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
 // Coming into 1v1 from outside it (not when stepping back from its own screens): for now, a word of warning every time.
-function enterDuels() { showDuels(); if (!$('askBox').classList.contains('on')) askBox('1v1 is in development', 'This mode is still being worked on, so expect bugs.', 'Got it'); }
+function enterDuels() { partySide(false); showDuels(); if (!$('askBox').classList.contains('on')) askBox('1v1 is in development', 'This mode is still being worked on, so expect bugs.', 'Got it'); }
 function showDuels(note) { show('duels'); foldsOpen.clear(); $('duelNote').textContent = note || ''; duelBadge(); duelsShow(); duelsLook(); pushShow(); }
 
 // ---- Notifications. This page cannot send any itself, so the PC helper does: a phone that allows them
@@ -3730,13 +3795,15 @@ function showRoom(d) {
 /** The button of the room: ready, or not any more. */
 async function roomReadyTap() { const r = room; if (!r || r.started) return; soundOn(); if (r.ready) return roomUnready(false);
     if (r.wish) { r.wish = false; return roomSay(); }
-    if (!(await allSongs()).some(x => x.id === r.d.invite.song)) { if (room === r) { r.wish = true; r.has = false; roomSay(); songsWatch(); } return; }      // this player is made ready when it has come
+    if (!(await allSongs()).some(x => x.id === r.d.invite.song) || !(await soundHere(r.d.invite.song))) { if (room === r) { r.wish = true; r.has = false; roomSay(); songsWatch(); roomSong(r); } return; }      // this player is made ready when it has come
     if (room !== r || r.started || r.ready || document.hidden) return;      // the player moved on meanwhile
     const at = Date.now(); mine1v1.add(at); readyOn.set(r.d.dir, { ready: at, sha: r.mineSha }); r.ready = true; r.note = ''; r.bothAt = 0; roomSay(); try { await roomWrite(r, { ready: at, here: at }); } catch (e) {} roomTick(); }
 /** Whether the song of the match is on this phone. The moment it is, a player who already tapped Ready up is made ready. */
 async function roomSong(r) {
   if (r.has || r.started || r.asks) return; r.asks = true;
-  try { const has = (await allSongs()).some(x => x.id === r.d.invite.song); if (room !== r) return; if (!has) { r.has = false; r.inLib = !treeWas || !!treeWas.files['songs/' + r.d.invite.song + '/audio.m4a']; }
+  try { const id = r.d.invite.song, has = (await allSongs()).some(x => x.id === id); if (room !== r) return;
+    if (has && !(await soundHere(id))) { if (room !== r) return; r.has = false; r.inLib = true; roomSay(); await soundGet(id); if (room !== r) return; }
+    if (!has) { r.has = false; r.inLib = !treeWas || !!treeWas.files['songs/' + r.d.invite.song + '/audio.m4a']; }
     else { r.has = true; if (r.wish) { r.wish = false; if (!r.ready && !document.hidden) roomReadyTap(); } } roomSay(); } catch (e) {} finally { r.asks = false; }
 }
 const roomLacks = r => r.has !== false ? '' : (r.inLib === false ? 'This song is not in the library yet. It downloads by itself the moment it is.' : 'This song is downloading to your phone.') + (r.wish ? ' You are ready as soon as it is here.' : '');
@@ -4538,13 +4605,13 @@ function rematch(p, d) {
   const yes = () => { soundOn(); r.mine = true; r.said = ''; send({ rm: 1, n: r.round }); draw(); agreed(); };
   const no = said => { const back = r.mine ? 1 : 0; reset(); r.round++; r.said = said; send({ rm: 0, n: r.round, back }); home(); draw(); };
   /** This player has chosen. The other phone answers "go" when it can play that, and only then does either begin. */
-  const pick = (song, key, arms, count, potato) => { soundOn(); r.sent = { song, key, arms, count, potato: !!potato, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }; r.said = ''; r.getting = false; if (!song.pushed) sync(); send({ rm: 'pick', id: r.sent.id, song: song.id, key, arms, count, potato: !!potato }); draw(); };
+  const pick = (song, key, arms, count, potato) => { soundOn(); r.sent = { song, key, arms, count, potato: !!potato, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }; r.said = ''; r.getting = false; if (!song.pushed) sync(); if (!song.decoded) soundSoon(song.id); send({ rm: 'pick', id: r.sent.id, song: song.id, key, arms, count, potato: !!potato }); draw(); };
   const theirPick = async m => {
     if (myPick || !r.choose || typeof m.key !== 'string' || !/^[a-z0-9]{8,20}$/.test(m.id || '') || !/^[A-Za-z0-9_-]{1,64}$/.test(m.song || '')) return;
     if (document.hidden) { r.held = m; return; }      // looked at once this player is back
     const round = r.round, still = () => !moved && !r.gone && r.choose && r.round === round && r.now === m; r.now = m; r.said = '';
     let song = m.song === p.song.id ? p.song : (await allSongs()).find(x => x.id === m.song); if (!still()) return;
-    if (!song) {      // just added by the other player: it is fetched now
+    if (!song || !(song.decoded || await soundHere(m.song))) {      // just added by the other player, or not kept on this phone: it is fetched now
       r.getting = true; send({ rm: 'getting' }); draw(); song = await bringSong(m.song, still); if (!still()) return; r.getting = false;
       if (song && document.hidden) { r.held = m; return; } }
     if (!song || !(((song.levels || {}).levels || {})[diffOf(m.key)] || []).length) { r.said = 'The song ' + d.oppName + ' chose is not on this phone yet.'; send({ rm: 'nosong' }); return draw(); }
@@ -4594,7 +4661,7 @@ function rematch(p, d) {
 // right and one on the left, and what is thrown off someone's right side comes in on the left side of whoever sits there. The host's phone is linked to
 // each other phone, passes on what they say to each other, plays the bots, and says at the end who came where. In the library an invite is a folder,
 // parties/<host>.<player>[.<player>].<id>/, with the same kinds of files as a 1v1. A match with a bot in it is practice: nothing of it is written down.
-let partyOn = localStorage.partyMode === '1';
+let partyOn = false; localStorage.removeItem('partyMode');      // the 1v1 screen always opens on its 1v1 side (see enterDuels)
 const MODE_TEXT = [
   ['duelNew', 'Traditional', 'You pick the song. Both play it at the same time. Highest score wins, and the match ends early if someone dies.', 'Three of you play the same song at the same time. Highest score wins. If someone dies, the other two play on.'],
   ['duelBattle', 'Battle', 'The same match, with attacks. Bars come down through the song: jerk your phone in time to make the other player\'s game harder.', 'The same match, with attacks. Each one you earn waits on both sides of your screen: tap the left or the right one to choose who gets it.'],
@@ -4606,7 +4673,7 @@ function partyShow() {
   for (const [id, name, two, three] of MODE_TEXT) $(id).innerHTML = `<b>${name} ${v}</b><small>${partyOn ? three : two}</small>`;
 }
 /** Which side of the toggle the 1v1 screen shows. */
-const partySide = on => { partyOn = !!on; localStorage.partyMode = partyOn ? '1' : ''; partyShow(); };
+const partySide = on => { partyOn = !!on; partyShow(); };
 $('partyMode').onclick = () => { $('duelNote').textContent = ''; partySide(!partyOn); duelsShow(); };
 partyShow();
 const andList = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
@@ -4927,11 +4994,11 @@ function partyAgain(p, d) {
     play = null; duelNext = next; if (!alone) duelLoading = next; if (d.host) partySend(next, { rm: 'start', id: o.id }); startPlay(o.song, diffOf(o.key)); };
   const agreed = () => { if (d.host && r.mine && people.every(s => r.votes.has(s.i)) && !r.choose) { r.choose = true; send({ rm: 'set', n: r.round }); draw(); } };
   const no = () => { reset(); r.round++; r.said = ''; send({ rm: 0, n: r.round }); home(); draw(); };
-  const pick = (song, key, arms, count, potato) => { soundOn(); const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), o = { id, song, key, arms: arms || [], count: count || 0, potato: !!potato }; if (alone) return start(o); r.sent = o; r.going.clear(); r.said = ''; if (!song.pushed) sync(); send({ rm: 'pick', id, song: song.id, key, arms: o.arms, count: o.count, potato: o.potato }); draw(); };
+  const pick = (song, key, arms, count, potato) => { soundOn(); const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), o = { id, song, key, arms: arms || [], count: count || 0, potato: !!potato }; if (alone) return start(o); r.sent = o; r.going.clear(); r.said = ''; if (!song.pushed) sync(); if (!song.decoded) soundSoon(song.id); send({ rm: 'pick', id, song: song.id, key, arms: o.arms, count: o.count, potato: o.potato }); draw(); };
   const theirs = async m => {
     if (!r.choose || typeof m.key !== 'string' || !/^[a-z0-9]{8,20}$/.test(m.id || '') || !/^[A-Za-z0-9_-]{1,64}$/.test(m.song || '')) return; if (document.hidden) { r.held = m; return; }
     const round = r.round, still = () => !moved && !r.gone && r.choose && r.round === round && r.now === m; r.now = m; let song = m.song === p.song.id ? p.song : (await allSongs()).find(x => x.id === m.song); if (!still()) return;
-    if (!song) { r.getting = 'Downloading the song ' + d.seats[0].name + ' chose'; draw(); song = await bringSong(m.song, still); if (!still()) return; r.getting = ''; }
+    if (!song || !(song.decoded || await soundHere(m.song))) { r.getting = 'Downloading the song ' + d.seats[0].name + ' chose'; draw(); song = await bringSong(m.song, still); if (!still()) return; r.getting = ''; }
     if (!song || !(((song.levels || {}).levels || {})[diffOf(m.key)] || []).length) { send({ rm: 'nosong', id: m.id }, 0); r.said = 'The song ' + d.seats[0].name + ' chose is not on this phone yet.'; return draw(); }
     r.sent = { id: m.id, song, key: m.key, arms: armsOf(m.arms), count: Math.max(0, Math.min(ATK_MOST, Math.round(+m.count) || 0)), potato: m.potato === true }; send({ rm: 'go', id: m.id }, 0); draw(); };
   r.hear = m => { if (moved || r.gone) return; const s = d.seats[m.f];
@@ -5270,6 +5337,9 @@ const pickFrom = (title, choices, now, picked) => {
   $('sortList').innerHTML = choices.map(([v, words]) => `<button data-v="${esc(v)}"${v === now ? ' class="on"' : ''}>${esc(words)}</button>`).join('');
   sorter(true); $('sortList').scrollTop = 0;
 };
+const KEEP_WORDS = { 15: 'Last 15 played', 30: 'Last 30 played', 50: 'Last 50 played', all: 'All songs' };
+const keepShow = () => { $('keepSet').textContent = KEEP_WORDS[localStorage.keepSongs] || KEEP_WORDS[KEEP_SONGS]; };
+$('keepSet').onclick = () => pickFrom('Songs kept', ['15', '30', '50', 'all'].map(k => [k, KEEP_WORDS[k]]), KEEP_WORDS[localStorage.keepSongs] ? localStorage.keepSongs : String(KEEP_SONGS), v => { localStorage.keepSongs = v; soundsDue = true; keepShow(); songsWatch(); });
 $('genreBtn').onclick = ev => {
   ev.preventDefault();
   pickFrom('Sort', [...$('genre').options].map(o => [o.value, o.textContent]), $('genre').value, v => { $('genre').value = v; localStorage.genre = v; listSongs(); });
@@ -5395,7 +5465,7 @@ const motionShow = () => {
   $('motionBar').style.width = Math.min(100, motionNow / JERK * 55) + '%'; motionNow *= 0.6;
 };
 $('motionAsk').onclick = () => { const D = window.DeviceMotionEvent; D.requestPermission().then(r => { if (r === 'granted') window.addEventListener('devicemotion', onMotion); else $('motionNote').textContent = 'The iPhone said no. To change that, clear this site\'s data in the iPhone\'s Settings, then open the game again.'; }).catch(() => {}); };
-$('openSettings').onclick = () => {
+$('openSettings').onclick = () => { keepShow();
   motionPeak = 0; clearInterval(motionTimer); motionTimer = setInterval(motionShow, 120); setTimeout(motionShow, 0);
   showProud();
   $('rebuildAll').closest('.set').style.display = boss() ? '' : 'none';     // Cobra only
