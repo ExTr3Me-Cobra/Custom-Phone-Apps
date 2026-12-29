@@ -185,6 +185,10 @@
   .diff .mini { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; vertical-align: -3px; margin-right: 4px; background: #1c2a22; }
   #game { padding: 0; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  #eyeBar { position: absolute; left: 8px; right: 8px; top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 152px); z-index: 2; display: flex; justify-content: center; align-items: center; gap: 8px; pointer-events: none; } #eyeBar[hidden] { display: none; }
+  #eyeWho { display: flex; align-items: center; gap: 7px; height: 32px; box-sizing: border-box; padding: 0 12px 0 4px; border-radius: 16px; background: rgba(0,0,0,.72); font-size: 13px; white-space: nowrap; } #eyeWho img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; } #eyeWho b { display: inline-block; max-width: 84px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+  #eyeBar button { pointer-events: auto; width: auto; margin: 0; } #eyeBar button[hidden] { display: none; } #eyeNext { height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; background: rgba(0,0,0,.72); color: #fff; border: 1.5px solid rgba(255,255,255,.55); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #eyeOut { position: absolute; right: 0; top: -138px; width: 44px !important; height: 44px; padding: 0; border-radius: 50%; font-size: 20px; background: rgba(255,255,255,.14); color: #fff; }
   #shade { position: absolute; inset: 0; background: rgba(10,15,12,.97); display: none; flex-direction: column; align-items: center;
     justify-content: center; padding: 28px; text-align: center; gap: 8px; overflow-y: auto; }
   #shade.on { display: flex; }
@@ -557,6 +561,7 @@
     <div id="lineSetSlide"><label style="display:block;margin:12px 0 2px">Thickness: <span id="lineSetV"></span></label><input type="range" id="lineSetThick" min="1" max="12" step="1"></div>
   </div>
   <button id="lineDone" hidden style="position:absolute;left:16px;right:16px;width:auto;margin:0;box-shadow:0 0 0 6px #0b120e;bottom:calc(16px + var(--safe-bottom, env(safe-area-inset-bottom)));z-index:3">Done</button>
+  <div id="eyeBar" hidden><div id="eyeWho"></div><button id="eyeNext"></button><button id="eyeOut" aria-label="Stop watching">✕</button></div>
   <div id="shade"></div>
   <div id="gameFire" class="fireMark"></div>
 </div>
@@ -708,7 +713,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 197;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 198;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2170,15 +2175,15 @@ function blastSound(ring, at, secs) {
     n.buffer = b; low.type = 'lowpass'; low.frequency.value = 1100; nv.gain.value = 0.28; n.connect(low); low.connect(nv); nv.connect(ctx.destination); n.start(at);
   } catch (e) {}
 }
-/** Starts (or carries on) the sound so that song time [fromMs] comes after a short run-up. */
-function begin(fromMs) {
+/** Starts (or carries on) the sound so that song time [fromMs] comes after a short run-up. [join]: at once instead, in the middle of a song that began at that moment of the sound clock. */
+function begin(fromMs, join) {
   const p = play;
   const src = ctx.createBufferSource(); src.buffer = p.climb ? climbSound.sound : p.rate === 1 ? p.song.decoded : p.song.fast;
   // The music goes through a filter (wide open) and its volume, so a mistake can dull and dip it for a moment (see stumble).
   const vol = ctx.createGain(), dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 20000; dull.Q.value = 0.5;
   vol.gain.value = p.song.vol || 1; src.connect(dull); dull.connect(vol); vol.connect(ctx.destination); p.vol = vol; p.dull = dull;
-  p.counting = fromMs <= 0;            // a fresh start gets the count; carrying on after a pause only a short run-up
-  const at = ctx.currentTime + (p.counting ? COUNT_MS : LEAD_MS) / 1000, from = Math.max(0, fromMs) / 1000 / p.rate;
+  p.counting = fromMs <= 0 && join == null;            // a fresh start gets the count; carrying on after a pause only a short run-up
+  const at = join != null ? Math.max(join, ctx.currentTime + 0.05) : ctx.currentTime + (p.counting ? COUNT_MS : LEAD_MS) / 1000, from = join != null ? at - join : Math.max(0, fromMs) / 1000 / p.rate;
   src.start(at, from);
   p.source = src; p.startAt = at - from; p.soundAt = at; p.readFrom = performance.now() + 500; p.movedAt = 0;
   // A hum too quiet to hear keeps the sound output awake through the count and the song, so what it says of its delay is current.
@@ -2760,7 +2765,7 @@ function draw(p, now) {
     }
   }
   if (p.climb) { const v = p.climb.speed(now); g.textAlign = 'left'; g.font = '800 24px -apple-system,Roboto,sans-serif'; g.fillStyle = hsv(140 - 140 * (v - 1) / (CLIMB_TOP - 1), 0.72, 1); g.fillText(v.toFixed(1) + 'x', 16, y0 + 45); g.textAlign = 'center'; }      // how fast the song goes now
-  g.fillStyle = WHITE(0.8); g.fillRect(W - 34, y0 + 26, 5, 20); g.fillRect(W - 24, y0 + 26, 5, 20);
+  if (!p.watch) { g.fillStyle = WHITE(0.8); g.fillRect(W - 34, y0 + 26, 5, 20); g.fillRect(W - 24, y0 + 26, 5, 20); }
 
   // 3, 2, 1 in silence, one a second; the song starts from its beginning when the count is over.
   const left = p.startAt - ctx.currentTime;
@@ -2894,6 +2899,7 @@ canvas.addEventListener('pointerdown', ev => {
   const p = play; if (!p || p.paused || p.over) return;
   try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
   if (ev.clientY < safeTop + 70 && ev.clientX > W - 70) { pause(); return; }
+  if (p.eyes) eyeTouch(p, 0, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev));      // someone is watching
   if (potGrab(p, ev)) return;
   if (stockTap(p, ev.clientX, ev.clientY, songNow())) return;
   const now = touchTime(ev), e = p.engine;      // judged by when the finger landed
@@ -2903,6 +2909,7 @@ canvas.addEventListener('pointerdown', ev => {
 });
 canvas.addEventListener('pointermove', ev => {
   const p = play; if (!p || p.paused || p.over) return;
+  if (p.eyes) eyeTouch(p, 1, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev));
   if (p.pot && p.pot.id === ev.pointerId) return potDrag(p, ev);
   // A slide only follows a finger that stays on the perfect line: within about a key's height of it.
   const reach = Math.max(Math.min(H * 0.12, W / LANES * 1.2) * 0.9, 56);
@@ -2911,10 +2918,10 @@ canvas.addEventListener('pointermove', ev => {
   p.engine.drag(ev.pointerId, onLine ? laneOf(flipOf(p, songNow()) < 0 ? W - ev.clientX : ev.clientX - swayOf(p, songNow())) : -1, now);
   p.engine.wiggle(ev.pointerId, ev.clientX, now);
 });
-for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && p.pot && p.pot.id === ev.pointerId) return potThrow(p, ev, type === 'pointercancel'); if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, touchTime(ev)); });
+for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && p.eyes && !p.over) eyeTouch(p, 2, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev)); if (p && p.pot && p.pot.id === ev.pointerId) return potThrow(p, ev, type === 'pointercancel'); if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, touchTime(ev)); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (play && play.duel && play.duel.again && play.duel.again.on) play.duel.again.on(); return duelWatch(true); } if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) { duelMine('left'); if (play && play.duel && play.duel.again) play.duel.again.off(); } else pause(); allUnready(); });
-addEventListener('pagehide', () => { if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) duelMine('left'); allUnready(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (play && play.duel && play.duel.again && play.duel.again.on) play.duel.again.on(); return duelWatch(true); } if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) { duelMine('left'); partyHide(); if (play && play.duel && play.duel.again) play.duel.again.off(); } else pause(); allUnready(); });
+addEventListener('pagehide', () => { if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) { duelMine('left'); partyHide(true); } allUnready(); });
 
 // ---------------------------------------------------------------- the tutorial
 // Short lessons on a little made-up piano tune: taps, holds, wobbling a hold, and slides.
@@ -4422,7 +4429,7 @@ function duelMine(state) {
 function duelAsk() {
   if ($('shade').classList.contains('on')) return;
   const bot = play && play.duel && play.duel.bot;
-  shade(`<h2>Leave the match?</h2><div class="dim">The song keeps playing. ${bot && !(play.duel.party && play.duel.seats.some(s => s.link)) ? 'This is practice, so nothing is lost by leaving.' : play.duel.party ? play.duel.host ? 'The match runs through your phone, so leaving ends it for everyone, with you in last place.' : 'The other two play on, and you come in behind them.' : 'Leaving counts as a loss.'}</div><button id="go">Keep playing</button><button class="line" id="quit">${bot || play.duel.party ? 'Leave' : 'Leave and lose'}</button>`);
+  shade(`<h2>Leave the match?</h2><div class="dim">The song keeps playing. ${bot && !(play.duel.party && play.duel.seats.some(s => s.link)) ? 'This is practice, so nothing is lost by leaving.' : play.duel.party ? 'The other two play on, and you come in behind them.' : 'Leaving counts as a loss.'}</div><button id="go">Keep playing</button><button class="line" id="quit">${bot || play.duel.party ? 'Leave' : 'Leave and lose'}</button>`);
   $('go').onclick = () => shade(null); $('quit').onclick = () => duelMine('left');
 }
 /** The match is over: both sides, side by side. */
@@ -4657,24 +4664,27 @@ const partyOut = s => s.state === 'dead' || s.state === 'left', foeAt = (d, side
 /** A 1v1v1, from who sits where and the links to their phones. Its [them] stands for both others together, for what a match only has to know of "the other side". */
 function partyMatch(o) {
   const seats = o.who.map((who, i) => { const img = new Image(); img.src = faceOf(who); return { i, who, name: o.names[i], bot: BOTS[who] || null, img, state: 'playing', score: 0, stats: null, link: o.links[i] || null, lastAt: Date.now() }; });
-  const d = { ...o, party: true, seats, me: seats[o.seat], host: o.seat === 0, live: true, bot: seats.some(s => s.bot) ? { party: true } : null, outs: 0, early: [], asked: [], potTop: 0, potAt: null,
+  const d = { ...o, party: true, seats, me: seats[o.seat], host: o.seat === 0, hub: 0, live: true, bot: seats.some(s => s.bot) ? { party: true } : null, outs: 0, early: [], asked: [], potTop: 0, potAt: null,
     them: { get state() { return seats.some(s => s !== d.me && s.state === 'playing') ? 'playing' : 'done'; }, get score() { return Math.max(...seats.filter(s => s !== d.me).map(s => s.score)); } } };
   d.opp = foeAt(d, 'r').who; d.oppName = andList(seats.filter(s => s !== d.me).map(s => s.name));
   for (const s of seats) if (s.link) partyLink(d, s);
   if (seats.some(s => s.link)) d.beat = setInterval(() => partyBeat(d), 250);
+  if (o.seat === 1 && !o.side && o.who.every(w => !BOTS[w])) sideAsk(d);
   return d;
 }
-const partyPut = (s, x) => { try { if (s.link && s.link.ch.readyState === 'open') s.link.ch.send(JSON.stringify(x)); } catch (e) {} };
+const partyPut = (s, x) => { try { if (s.link && !s.gone && s.link.ch.readyState === 'open') s.link.ch.send(JSON.stringify(x)); } catch (e) {} };
 /** On the host's phone: passes a message on to whoever else it is for. [f]: the seat it is from; [t]: the one it is for (none: everyone). */
 function partyRoute(d, x) {
   if (x.pot) { d.potTop = Math.max(d.potTop, +x.pot || 0); d.potAt = x.t; }
-  for (const s of d.seats) if (s.i !== 0 && s.i !== x.f && (x.t == null || x.t === s.i)) s.bot ? s.hear && s.hear(x) : partyPut(s, x);
+  for (const s of d.seats) if (s.i !== d.seat && s.i !== x.f && (x.t == null || x.t === s.i)) s.bot ? s.hear && s.hear(x) : partyPut(s, x);
 }
-function partySend(d, m, to) { const x = { ...m, f: d.seat }; if (to != null) x.t = to; if (d.host) partyRoute(d, x); else partyPut(d.seats[0], x); }
+function partySend(d, m, to) { const x = { ...m, f: d.seat }; if (to != null) x.t = to; if (d.host) partyRoute(d, x); else partyPut(d.seats[d.hub], x); }
 function partyLink(d, s) {
   const { ch, early } = s.link;
-  ch.onmessage = ev => { let x; try { x = JSON.parse(ev.data); } catch (e) { return; } if (!x || typeof x !== 'object') return; s.lastAt = Date.now(); if (x.k) return;
-    if (d.host) { x.f = s.i; partyRoute(d, x); if (x.t != null && x.t !== 0) return; } else if (![0, 1, 2].includes(x.f) || x.f === d.seat) return;
+  ch.onmessage = ev => { let x; try { x = JSON.parse(ev.data); } catch (e) { return; } if (!x || typeof x !== 'object') return; s.lastAt = Date.now(); if (x.k || x.kv) return;
+    if (x.free) { s.gone = true; return void (d.relay && partyRelayed(d)); }
+    if (d.host) { x.f = s.i; partyRoute(d, x); if (x.t != null && x.t !== d.seat) return; } else if (![0, 1, 2].includes(x.f) || x.f === d.seat) return;
+    if (x.sig) return void sideHear(d, x.sig);
     partyHear(d, x); };
   ch.onclose = () => partyLost(d, s);
   for (const data of (early || []).splice(0)) ch.onmessage({ data }); if (ch.readyState === 'closed') setTimeout(() => partyLost(d, s), 0);
@@ -4690,13 +4700,13 @@ function partyBeat(d) {
   if (mine && !d.ended) { partyNow(d); partyPotato(p, d); if (d.host && d.doneAt && now - d.doneAt > 25000) partyFin(p, d); }
 }
 function partyLost(d, s) {
-  if (d.off || d.closed || s.gone) return; s.gone = true;
+  if (d.off || d.closed || s.gone) return; s.gone = true; if (d.relay) return void partyRelayed(d);
   if (d.ended) return void (d.again && d.again.lost(s));
   if (!d.begun) { if (d.host) partyRoute(d, { off: 1, f: s.i }); return partyOff(d, false, s.name + ' lost the connection before the match began.'); }
-  if (d.host) { const x = { left: 1, f: s.i }; partyRoute(d, x); partyGot(d, x); } else partyNoHost(d);
+  const x = { left: 1, f: s.i, lost: 1 }; if (d.host) partyRoute(d, x); partyGot(d, x);
 }
-/** The host's phone is gone, and with it the link to the other player: the places are as they stood. */
-function partyNoHost(d) { const p = play; if (d.ended || !p || p.duel !== d) return; const h = d.seats[0]; if (!partyOut(h)) { h.state = 'left'; h.outAt = ++d.outs; } partyCut(p, d); partyEnd(p, d, partyPlaces(d), h.name + ' left, and the match was running through their phone. The places are as they stood.'); }
+/** The phone that ran the match is gone, and the two that are left cannot reach each other: the places are as they stood. */
+function partyNoHost(d, h) { const p = play; if (d.ended || !p || p.duel !== d) return; partyCut(p, d); partyEnd(p, d, partyPlaces(d), 'The link to the others was lost when ' + h.name + ' left. The places are as they stood.'); }
 /** Whoever is still playing stops here, with the score they have. */
 function partyCut(p, d) { for (const s of d.seats) if (s.state === 'playing') { s.state = 'cut'; s.stats = s === d.me ? duelStats(p) : s.halt ? s.halt() : s.stats || { score: s.score }; s.score = s.stats.score || 0; } p.over = true; stopSound(); }
 /** The place of every seat right now: by score, and whoever is out comes after those who are not, the first one out last. The same score is the same place. */
@@ -4713,12 +4723,12 @@ function partyOff(d, mine, why) {
   showDuels((why || 'You left before the match began.') + ' It was called off, so nothing was counted.' + (d.dir && !d.re ? ' The invite is still here.' : ''));
 }
 function partyClose(d) {
-  if (d.closed) return; d.closed = true; clearInterval(d.beat);
+  if (d.closed || d.relay) return; d.closed = true; clearInterval(d.beat); if (d.side) { const o = d.side; d.side = null; setTimeout(() => { try { o.pc.close(); } catch (e) {} }, 1500); }
   for (const s of d.seats) if (s.link) { const { ch, pc } = s.link; ch.onclose = ch.onmessage = null; setTimeout(() => { try { ch.close(); } catch (e) {} try { if (pc) pc.close(); } catch (e) {} }, 1500); }
 }
 /** Before the song starts: every phone says when it is ready; the host's then deals the attack bars and starts all three together. */
 async function partyLineUp(p, notes, gold) {
-  const d = p.duel, till = async (test, ms) => { const end = Date.now() + ms; while (!test() && Date.now() < end && !d.ended) await new Promise(ok => setTimeout(ok, 50)); };
+  const d = p.duel; d.notes = notes; const till = async (test, ms) => { const end = Date.now() + ms; while (!test() && Date.now() < end && !d.ended) await new Promise(ok => setTimeout(ok, 50)); };
   if (d.host && d.battle && p.engine.tiles.length) d.hands = battleDeal(p, gold, d.arms, d.count, 3);
   if (d.host) for (const s of d.seats) if (s.bot) { partyBot(p, d, s, notes); s.loaded = true; }
   d.wired = true; for (const x of d.early.splice(0)) { partyGot(d, x); if (d.ended) return false; }
@@ -4739,20 +4749,23 @@ const STATS = ['score', 'accuracy', 'stars', 'streak', 'perfect', 'great', 'good
 function partyGot(d, x) {
   const s = d.seats[x.f], p = play; if (!s || d.off) return;
   if (x.rm != null) { if (d.again) d.again.hear(x); else d.asked.push(x); return; }
-  if (x.left) s.gone = true;
+  const hubGone = x.left && x.f === d.hub && !d.host; if (x.left && !(hubGone && !x.lost)) s.gone = true;
   if (d.ended) { if (x.left && d.again) d.again.lost(s); return; }
   if (!p || p.duel !== d) return;
   if (x.off || (x.left && !d.begun)) return partyOff(d, false, s.name + ' left before the match began.');
   if (x.loaded) { if ((+x.rate || 1) !== paceOf(p)) return partyOff(d, true, s.name + ' has a different version of Cobra Keys. All of you need the newest: close it and open it again.'); s.loaded = true; }
   if (x.go && x.f === 0) { const b = Array.isArray(x.bars) && x.bars[d.seat]; if (d.battle && Array.isArray(b) && b.length <= 40) p.engine.strikes = b.filter(k => Array.isArray(k) && Number.isFinite(k[0])).map(k => ({ t: k[0], kind: armsOf([k[1]])[0] || spun(), state: 0, at: 0 })); d.go = true; }
+  if (x.eye != null) { if (d.me.state === 'playing') eyeAsk(d, p, x.f, +x.eye, (m, to) => partySend(d, m, to)); return; }
+  if (x.v) return eyeHear(p, d, x.f, x.v);
+  if (Array.isArray(x.bars) && x.f === d.hub) d.bars = x.bars; if (x.q) s.quick = cleanStats(x.q);
   if (x.atk) battleHit(p, x.atk, x.n, x.pick, x.f);
   if (x.pot) potLand(p, x);
   if (x.s != null && s.state === 'playing') s.score = Math.max(0, +x.s || 0);
-  if (x.fin && x.f === 0 && !d.host) return partyOver(p, d, x);
-  const state = x.dead ? 'dead' : x.left ? 'left' : x.done ? 'done' : x.end ? 'won' : null; if (!state || s.state !== 'playing') return;
+  if (x.fin && x.f === d.hub && !d.host) return partyOver(p, d, x);
+  const state = x.dead ? 'dead' : x.left ? 'left' : x.done ? 'done' : x.end ? 'won' : null; if (!state || s.state !== 'playing') { if (hubGone) partyPass(p, d, x); return; }
   if (x.r) s.stats = cleanStats(x.r); else s.stats = { score: s.score };
   s.score = s.stats.score || 0; s.state = state; if (partyOut(s)) s.outAt = ++d.outs;
-  if (x.left && x.f === 0 && !d.host) return partyNoHost(d);
+  if (hubGone) return partyPass(p, d, x);
   partyCheck(p, d);
 }
 /** After someone stopped: the last one left alive has won, and once nobody plays any more the host's phone settles it. */
@@ -4768,10 +4781,9 @@ function partyCheck(p, d) {
 /** The host's phone says how it ended. */
 function partyFin(p, d, why) { if (d.ended) return; partyCut(p, d); const places = partyPlaces(d); partySend(d, { fin: places, res: d.seats.map(s => ({ st: s.state, r: s.stats })) }); partyEnd(p, d, places, why); }
 function partyOver(p, d, x) {
-  const early = d.me.state === 'playing' && !!(x.res && x.res[0] && ['left', 'dead'].includes(x.res[0].st));
   if (Array.isArray(x.res)) d.seats.forEach((s, i) => { const o = x.res[i] || {}; if (s === d.me) return; if (['dead', 'left', 'done', 'won', 'cut'].includes(o.st)) s.state = o.st; if (o.r) { s.stats = cleanStats(o.r); s.score = s.stats.score || 0; } });
-  if (d.seats[0].state === 'left') d.seats[0].gone = true;
-  partyCut(p, d); const f = x.fin; partyEnd(p, d, Array.isArray(f) && f.length === 3 && f.every(n => [1, 2, 3].includes(n)) ? f : partyPlaces(d), early ? d.seats[0].name + ' left, and the match was running through their phone. The places are as they stood.' : '');
+  for (const s of d.seats) if (s.state === 'left') s.gone = true;
+  partyCut(p, d); const f = x.fin; partyEnd(p, d, Array.isArray(f) && f.length === 3 && f.every(n => [1, 2, 3].includes(n)) ? f : partyPlaces(d), '');
 }
 /** This player's own game ended: played to the end ('done'), no life left ('dead'), or they left ('left'). */
 function partyMine(state) {
@@ -4783,24 +4795,59 @@ function partyMine(state) {
   if (state === 'left') return partyQuit(p, d);
   partySend(d, { [state]: 1, r: d.me.stats }); partyWait(p, d); partyCheck(p, d);
 }
-/** Out of the match for good. The host cannot go without ending it for all. */
-function partyQuit(p, d) { if (d.ended) return; if (d.host) return partyFin(p, d, d.me.state === 'left' ? 'You left the match' : ''); partySend(d, { left: 1, r: d.me.stats }); d.quit = true; partyEnd(p, d, partyPlaces(d), d.me.state === 'left' ? 'You left the match' : 'You left before the other two were done. The places are as they stood.'); }
+/** Out of the match for good, and the others play on. [home]: straight back to the 1v1 screen, with no result shown. */
+function partyQuit(p, d, home) {
+  if (d.ended) return; if (p.eye) eyeShut(p, d); partySend(d, { left: 1, r: d.me.stats, pots: [d.potTop, d.potAt] }); d.quit = true; const linked = d.seats.some(s => s.link && !s.gone);
+  if (d.host && linked) { d.relay = true; setTimeout(() => partyRelayed(d, true), 900000); }      // this phone still passes on what is under way, until the others have a link of their own (or to the end, where they cannot have one)
+  partyEnd(p, d, partyPlaces(d), d.me.state === 'left' ? 'You left the match' + (linked ? '. The others play on' : '') : '', home);
+}
+function partyRelayed(d, over) { if (d.relay && (over || !d.seats.some(s => s.link && !s.gone))) { d.relay = false; for (const s of d.seats) s.gone = true; partyClose(d); } }
+/** The app goes out of view while this player is only waiting or watching. The phone that runs the match hands it on right away. */
+function partyHide(leaving) { const p = play, d = p && p.duel; if (d && d.party && !d.ended && d.begun && d.me.state === 'dead' && (d.host || leaving) && d.seats.some(s => s.link)) partyQuit(p, d, true); }
+// The two guests also link their phones to each other, before the match begins and by way of the host: so the match goes on when the host leaves.
+function sideWire(d, side, ch) { side.ch = ch; side.early = []; ch.onmessage = ev => side.early.push(ev.data); }
+async function sideAsk(d) { try { const pc = new RTCPeerConnection(ICE), side = d.side = { pc }; sideWire(d, side, pc.createDataChannel('side')); await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); if (!d.closed) partySend(d, { sig: { offer: pc.localDescription.sdp } }, 2); } catch (e) {} }
+async function sideHear(d, m) {
+  try {
+    if (m.answer && d.side) return await d.side.pc.setRemoteDescription({ type: 'answer', sdp: m.answer });
+    if (!m.offer || d.side) return; const pc = new RTCPeerConnection(ICE), side = d.side = { pc }; pc.ondatachannel = ev => sideWire(d, side, ev.channel);
+    await pc.setRemoteDescription({ type: 'offer', sdp: m.offer }); await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc); if (!d.closed) partySend(d, { sig: { answer: pc.localDescription.sdp } }, 1);
+  } catch (e) {}
+}
+/** The phone that ran the match has left it. The first one still here takes over: over the link the two have, or, where they have none, by way of the phone that left, which still passes things on. */
+function partyPass(p, d, x) {
+  const old = d.seats[d.hub], o = d.seats.find(s => s !== d.me && s !== old && !s.bot && !s.gone), link = old.link;
+  if (o) {
+    if (d.side && d.side.ch && d.side.ch.readyState === 'open') o.link = d.side;
+    else if (!x.lost && link && link.ch.readyState === 'open') o.link = { via: true, early: [], ch: { get readyState() { return link.ch.readyState; }, send: data => { const m = JSON.parse(data); link.ch.send(JSON.stringify(m.k ? { kv: 1, t: o.i } : { ...m, t: o.i })); }, close() {} } };
+    else return partyNoHost(d, old);
+    const via = o.link.via; if (link) { link.ch.onmessage = ev => { o.link.ch.onmessage({ data: ev.data }); }; link.ch.onclose = via ? () => partyLost(d, o) : null; }      // what the old host still passes on is from the other one
+    if (!via) { d.side = null; setTimeout(() => { try { if (link && link.ch.readyState === 'open') link.ch.send('{"free":1}'); } catch (e) {} }, 1500); }
+  } else if (link) { link.ch.onclose = link.ch.onmessage = null; try { link.ch.send('{"free":1}'); } catch (e) {} }
+  old.gone = true; d.hub = o ? Math.min(o.i, d.seat) : d.seat; d.host = d.hub === d.seat; if (o) { o.lastAt = Date.now(); partyLink(d, o); }
+  if (d.host) {
+    const pots = Array.isArray(x.pots) ? x.pots : []; d.potTop = Math.max(+pots[0] || 0, (d.potN || 0) + (x.lost ? 2 : 0), d.potTop); d.potAt = p.pot ? d.seat : pots[1] == null ? null : +pots[1];
+    for (const s of d.seats) if (s.bot && s.state === 'playing') partyBot(p, d, s, d.notes, true);
+  }
+  partyCheck(p, d);
+}
 /** The screen while the others play on. */
-function partyWait(p, d) {
-  const dead = d.me.state === 'dead', people = d.seats.some(s => s !== d.me && !s.bot && !partyOut(s));
+function partyWait(p, d, why) {
+  if (d.ended) return; const dead = d.me.state === 'dead', on = d.seats.filter(s => s !== d.me && s.state === 'playing');
   shade(`<h2 style="color:${dead ? '#ff6b6b' : '#d7e2dc'}">${dead ? 'You are out' : 'Song complete'}</h2><div class="dim">${dead ? 'The others play on' : 'Waiting for the others to finish'}</div><div id="partyNow" style="width:100%;max-width:340px;margin:16px 0"></div>
-    ${d.host && people ? '<div class="dim" style="line-height:1.4;max-width:320px">The match runs through your phone, so stay here until it is over.</div>' : ''}${dead ? `<button class="line" id="partyLeave">${!people ? 'End the match now' : d.host ? 'Leave and end it for everyone' : 'Leave'}</button>` : ''}`);
-  if (dead) { const at = Date.now(); $('partyLeave').onclick = () => { if (Date.now() - at > 1000) partyQuit(p, d); }; } partyNow(d);
+    ${why ? `<div class="dim" style="line-height:1.4;max-width:320px;color:#ffb37a">${esc(why)}</div>` : ''}${dead ? `${on.length ? '<button id="partyEye">Spectate</button>' : ''}<button class="line" id="partyLeave">Leave</button><div class="dim" style="line-height:1.4;max-width:320px;margin-top:6px">You can also wait on this screen for the result.${d.seats.some(s => s !== d.me && !s.bot && !partyOut(s)) ? ' Leaving does not end the match for the others.' : ''}</div>` : ''}`);
+  if (dead) { const at = d.waitAt = d.waitAt || Date.now(), tap = f => () => { if (Date.now() - at > 1000) f(); }; $('partyLeave').onclick = tap(() => partyQuit(p, d, true)); if ($('partyEye')) $('partyEye').onclick = tap(() => { const at = partyPlaces(d), s = d.seats.filter(s => s !== d.me && s.state === 'playing').sort((a, b) => at[a.i] - at[b.i])[0]; if (s) eyeOpen(p, d, s.i); }); } partyNow(d);
 }
 function partyNow(d) { const box = $('partyNow'); if (!box || d.me.state === 'playing') return; const at = partyPlaces(d);
   box.innerHTML = d.seats.slice().sort((a, b) => at[a.i] - at[b.i] || a.i - b.i).map(s => `<div style="display:flex;align-items:center;gap:12px;padding:7px 0;opacity:${partyOut(s) ? 0.55 : 1}">${medalOf(at[s.i])}<img src="${faceOf(s.who)}" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover"><b style="flex:1;text-align:left">${esc(s === d.me ? 'You' : s.name)}</b><span style="font-variant-numeric:tabular-nums">${s.state === 'dead' ? 'Died' : s.state === 'left' ? 'Left' : s.score.toLocaleString()}</span></div>`).join(''); }
 const medalOf = n => `<span class="place p${n}">${placeWord(n)}</span>`;
 /** The result: all three side by side, first to last. */
-function partyEnd(p, d, places, why) {
-  if (d.ended) return; d.ended = true; p.over = true; stopSound(); const mine = places[d.seat], shared = places.filter(n => n === mine).length > 1, won = mine === 1 && !shared, a = d.me.stats || duelStats(p), left = d.me.state === 'left';
+function partyEnd(p, d, places, why, home) {
+  if (d.ended) return; if (p.eye) eyeShut(p, d); d.ended = true; p.over = true; stopSound(); const mine = places[d.seat], shared = places.filter(n => n === mine).length > 1, won = mine === 1 && !shared, a = d.me.stats || duelStats(p), left = d.me.state === 'left';
   if (!d.bot) logPlay({ duel: 1, party: 1, ...(d.battle ? { battle: 1 } : {}), place: mine, won: won ? true : mine === 1 ? 'draw' : false, vs: foeAt(d, 'r').who, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: d.them.score, ended: d.seats.map(s => s.state).join('/'), by: localStorage.who || '', at: Date.now() });
   if (!d.bot && (d.me.state === 'won' || d.me.state === 'cut') && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }
   if (d.dir) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); setTimeout(() => duelDrop(d.dir), d.host ? 500 : 4000); }
+  if (home) { d.again = { hear() {}, lost() {}, slow: () => false }; shade(null); play = null; partyClose(d); showDuels(); sync(); return; }
   const list = d.seats.slice().sort((x, y) => places[x.i] - places[y.i] || x.i - y.i), N = (v, unit) => v == null ? '·' : v.toLocaleString() + (unit || '');
   const rows = [['Score', 'score'], ['Accuracy', 'accuracy', '%'], ['Stars', 'stars'], ['Streak', 'streak'], ['Perfect', 'perfect'], ['Great', 'great'], ['Good', 'good'], ['Missed', 'missed', '', 1], ['Wrong taps', 'wrong', '', 1], ['Life left', 'life', '%'], ['Song played', 'far', '%']];
   const cells = list.map(s => s.stats || { score: s.score }), who = st => { const n = list.filter(s => s.state === st).sort((x, y) => (y === d.me) - (x === d.me)).map(s => s === d.me ? 'you' : s.name); return n.length ? andList(n) + (st === 'dead' ? ' ran out of life' : ' left') : ''; };
@@ -4821,7 +4868,7 @@ function partyAgain(p, d) {
   const drop = said => { if (r.gone || moved) return; r.gone = true; reset(); r.said = said; send({ rm: 'bye' }); clearInterval(page); partyClose(d); if (picking && picking.again === r) { delete picking.again; shade(null); if (play === p) play = null; $('armsGo').textContent = 'Send invite'; $('pickSay').textContent = said + ' Your pick will be sent as an invite.'; } draw(); };
   const start = o => {
     if (moved) return; moved = true; clearInterval(page); clearInterval(d.beat); d.closed = true; const links = {}; for (const s of d.seats) if (s.link) links[s.i] = { ch: s.link.ch, pc: s.link.pc };
-    const next = partyMatch({ dir: d.dir && d.dir.replace(/[^.]+$/, o.id), re: (d.re || 0) + 1, who: d.who, names: d.names, seat: d.seat, links, song: o.song.id, title: o.song.title, key: o.key, battle: d.battle, arms: o.arms, count: o.count, potato: !!(d.battle && o.potato) });
+    const next = partyMatch({ dir: d.dir && d.dir.replace(/[^.]+$/, o.id), re: (d.re || 0) + 1, who: d.who, names: d.names, seat: d.seat, links, side: d.side, song: o.song.id, title: o.song.title, key: o.key, battle: d.battle, arms: o.arms, count: o.count, potato: !!(d.battle && o.potato) });
     play = null; duelNext = next; if (!alone) duelLoading = next; if (d.host) partySend(next, { rm: 'start', id: o.id }); startPlay(o.song, diffOf(o.key)); };
   const agreed = () => { if (d.host && r.mine && people.every(s => r.votes.has(s.i)) && !r.choose) { r.choose = true; send({ rm: 'set', n: r.round }); draw(); } };
   const no = () => { reset(); r.round++; r.said = ''; send({ rm: 0, n: r.round }); home(); draw(); };
@@ -4862,12 +4909,17 @@ function partyAgain(p, d) {
 }
 // ---- bots, the potato and what the screen shows
 /** A bot in a seat of its own, on the host's phone. It says what a player's phone would say. */
-function partyBot(p, d, s, notes) {
-  const bot = botMake(s.bot, notes, p.keySize, p.engine.goldAt, d.hands ? d.hands[s.i] : [], p.rate, p.diff === 'EXTREME'), stats = () => duelStats({ engine: bot.e }), line = [];
+function partyBot(p, d, s, notes, late) {
+  const bot = botMake(s.bot, notes, p.keySize, p.engine.goldAt, (late ? ((d.bars || [])[s.i] || []).map(k => ({ t: k[0], kind: armsOf([k[1]])[0] || spun(), state: 0, at: 0 })) : d.hands ? d.hands[s.i] : []), p.rate, p.diff === 'EXTREME'), stats = () => duelStats({ engine: bot.e }), line = [];
   bot.climb = p.climb; bot.e.heal = p.engine.heal; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0, near = { engine: bot.e, song: p.song, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }; let done = false, told = 0;
+  if (late) {      // taken over in the middle of the song: it goes on from what it had
+    const e = bot.e, now = songNow(), q = s.quick || {}; for (const t of e.tiles) if (t.t < now + 60) { t.state = MISSED; t.at = -1e6; e.resolved++; } e.first = e.tiles.findIndex(t => t.state === PENDING); if (e.first < 0) e.first = e.tiles.length;
+    Object.assign(e, { score: s.score, perfect: q.perfect || 0, great: q.great || 0, good: q.good || 0, missedTiles: q.missed || 0, wrongTaps: q.wrong || 0, maxCombo: q.streak || 0, life: q.life > 0 ? q.life : 60 });
+    if (e.goldAt != null && e.goldAt < now) bot.goldTry = false; e.strikes.forEach((k, n) => { if (k.t < now) { k.state = 2; bot.tries[n] = false; } }); }
   s.emit = (m, to) => { const x = { ...m, f: s.i }; if (to != null) x.t = to; partyRoute(d, x); if (to == null || to === 0) partyGot(d, x); };
   s.halt = () => { done = true; return stats(); };
   s.hear = m => {
+    if (m.eye != null) return eyeAsk(d, near, m.f, +m.eye, (x, to) => to === d.seat ? partyGot(d, { ...x, f: s.i }) : partyPut(d.seats[to], { ...x, f: s.i, t: to }));
     if (m.pot) bot.pot = { n: m.pot, last: Date.now() + 520, from: Date.now() + 520 + bot.B.see * (0.6 + 0.8 * Math.random()), done: 0 };
     if (m.atk === 'roulette') return void setTimeout(() => { if (!d.ended && SLICES.includes(m.pick)) line.push(m.pick); }, WHEEL + WHEEL_REST);
     if (m.atk === 'bombs') bot.e.bombs = bot.e.bombs.filter(b => b.t > songNow() - 2000).concat(bombs(near, songNow())); else if (ATTACKS[m.atk]) line.push(m.atk); };
@@ -4875,10 +4927,10 @@ function partyBot(p, d, s, notes) {
     const kind = line.shift(); if (kind === 'bombs') return void s.hear({ atk: kind }); if (kind === 'extreme') extreme(near, now);
     const from = now + (kind === 'extreme' ? p.approach : 0); bot.hex = { kind, from, until: from + atkMs(kind, p.rate) }; if (kind === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } };
   const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); if (!d.begun || !p.source || done) return;
-    const now = songNow(); hexStep(now); botStep(bot, now); if (bot.e.life <= 0) { done = true; return s.emit({ dead: 1, r: stats() }); }
+    const now = songNow(); hexStep(now); botStep(bot, now); eyeBot(bot, near, now); if (bot.e.life <= 0) { done = true; return s.emit({ dead: 1, r: stats() }); }
     const back = botPotato(bot, now, Date.now()); if (back) { const [m, to] = partyAim(d, s.i, back); s.emit(m, to); }
     for (const m of bot.sent.splice(0)) { const on = d.seats.filter(o => o !== s && o.state === 'playing'), top = on.slice().sort((a, b) => b.score - a.score)[0]; if (on.length) s.emit(m, (Math.random() < 0.4 ? top : on[Math.floor(Math.random() * on.length)]).i); }      // a little more often at whoever leads
-    if (now > end) { done = true; s.emit({ done: 1, r: stats() }); } else if (Date.now() - told > 200) { told = Date.now(); s.emit({ s: bot.e.score }); } }, 25);
+    if (now > end) { done = true; s.emit({ done: 1, r: stats() }); } else if (Date.now() - told > 200) { told = Date.now(); s.emit(told - (s.quickAt || 0) > 1000 ? (s.quickAt = told, { s: bot.e.score, q: stats() }) : { s: bot.e.score }); } }, 25);
 }
 /** Where a potato thrown by seat [from] goes: to whoever is on the side it flew to (one thrown up or down goes to the side it leaned to, or lay on), or, if that one is out, to
  *  the other. It comes in on the side its thrower is on. Gives the message, and the seat it is for. */
@@ -4917,6 +4969,115 @@ function drawParty(p, y0, clock) {
     placeBadge(at[s.i], x, y0 + 72, 0.6 * pop(s.i), F);
     g.font = F(700, 11); g.lineWidth = 3; g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.75)'; const name = s.name.replace(/ Bot$/, ''); g.strokeText(name, x, y + 38, 66); g.fillStyle = '#fff'; g.fillText(name, x, y + 38, 66);
   }
+}
+// ---- watching another player's game after one's own is over
+// Nothing is filmed: the phone (or the bot) that is watched says twenty times a second what changed on its board, and where its fingers are, and the
+// watching phone draws that with the song running, a good third of a second behind. Every moment is told in the song's own time, places on the screen as shares of it.
+const EYE_MS = 50, EYE_LAG = 400;
+const eyeY = (p, y) => { const line = H * p.line; return +(y <= line ? y / line : 1 + (y - line) / (H - line)).toFixed(4); }, eyeYback = (p, y) => { const line = H * p.line; return y <= 1 ? y * line : line + (y - 1) * (H - line); };      // the line may sit elsewhere on the other phone
+/** A finger on the board of someone who is being watched. [how]: 0 it lands, 1 it moves, 2 it is lifted. */
+function eyeTouch(p, how, id, x, y, now) {
+  const q = p.eyes; if (!q) return; const was = q.at.get(id), t = performance.now(); if (how === 1 && (!was || t - was.t < 25 || Math.hypot(x - was.x, y - was.y) < 2)) return; if (how === 2 && !was) return;
+  if (how === 2) q.at.delete(id); else q.at.set(id, { t, x, y }); q.touch.push([how, id, +(x / W).toFixed(4), eyeY(p, y), Math.round(now)]); if (q.touch.length > 400) q.touch.shift();
+}
+/** Seat [from] wants to see the game of [src] (this player's own, or a bot's), or no longer does. It says so again every second; without that the sending stops. */
+function eyeAsk(d, src, from, on, send) {
+  let q = src.eyes; if (!on) { if (q) q.who.delete(from); return; }
+  if (!q) { q = src.eyes = { who: new Map(), at: new Map(), touch: [], timer: 0 }; q.timer = setInterval(() => {
+    const t = Date.now(); for (const [who, at] of q.who) if (t - at > 4000) q.who.delete(who);
+    if (d.ended || src.over || !q.who.size) { clearInterval(q.timer); src.eyes = null; return; }
+    const v = eyePack(src, q); for (const who of q.who.keys()) send({ v }, who); }, EYE_MS); }
+  if (on === 2 || !q.who.has(from)) { q.sent = {}; q.ids = new Map(); q.next = 1; q.times = new Map(); q.spark = src.engine.sparks.length; }
+  q.who.set(from, Date.now());
+}
+/** What changed on a board since the last time it was told. */
+function eyePack(p, q) {
+  const e = p.engine, now = songNow(), clock = performance.now(), rate = p.rate || 1, v = { t: Math.round(now) }, R = n => n == null ? null : Math.round(n), set = (k, x) => { const s = JSON.stringify(x); if (q.sent[k] !== s) { q.sent[k] = s; v[k] = x; } };
+  const T = c => { if (c == null || !Number.isFinite(c)) return null; if (!q.times.has(c)) { if (q.times.size > 300) q.times.clear(); q.times.set(c, Math.round(now + (c - clock) * rate)); } return q.times.get(c); };      // a moment of this phone's clock, in the song's time
+  set('e', [e.score, e.combo, e.mult, Math.round(e.life), e.lastJudge, R(e.lastJudgeAt)]); set('b', [e.boostUntil, e.boostFrom, e.goldAt, e.goldState, e.goldUntil, e.goldFrom, e.tinyFrom, e.tinyUntil].map(R));
+  set('f', FIVE.map(l => [R(e.flashAt[l]), e.flashBad[l] ? 1 : 0])); set('k', e.strikes.map(s => [R(s.t), s.kind, s.state, R(s.at)]));
+  set('h', p.hex ? [p.hex.kind, R(p.hex.from), R(p.hex.until), p.hex.way || 1] : 0); set('o', p.wide ? [R(p.wide.from), R(p.wide.until)] : 0); set('w', p.wheel ? [p.wheel.pick, R(p.wheel.from), R(p.wheel.stop), R(p.wheel.until)] : 0);
+  set('s', (p.stock || []).map(a => a.kind)); set('c', ['l', 'r'].map(k => (p.cools || {})[k]).map(c => c ? [R(c.from), R(c.until)] : 0)); set('a', p.earned ? [p.earned.kind, T(p.earned.at)] : 0); set('x', T(p.extremeAt));
+  set('z', ['l', 'r'].map(k => (p.shots || {})[k]).map(s => s ? [s.kind, s.to, +(s.x / W).toFixed(3), eyeY(p, s.y), T(s.at), T(s.until), s.pick || 0, T(s.landsAt), s === p.shot ? 1 : 0] : 0));
+  const o = p.pot; set('p', o ? [o.state, +(o.x / W).toFixed(4), eyeY(p, o.y), +o.turn.toFixed(2), T(o.at), (o.pops || []).map(n => [T(n.at), n.by, Math.round(n.x)])] : 0);
+  const end = now + p.approach + 4500 * rate, seen = new Set(), out = [], one = (t, sort) => {
+    let had = q.ids.get(t); if (!had) q.ids.set(t, had = { id: q.next++, s: '' }); seen.add(t);
+    const x = [Math.round(t.t * 10) / 10, t.lane, Math.round(t.hold), t.to, t.state, R(t.at), Math.round(t.held || 0), t.crossed || 0, (t.ex ? 1 : 0) + (t.extra ? 2 : 0) + (t.dead ? 4 : 0), sort, Math.round((t.wiggleRate || 0) * 10) / 10, R(t.wiggleAt), t.shape == null ? -1 : t.shape], s = x.join(); if (s !== had.s) { had.s = s; out.push([had.id, ...x]); } };
+  for (let i = e.first; i < e.tiles.length && e.tiles[i].t < end; i++) one(e.tiles[i], 0);
+  for (const t of e.bombs) if (t.t > now - 2000) one(t, 1); if (p.hex) for (const t of p.hex.decoys || []) if (t.t > now - 2000 && t.t < end) one(t, 2);
+  for (const [t, had] of q.ids) if (!seen.has(t)) { q.ids.delete(t); if (t.t > now) out.push([had.id]); }      // what went by is let go of by the other phone itself
+  if (out.length) v.n = out; if (q.spark < e.sparks.length) { v.g = e.sparks.slice(q.spark).slice(-12); q.spark = e.sparks.length; } if (q.touch.length) v.u = q.touch.splice(0);
+  return v;
+}
+/** Starts watching seat [i]. */
+function eyeOpen(p, d, i) {
+  const s = d.seats[i], back = why => { eyeShut(p, d); partyWait(p, d, why); }; if (d.ended || p.eye && p.eye.i === i) return; if (!s || s.state !== 'playing') return partyWait(p, d);
+  const old = p.eye; if (old) partySend(d, { eye: 0 }, old.i);
+  const w = p.eye = { i, s, queue: [], fingers: [], down: new Map(), newest: null, low: 1e9, lowAt: 0, heard: performance.now(), sound: !!(old && old.sound), on: false };
+  const duel = Object.create(d); Object.assign(duel, { seat: i, me: Object.assign(Object.create(s), { score: s.score }), shownAt: null, note: '' });
+  const v = w.v = { watch: true, duel, tiles: new Map(), hex: null }; for (const k of ['song', 'diff', 'rate', 'climb', 'keySize', 'beats', 'bar', 'theme', 'approach', 'line', 'totalMs']) v[k] = p[k];
+  v.engine = new Engine([], p.keySize, p.rate, p.diff === 'EXTREME'); v.bursts = []; v.seen = 0; v.stock = [];
+  partySend(d, { eye: 2 }, i); clearInterval(p.eyeBeat);
+  p.eyeBeat = setInterval(() => { if (play !== p || p.eye !== w || d.ended) return eyeShut(p, d); if (ctx.state !== 'running') Promise.resolve(ctx.resume()).catch(() => {});
+    if (s.state !== 'playing') { const o = d.seats.find(o => o !== d.me && o !== s && o.state === 'playing'); return o ? eyeOpen(p, d, o.i) : back(); }
+    if (performance.now() - w.heard > 6000) return back(w.on ? 'The view of ' + s.name + ' was lost.' : s.name + ' could not be shown. They may need the newest version of the game.');
+    partySend(d, { eye: 1 }, i); }, 1000);
+  shade(`<h2>Spectate</h2><div class="dim">Getting the view of ${esc(s.name)}</div>`);
+}
+function eyeShut(p, d) { const w = p.eye; clearInterval(p.eyeBeat); if (!w) return; p.eye = null; $('eyeBar').hidden = true; if (!d.ended) partySend(d, { eye: 0 }, w.i); if (play === p) stopSound(); }
+/** The song's clock is set so that this phone shows, and plays, what came in a moment ago; and the music starts from there. */
+function eyeSync(p, w, lag) { const ahead = songNow() - (w.newest - lag * p.rate); p.startAt += ahead / 1000 / p.rate; stopSound(); begin(0, p.startAt); w.low = 1e9; w.lowAt = performance.now(); }
+/** News of the board that is being watched. */
+function eyeHear(p, d, from, v) {
+  const w = p.eye; if (!w || w.i !== from || !v || !Number.isFinite(v.t)) return; const clock = performance.now(); w.heard = clock; if (w.newest != null && v.t < w.newest) return; w.newest = v.t; w.queue.push(v);
+  for (const [how, id, x, y, t] of Array.isArray(v.u) ? v.u : []) { if (![x, y, t].every(Number.isFinite)) continue; let f = w.down.get(id); if (how === 0) { f = { pts: [], up: null }; w.fingers.push(f); w.down.set(id, f); } if (!f) continue; if (how < 2 || !f.pts.length) f.pts.push([t, x, y]); if (how === 2) { f.pts.push([t, x, y]); f.up = t; w.down.delete(id); } }
+  if (!w.sound) { w.sound = true; eyeSync(p, w, EYE_LAG); }
+  w.low = Math.min(w.low, (v.t - songNow()) / p.rate); if (clock - w.lowAt > 2500) { if (w.low < 30 || w.low > 1500) eyeSync(p, w, w.low < 30 ? EYE_LAG + 200 : EYE_LAG); else { w.low = 1e9; w.lowAt = clock; } }      // it ran dry, or fell far behind
+  if (!w.on) { w.on = true; shade(null); eyeBar(p, d); requestAnimationFrame(function step() { if (play !== p || p.eye !== w || d.ended) return; eyeFrame(p, w); requestAnimationFrame(step); }); }
+}
+function eyeBar(p, d) {
+  const w = p.eye, o = d.seats.find(o => o !== d.me && o !== w.s && o.state === 'playing'), bar = $('eyeBar'); bar.hidden = false; $('eyeWho').innerHTML = `<img src="${faceOf(w.s.who)}" alt=""><span>Watching <b>${esc(w.s.name)}</b></span>`;
+  $('eyeNext').hidden = !o; if (o) { $('eyeNext').textContent = 'Switch to ' + o.name; $('eyeNext').onclick = () => eyeOpen(p, d, o.i); } $('eyeOut').onclick = () => { eyeShut(p, d); partyWait(p, d); };
+}
+function eyeFrame(p, w) {
+  const now = Math.min(songNow(), w.newest + 80), clock = performance.now(), v = w.v; while (w.queue.length && w.queue[0].t <= now) eyeTake(v, w.queue.shift(), now, clock);
+  v.duel.outs = 0; draw(v, now); g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // The fingers of whoever is watched: white circles, with a ring where one comes down.
+  w.fingers = w.fingers.filter(f => f.up == null || now - f.up < 260 * p.rate);
+  for (const f of w.fingers) {
+    const P = f.pts; if (P[0][0] > now) continue; while (P.length > 1 && P[1][0] <= now) { f.from = f.from || P[0]; P.shift(); } const a = P[0], b = P[1], k = b && b[0] > a[0] ? (now - a[0]) / (b[0] - a[0]) : 0, near = k && b[0] - a[0] < 120 * p.rate, x = (a[1] + (near ? (b[1] - a[1]) * k : 0)) * W, y = eyeYback(v, a[2] + (near ? (b[2] - a[2]) * k : 0));
+    const age = (now - (f.from || a)[0]) / p.rate, gone = f.up != null && now > f.up ? (now - f.up) / 260 / p.rate : 0, land = Math.max(0, 1 - age / 260); g.globalAlpha = 1 - gone;
+    g.fillStyle = `rgba(255,255,255,${0.38 + 0.3 * land})`; circle(x, y, 23 + 5 * land); g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 6; circle(x, y, 26, true); g.strokeStyle = '#fff'; g.lineWidth = 3; circle(x, y, 26, true);
+    if (land) { const s = (f.from || a); g.globalAlpha = land * (1 - gone); g.lineWidth = 3; circle(s[1] * W, eyeYback(v, s[2]), 26 + 34 * (1 - land), true); } g.globalAlpha = 1;
+  }
+}
+/** Takes over what changed. */
+function eyeTake(v, m, now, clock) {
+  const e = v.engine, C = t => t == null ? null : clock + (t - now) / v.rate, big = t => t == null ? -1e9 : t, own = (k, x) => typeof x === 'string' && Object.prototype.hasOwnProperty.call(k, x);
+  if (m.e) { [e.score, e.combo, e.mult, e.life, e.lastJudge, e.lastJudgeAt] = m.e; } if (m.b) { [e.boostUntil, e.boostFrom, e.goldAt, e.goldState, e.goldUntil, e.goldFrom, e.tinyFrom, e.tinyUntil] = m.b; }
+  if (m.f) FIVE.forEach((l, i) => { const f = m.f[i] || []; e.flashAt[l] = big(f[0]); e.flashBad[l] = !!f[1]; }); if (m.k) e.strikes = m.k.filter(s => own(ATTACKS, s[1])).map(([t, kind, state, at]) => ({ t, kind, state, at }));
+  if (m.h != null) { const [kind, from, until, way] = m.h || [], had = v.hex; v.hex = own(ATTACKS, kind) ? { kind, from, until, way, decoys: [] } : null;
+    if (v.hex && (kind === 'muffle' || kind === 'flash') && !(had && had.from === from) && play.dull) { const t = ctx.currentTime, s = ms => ms / 1000 / v.rate, off = t + s(until - now); play.wet = kind === 'flash' ? { on: t, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on: t, off, in: 0.4, out: 0.6, low: 420 }; if (off > t + 0.7) try { sink(play); } catch (err) {} } }      // what they hear changes too
+  if (m.o != null) v.wide = m.o ? { from: m.o[0], until: m.o[1] } : null; if (m.w != null) v.wheel = m.w && SLICES.includes(m.w[0]) ? { pick: m.w[0], from: m.w[1], stop: m.w[2], until: m.w[3] } : null;
+  if (m.s) v.stock = m.s.filter(k => own(ATTACKS, k)).map(kind => ({ kind })); if (m.c) { v.cools = {}; m.c.forEach((c, i) => { if (c) v.cools['lr'[i]] = { from: c[0], until: c[1] }; }); }
+  if (m.a != null) v.earned = m.a && own(ATTACKS, m.a[0]) ? { kind: m.a[0], at: C(m.a[1]) } : null; if ('x' in m) v.extremeAt = C(m.x);
+  if (m.z) { v.shots = {}; v.shot = null; m.z.forEach((s, i) => { if (!s || !own(ATTACKS, s[0])) return; const o = v.shots['lr'[i]] = { side: 'lr'[i], kind: s[0], to: s[1], x: s[2] * W, y: eyeYback(v, s[3]), at: C(s[4]), until: C(s[5]), pick: own(ATTACKS, s[6]) ? s[6] : null, landsAt: C(s[7]) }; if (s[8]) v.shot = o; }); }
+  if (m.p != null) v.pot = m.p ? { state: m.p[0], x: m.p[1] * W, y: eyeYback(v, m.p[2]), turn: m.p[3], at: C(m.p[4]), pops: (m.p[5] || []).map(o => ({ at: C(o[0]), by: +o[1] || 0, x: +o[2] || 0 })) } : null;
+  if (m.g) e.sparks.push(...m.g);
+  if (m.n) for (const [id, t, lane, hold, to, state, at, held, crossed, flags, sort, wiggleRate, wiggleAt, shape] of m.n) {
+    if (t == null) { v.tiles.delete(id); continue; } if (!FIVE.includes(lane) || !FIVE.includes(to)) continue; const slide = to !== lane;
+    v.tiles.set(id, { t, lane, hold, to, state, at, held, crossed, slide, path: slide ? lanesTo(e.lanes, lane, to) : [lane], ex: !!(flags & 1), extra: !!(flags & 2), dead: !!(flags & 4), bomb: sort === 1, sort, wiggleRate, wiggleAt, shape: shape < 0 ? null : shape }); }
+  for (const [id, t] of v.tiles) if (t.t + t.hold + 2500 < now) v.tiles.delete(id);
+  const all = [...v.tiles.values()].sort((a, b) => a.t - b.t); e.tiles = all.filter(t => !t.sort); e.bombs = all.filter(t => t.sort === 1); if (v.hex) v.hex.decoys = all.filter(t => t.sort === 2);
+}
+/** A bot has no fingers to be seen, so it is given some: on the tile it just hit, for as long as it holds it, along its slides; and a potato lies on its board while it has one. */
+function eyeBot(bot, src, now) {
+  const e = bot.e, q = src.eyes; src.hex = bot.hex; if (bot.hex && !bot.hex.way) { bot.hex.way = Math.random() < 0.5 ? -1 : 1; if (bot.hex.kind === 'ghosts') bot.hex.decoys = decoys(src, bot.hex.from, bot.hex.until); } src.stock = bot.stock.map(m => ({ kind: m.atk }));
+  const o = bot.pot; if (!o) src.pot = null; else { if (!src.pot || src.pot.n !== o.n) src.pot = { n: o.n, state: 'lie', x: W * (0.25 + 0.5 * Math.random()), y: potBand(src)[0], turn: 0, at: performance.now(), pops: [] }; }
+  if (!q) return; const y = H * src.line, X = l => laneX(l, openOf(src, now)) + laneWide(l, openOf(src, now)) / 2, held = q.held || (q.held = new Map());
+  for (let i = e.first; i < e.tiles.length; i++) { const t = e.tiles[i]; if (t.t - 400 > now) break; const id = 1000 + i;
+    if (held.has(t)) { if (t.state === HOLDING) { if (t.slide) eyeTouch(src, 1, held.get(t), X(t.path[t.crossed]) + (X(t.path[Math.min(t.crossed + 1, t.path.length - 1)]) - X(t.path[t.crossed])) * Math.max(0, Math.min(1, (now - t.t) / t.hold * (t.path.length - 1) - t.crossed)), y, now); } else { eyeTouch(src, 2, held.get(t), 0, y, now); held.delete(t); } }
+    else if ((t.state === HOLDING || t.state === HIT) && !t.eyed) { t.eyed = true; if (now - t.at > 300) continue; const x = X(t.lane) + (Math.random() - 0.5) * 18, h = y + (Math.random() - 0.5) * 24; eyeTouch(src, 0, id, x, h, t.at); if (t.state === HOLDING) held.set(t, id); else eyeTouch(src, 2, id, x, h, t.at + 70 * src.rate); } }
 }
 $('openRanks').onclick = () => { show('ranks'); showRanks(0); sync(); };
 // A player's profile, opened by touching them on a leaderboard: picture, name, Profile Highlight, then all their numbers.
