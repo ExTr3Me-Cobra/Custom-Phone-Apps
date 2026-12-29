@@ -674,7 +674,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 164;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 165;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1599,6 +1599,7 @@ class Engine {
     this.ease = keySize <= 0.5 ? Math.floor(10 * stretch) : 0;      // Expert: a tap that is early gets this much more room for a Perfect and a Great
     this.stretch = stretch; this.laneMs = 200; this.grace = 0; this.drawn = null;
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
+    this.heal = 1;        // how much of the usual healing a hit gives: half in a Speed Climb
     this.life = 100;      // runs out on mistakes, comes back on hits; at nothing the run has failed (see frame)
     this.perfect = 0; this.great = 0; this.good = 0; this.misses = 0; this.missedTiles = 0; this.wrongTaps = 0; this.resolved = 0;
     this.boostUntil = -1e9; this.boostFrom = 0; this.boostMs = Math.floor(10000 * stretch); this.cleanHits = 0; this.mult = 1; this.clock = -1e9;
@@ -1681,7 +1682,7 @@ class Engine {
         this.sparks.push([lane, judge]);
         if (tile.extra) { tile.at = now; tile.state = HIT; this.lastJudge = judge; this.lastJudgeAt = now; this.flashAt[lane] = now; this.flashBad[lane] = false; return true; }
         if (judge === 1) this.perfect++; else if (judge === 2) this.great++; else this.good++;
-        this.life = Math.min(100, this.life + (judge === 1 ? 4 : 3));
+        this.life = Math.min(100, this.life + (judge === 1 ? 4 : 3) * this.heal);
         this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
         this.add(this.streakPoints(judge === 1 ? 100 : judge === 2 ? 70 : 40));
         this.clean(now, judge === 1);
@@ -1772,7 +1773,7 @@ class Engine {
       if (tile.fingerLane !== lane || now < due - this.greatWithin) return;
       tile.crossed++;
       const perfect = now >= due - this.perfectWithin && now <= end + this.perfectWithin;
-      this.sparks.push([lane, perfect ? 1 : 2]); this.life = Math.min(100, this.life + 2);
+      this.sparks.push([lane, perfect ? 1 : 2]); this.life = Math.min(100, this.life + 2 * this.heal);
       this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
       this.add(this.streakPoints(60));
       this.clean(now, perfect);
@@ -1955,6 +1956,7 @@ async function startPlay(song, diff) {
     approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset,
     hint: song.hint || '', totalMs: Math.round((climb ? climbSound.sound : buffer).duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
   };
+  if (climb) play.engine.heal = 0.5;
   // The gold bar passes halfway through the tiles, on phones whose motion sensor can be read (in the tutorial, only in its own lesson).
   const ts = play.engine.tiles, spot = ts.length ? goldSpot(play) : null;
   if (motionOk && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = spot;
@@ -3587,7 +3589,7 @@ function botStep(bot, now) {
 /** Puts a bot in the other player's place: it says what another phone would say, and hears what this one sends. */
 function botJoin(p, d, notes) {
   const bot = botMake(d.bot, notes, p.keySize, p.engine.goldAt, d.deal || [], p.rate), stats = () => duelStats({ engine: bot.e });
-  bot.climb = p.climb; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
+  bot.climb = p.climb; bot.e.heal = p.engine.heal; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
   const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, ...KNOWS }), 200);
     if (m.atk === 'bombs') bot.e.bombs = bombs({ engine: bot.e, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }, songNow());
     if (m.atk === 'extreme') extreme({ engine: bot.e, song: p.song, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }, songNow());
