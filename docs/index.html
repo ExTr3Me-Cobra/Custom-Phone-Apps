@@ -681,7 +681,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 172;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 173;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3849,12 +3849,12 @@ function playable(tiles, rest) {
   }
   return true;
 }
-/** Extreme: the middle lane opens, and two and a half seconds of the song, from where tiles come into the screen, are filled up to about nine tiles a second.
- *  The song's own tiles stay as they are. Between them come those of its Extreme level first, and then the beats divided finer and finer, so it all sits on the
- *  music. Two thumbs can always play it (see playable): never two at once, never two too close together for one thumb, and never a tap for a thumb that is held down. */
+/** Extreme: the middle lane opens, and two and a half seconds of the song, from where tiles come into the screen, are jammed with up to about ten tiles a second.
+ *  The song's own tiles stay as they are. Between them the beats are divided as finely as thumbs can go, then come sounds of its Extreme level, and then any gap left is
+ *  filled. Two thumbs can always play it (see playable): never two at once, never two too close together for one thumb, and never a tap for a thumb that is held down. */
 function extreme(p, now) {
   const e = p.engine, rate = p.rate || 1, last = e.tiles.length ? e.tiles[e.tiles.length - 1].t : 0, from = now + p.approach + 100, until = Math.min(from + atkMs('extreme', rate), last - 1), out = []; if (until <= from) return out;
-  const gap = 80 * rate, rest = 135 * rate, tall = Math.max(200 * rate, Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 30), most = Math.round((until - from) / rate / 1000 * 9);
+  const gap = 80 * rate, rest = 130 * rate, tall = Math.max(200 * rate, Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 30), most = Math.round((until - from) / rate / 1000 * 10);
   let all = e.tiles.filter(t => t.t + t.hold > from - 1500 * rate && t.t < until + 1500 * rate).sort((a, b) => a.t - b.t); const inside = t => t >= from && t <= until; let have = all.filter(t => inside(t.t)).length;
   const strict = playable(all, rest);      // (a song's own level may ask a little more of a thumb than this: then only the tiles around each new one are looked at)
   const put = (t, want) => {
@@ -3868,11 +3868,11 @@ function extreme(p, now) {
       const with1 = all.concat(tile).sort((a, b) => a.t - b.t); if (!playable(strict ? with1 : with1.filter(k => k.t + k.hold > t - 400 * rate && k.t < t + 400 * rate), rest)) continue;
       all = with1; out.push(tile); have++; return;
     } };
-  const levels = (p.song && p.song.levels || {}).levels || {};
-  for (const n of levels.EXTREME || levels.EXPERT || []) put(n[0], n[1]);
   const b = p.beats.filter(t => t > from - 3000 && t < until + 3000), one = b.length > 1 ? (b[b.length - 1] - b[0]) / (b.length - 1) : 440 * rate, fine = [8, 6, 4, 3, 2, 1].find(n => one / n >= gap) || 1;
   if (!b.length) b.push(from); while (b[0] > from) b.unshift(b[0] - one); while (b[b.length - 1] < until) b.push(b[b.length - 1] + one);      // a song whose beats are not known all the way through
-  for (const n of [1, 2, fine]) for (let i = 0; i + 1 < b.length; i++) for (let k = 0; k < n; k++) put(b[i] + (b[i + 1] - b[i]) * k / n);
+  for (let i = 0; i + 1 < b.length; i++) for (let k = 0; k < fine; k++) put(b[i] + (b[i + 1] - b[i]) * k / fine);
+  const levels = (p.song && p.song.levels || {}).levels || {}; for (const n of levels.EXTREME || levels.EXPERT || []) put(n[0], n[1]);
+  for (let t = from; t <= until; t += 10 * rate) put(t);      // and whatever gap is still wide enough
   e.tiles.push(...out); e.tiles.sort((x, y) => x.t - y.t);
   if (out.length) p.wide = { from: p.wide && p.wide.until > now + 500 ? p.wide.from : now, until: until + 700 * rate };
   return out;
