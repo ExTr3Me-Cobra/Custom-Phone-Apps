@@ -701,7 +701,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 194;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 195;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2600,6 +2600,7 @@ function draw(p, now) {
     if (fade < 1) g.globalAlpha = 1;
   };
   if (hexed(p, 'strobe', now, 1)) {      // under a strobe every tile drags fading ghosts of itself behind it, but only as far as the next tile in its way
+    const lit = Math.floor(clock * 0.026) % 2 ? 1 : 0.14;      // the trail flashes too, 13 times a second: slower than the background, so the two drift in and out of step
     const seen = [], end = now + H / pxPerMs + 500; for (let i = e.first; i < e.tiles.length && e.tiles[i].t < end; i++) seen.push(e.tiles[i]);
     for (const b of e.bombs) if (b.state === PENDING && b.t < end) seen.push(b);
     if (p.hex) for (const t of p.hex.decoys) if (t.t < end && t.t - now > p.approach / 2) seen.push(t);
@@ -2611,7 +2612,7 @@ function draw(p, now) {
         if (o.t > tile.t) stop = Math.max(stop, hitY - (o.t - now) * pxPerMs + tall); else if (o.slide && o.t + o.hold > tile.t) stop = 1e4; }
       if (stop > H) continue;
       g.save(); g.beginPath(); g.rect(-W, stop, W * 3, H * 2 - stop); g.clip();
-      for (let k = 6; k > 0; k--) { g.save(); g.translate(0, -k * 42 * pxPerMs); one(tile, 0.5 - 0.07 * k, true); g.restore(); }
+      for (let k = 6; k > 0; k--) { g.save(); g.translate(0, -k * 42 * pxPerMs); one(tile, (0.62 - 0.08 * k) * lit, true); g.restore(); }
       g.restore();
     }
   }
