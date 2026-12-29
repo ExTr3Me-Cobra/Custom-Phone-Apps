@@ -695,7 +695,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 184;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 185;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2865,8 +2865,8 @@ const lagOf = ev => { const v = performance.now() - ev.timeStamp; return v > 0 &
 const touchTime = ev => songNow() - lagOf(ev) * play.rate;
 /** A tap at [x] on the board: a tile, the tile beside it for a finger near the edge, a bomb, or a dead tile. False: nothing was there. */
 function tapAt(p, id, x, now) {
-  const e = p.engine, [lane, frac, lanes] = laneAt(x, openOf(p, songNow())), side = lanes[lanes.indexOf(lane) + (frac < 0.24 ? -1 : frac > 0.76 ? 1 : 9)], beside = side != null;
-  if (Math.abs(frac - 0.5) > 0.36 && hexed(p, 'ozempic', now, 350) >= 1) return e.deadAt(lane, now);      // the tiles are thin: beside one is not on it (with a little room)
+  const e = p.engine, open = openOf(p, songNow()), [lane, frac, lanes] = laneAt(x, open), slim = hexed(p, 'ozempic', now, 350), side = slim ? null : lanes[lanes.indexOf(lane) + (frac < 0.24 ? -1 : frac > 0.76 ? 1 : 9)], beside = side != null;
+  const wide = laneWide(lane, open); if (slim && Math.abs(frac - 0.5) * wide > wide / 2 - W / (LANES + open) * 0.25 * slim) return e.deadAt(lane, now);      // the tiles are thin, and so is where they can be tapped: beside one is not on it
   const bomb = e.bombAt(lane, now);
   if (bomb && !(beside && e.near(side, now, e.greatWithin))) { e.boom(bomb, now); blastSound(false, ctx.currentTime, 0.6); if (navigator.vibrate) navigator.vibrate(120); return true; }
   return e.tap(id, lane, now) || (beside && e.tap(id, side, now)) || e.deadAt(lane, now);
