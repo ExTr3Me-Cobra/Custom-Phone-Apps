@@ -1661,6 +1661,8 @@ def check_mailbox(threads: bool = True) -> float:
 
 PUSH_SITE = 'https://extr3me-cobra.github.io'     # who is sending, as the phone makers ask
 DUEL_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24})')
+FULL_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.json')
+FULL_AGAIN = 590                    # seconds before a player is told again that the same person found their inbox full
 PLAYER = re.compile(r'[a-z0-9-]{1,24}')
 LEVEL_NAMES = {'EASY': 'Easy', 'NORMAL': 'Normal', 'HARD': 'Hard', 'EXPERT': 'Expert', 'EXTREME': 'Extreme'}
 _PUSH_KEYS = {}
@@ -1835,7 +1837,8 @@ def check_challenges(folders: dict):
     if known is not None and tree == _PUSH.get('chals_tree'):
         return
     now, whole = set(), True
-    for name in (gh_dir('challenges')[1] if tree else {}):
+    dirs = gh_dir('challenges')[1] if tree else {}
+    for name in dirs:
         m = DUEL_NAME.fullmatch(name)
         if not m:
             continue
@@ -1862,9 +1865,38 @@ def check_challenges(folders: dict):
         beat = f' to beat {int(score):,}' if isinstance(score, (int, float)) and 0 < score <= 5e7 else ''
         push_to(to, f"{str(doc.get('fromName') or frm)[:24]} challenged you{beat}",
                 str(doc.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(level, '') + (' 1.5x' if fast == '1.5' else ''), 'challenge-' + name)
+    whole = check_full(dirs.get('full'), known is None) and whole
     _PUSH.update(chals=now, chals_tree=tree if whole else '?')
     if not whole:
         _BOX['etag'] = None
+
+
+def check_full(tree, first: bool) -> bool:
+    """Challenges that found their player's inbox full (challenges/full/<from>.<to>.json): that player is told who tried. False: look again."""
+    if tree == _PUSH.get('full_tree'):
+        return True
+    old = _PUSH.get('full') or {}
+    files = gh_dir('challenges/full')[0] if tree else {}
+    whole = True
+    for name, sha in files.items():
+        m = FULL_NAME.fullmatch(name)
+        if first or not m or old.get(name) == sha:
+            continue
+        frm, to = m.group(1), m.group(2)
+        if time.time() - _PUSH['said'].get(('full', name), 0) < FULL_AGAIN:
+            continue
+        try:
+            doc = gh_read('challenges/full/' + name)[0]
+        except GitHubError:
+            files[name] = old.get(name)         # looked at again on the next round
+            whole = False
+            continue
+        doc = doc if isinstance(doc, dict) else {}
+        _PUSH['said'][('full', name)] = time.time()
+        push_to(to, 'Your challenge inbox is full',
+                f"{str(doc.get('fromName') or frm)[:24]} tried to challenge you. Beat or remove some so new ones can come in.", 'full-' + frm)
+    _PUSH.update(full=files, full_tree=tree if whole else '?')
+    return whole
 
 
 def push_duel(name: str, frm: str, to: str, tree: str, was, first: bool):

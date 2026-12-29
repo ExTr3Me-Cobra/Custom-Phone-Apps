@@ -189,6 +189,8 @@
   .fold span { flex: 1; } .fold em { font-style: normal; font-weight: 600; font-size: 13px; color: #7f9488; } .fold em.some { color: #ff8a3c; }
   .fold svg { flex: none; transition: transform .2s; } .fold.open svg { transform: rotate(180deg); }
   .foldHead { margin: 24px 2px 0; font-size: 18px; color: #ff8a3c; } .foldHead + .fold { margin-top: 10px; }
+  .fold i.isNew { display: none; font-style: normal; font-weight: 800; font-size: 15px; color: #2fe66b; text-shadow: 0 0 10px rgba(47,230,107,.6); animation: newPulse 1s ease-in-out infinite; } .fold i.isNew.on { display: inline-block; }
+  @keyframes newPulse { 0%, 100% { transform: scale(.88); } 50% { transform: scale(1.22); } }
   .foldIn { display: none; padding: 8px 2px 2px; } .fold.open + .foldIn { display: block; }
   .slot { display: block; width: 100%; text-align: left; margin: 0 0 10px; padding: 12px 14px; border: 1px solid #f5d547; border-radius: 14px; background: #1d1806; color: #e6f0ea; }
   .slot small { display: block; color: #f5d547; font-size: 12px; margin-bottom: 3px; } .slot i { display: block; font-style: normal; font-weight: 400; font-size: 13px; color: #9db5a8; margin-top: 2px; }
@@ -383,10 +385,10 @@
   <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
   <h3 class="foldHead">1v1 Invites</h3>
   <button class="fold" data-fold="duelOut"><span>Sent</span><em id="duelOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelOut"></div>
-  <button class="fold" data-fold="duelIn"><span>Received</span><em id="duelInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelIn"></div>
+  <button class="fold" data-fold="duelIn"><span>Received</span><i class="isNew" id="duelInNew">New</i><em id="duelInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelIn"></div>
   <h3 class="foldHead">Challenge Invites</h3>
   <button class="fold" data-fold="chalOut"><span>Sent</span><em id="chalOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="chalOut"></div>
-  <button class="fold" data-fold="chalIn"><span>Received</span><em id="chalInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="chalIn"></div>
+  <button class="fold" data-fold="chalIn"><span>Received</span><i class="isNew" id="chalInNew">New</i><em id="chalInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="chalIn"></div>
 </div>
 <div id="room" class="screen">
   <div class="top"><button class="plain" id="roomBack">Back</button><button class="plain" id="roomDrop" style="color:#ff6b6b"></button></div>
@@ -699,7 +701,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 188;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 189;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3280,6 +3282,7 @@ async function duelsRead(t) {
 // ---- Player Challenges: a run one player sent to another as a ghost, to be beaten whenever they like. Each is a folder, challenges/<from>.<to>.<id>/: run.json (the run, as
 // ghosts are written) and challenge.json (who, which song and difficulty, the score, and the other player's best try so far).
 const CHAL_DIR = /^challenges\/(([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24}))\/challenge\.json$/, CHAL_KEY = /^(NORMAL|HARD|EXPERT|EXTREME)(@1\.5)?$/;
+const CHAL_FULL = /^challenges\/full\/([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.json$/;      // a challenge that found its player's inbox full: <from>.<to>
 let chals = stored('chalList', []), chalNext = null, chalSeen = stored('chalSeen', null), chalTry = stored('chalTry', {});      // chalTry: tries on this phone, dir -> best score, until the library has them
 const chalName = c => shownName(c.from === me() ? c.to : c.from, c.from === me() ? c.toName : c.fromName);
 const chalBest = c => Math.max(c.tried || 0, chalTry[c.dir] || 0), chalWon = c => chalBest(c) > c.score, chalOpen = () => chals.filter(c => c.to === me() && !chalWon(c));
@@ -3302,15 +3305,30 @@ async function chalsRead(t) {
   const first = chalSeen === null; if (first) chalSeen = [];
   for (const c of chalOpen()) if (!chalSeen.includes(c.dir)) { chalSeen.push(c.dir); if (!first && !$('duels').classList.contains('on')) duelAlert({ kind: 'challenge', dir: c.dir }); }
   chalSeen = chalSeen.filter(dir => list.some(c => c.dir === dir)); keep('chalSeen', chalSeen);
+  // Someone could not send one because this player's inbox was full: said once, and not again for ten minutes.
+  const told = stored('fullTold', {});
+  for (const path in t) {
+    const m = CHAL_FULL.exec(path); if (!m || m[2] !== me()) continue;
+    try { if (!duelDocs.has(t[path])) duelDocs.set(t[path], await (await gh('/contents/' + path, { raw: true })).json()); } catch (e) { continue; }
+    const doc = duelDocs.get(t[path]) || {}, at = +doc.at || 0; if (!(at > (told[m[1]] || 0) + 600000) || Date.now() - at > 864e5) continue;
+    told[m[1]] = at; keep('fullTold', told); duelAlert({ kind: 'full', dir: path, who: m[1], name: shownName(m[1], String(doc.fromName || m[1]).slice(0, 24)) });
+  }
 }
 function chalDrop(dir) { const gone = stored('chalGone', []); if (!gone.includes(dir)) keep('chalGone', [...gone, dir]); chals = chals.filter(c => c.dir !== dir); keep('chalList', chals); duelDrop(dir); duelBadge(); if ($('duels').classList.contains('on')) duelsShow(); }
 /** A finished try at a challenge: the best one is told to whoever sent it. */
 function chalTried(c, score) { if (!(score > chalBest(c))) return; chalTry[c.dir] = score; keep('chalTry', chalTry); duelBadge(); (async () => { try { await chalsRead(await tree()); } catch (e) {} })(); }
+/** How many challenges still wait to be beaten: from a player (side 2) or to one (side 3), by the library's newest list. */
+async function chalCount(t, side, who) {
+  const all = Object.keys(t).filter(path => { const m = CHAL_DIR.exec(path); return m && m[side] === who && t['challenges/' + m[1] + '/run.json']; }); if (all.length < DUEL_MOST) return all.length;
+  const open = await Promise.all(all.map(async path => { if (!duelDocs.has(t[path])) duelDocs.set(t[path], await (await gh('/contents/' + path, { raw: true })).json()); const doc = duelDocs.get(t[path]) || {}; return doc.score > 0 && !(doc.tried > doc.score) && !!t['songs/' + doc.song + '/levels.json']; }));
+  return open.filter(Boolean).length;
+}
 /** Sending one: who gets it, then once more to be sure. */
 function chalAsk(p) {
   if (!signedIn() || !localStorage.who) return askBox('Sign in first', 'Challenges go through the song library.', 'OK');
   if (!p.song.levelsHash || p.engine.run.length < 4) return askBox('Not yet', 'This song is not in the library yet, so other players do not have it. Try again after your next run.', 'OK');
-  if (chals.filter(c => c.from === me() && !chalWon(c)).length >= DUEL_MOST) return askBox('Too many challenges', 'You already have ' + DUEL_MOST + ' challenges out. Remove one on the 1v1 screen first.', 'OK');
+  const tooMany = () => askBox('Your sent challenges are full', 'You already have ' + DUEL_MOST + ' challenges waiting to be beaten, which is the most you can have out. Take one back on the 1v1 screen, under Challenge Invites, then send this one.', 'OK');
+  if (chals.filter(c => c.from === me() && !chalWon(c)).length >= DUEL_MOST) return tooMany();
   const others = rankRows(0).filter(o => o.who !== me()), sent = p.sentTo = p.sentTo || new Set(); if (!others.length) return askBox('No one to challenge', 'There are no other players yet.', 'OK');
   pickFrom('Challenge who?', others.map(o => [o.who, o.name + (sent.has(o.who) ? ' (sent)' : '')]), null, async who => {
     const to = others.find(o => o.who === who); if (!to || sent.has(who)) return;
@@ -3318,9 +3336,15 @@ function chalAsk(p) {
     sent.add(who); const b = $('endCh'), was = b && b.innerHTML; if (b) { b.disabled = true; b.textContent = 'Sending...'; }
     try {
       const t = await tree(); if (t['songs/' + p.song.id + '/levels.json'] !== p.song.levelsHash) throw new Error('this song\'s tiles were changed since. Let it download, then play it again');
+      const back = () => { sent.delete(who); if (b) { b.innerHTML = was; b.disabled = false; } }, myName = nameFor(who, me(), localStorage.who);
+      if (await chalCount(t, 2, me()) >= DUEL_MOST) { back(); return tooMany(); }
+      if (await chalCount(t, 3, who) >= DUEL_MOST) {      // their inbox is full: they are told that someone tried (see check_challenges in the PC helper, and chalsRead)
+        back(); const path = 'challenges/full/' + me() + '.' + who + '.json'; putFile(path, textBytes(JSON.stringify({ fromName: myName, title: p.song.title, at: Date.now() })), t[path]).catch(() => {});
+        return askBox(to.name + '\'s challenge inbox is full', to.name + ' already has ' + DUEL_MOST + ' challenges waiting, which is the most anyone can hold. Your challenge was not sent. ' + to.name + ' is being told that you tried, so try again once they have beaten or removed some.', 'OK');
+      }
       const run = ghostDoc(p), dir = 'challenges/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       if (!(await putFile(dir + '/run.json', textBytes(JSON.stringify(run))))) throw new Error('the library did not take it');      // first the run, so that a challenge is whole once it is seen
-      if (!(await putFile(dir + '/challenge.json', textBytes(JSON.stringify({ fromName: localStorage.who, toName: to.name, song: p.song.id, title: p.song.title, key: p.scoreKey, levels: run.levels, score: run.score, at: Date.now() }))))) throw new Error('the library did not take it');
+      if (!(await putFile(dir + '/challenge.json', textBytes(JSON.stringify({ fromName: myName, toName: to.name, song: p.song.id, title: p.song.title, key: p.scoreKey, levels: run.levels, score: run.score, at: Date.now() }))))) throw new Error('the library did not take it');
       if (b) b.innerHTML = '✓ Sent to ' + esc(to.name); duelsLook();
       setTimeout(() => { if (b && b.isConnected) b.innerHTML = was; }, 3500);
     } catch (e) { sent.delete(who); if (b) b.innerHTML = was; askBox('The challenge was not sent', 'Something went wrong: ' + e.message + '.', 'OK'); }
@@ -3329,6 +3353,7 @@ function chalAsk(p) {
 }
 /** One challenge, opened from the list or its popup. */
 function chalShow(c) {
+  inboxSeen(c.dir); if ($('duels').classList.contains('on')) duelsShow();
   const mine = c.from === me(), name = chalName(c), best = chalBest(c), box = $('askBox'), close = () => { box.classList.remove('on'); box.innerHTML = ''; box.onclick = null; };
   box.innerHTML = `<div class="card" style="border-color:#ff7a1f;box-shadow:0 0 26px rgba(255,122,31,.35)"><img src="${faceOf(mine ? c.to : c.from)}" alt=""><h3 style="margin:8px 0 4px">${mine ? 'Your challenge to ' + esc(name) : esc(name) + ' challenged you'}</h3><div class="dim">${esc(c.title)} · ${esc(keyName(c.key))}</div>
     <div style="margin:12px 0 2px;font-size:13px;color:#9db5a8">Score to beat</div><div style="font-size:32px;font-weight:800;color:#ff8a3c">${c.score.toLocaleString()}</div>
@@ -3380,7 +3405,7 @@ async function duelNotice(t) {
   for (const dir in duelRung) if (!duels.some(d => d.dir === dir)) delete duelRung[dir];
   duelSeen = duelSeen.filter(dir => duels.some(d => d.dir === dir));
   keep('duelRung', duelRung); keep('duelSeen', duelSeen);
-  duelAlerts = duelAlerts.filter(a => a.kind === 'lost' || (a.kind === 'challenge' && chalOpen().some(c => c.dir === a.dir)) || (duels.some(d => d.dir === a.dir) && (a.kind !== 'ready' || (duelTheirs[a.dir] || {}).ready)));
+  duelAlerts = duelAlerts.filter(a => a.kind === 'lost' || a.kind === 'full' || (a.kind === 'challenge' && chalOpen().some(c => c.dir === a.dir)) || (duels.some(d => d.dir === a.dir) && (a.kind !== 'ready' || (duelTheirs[a.dir] || {}).ready)));
   if (duelShown && !duelAlerts.includes(duelShown)) { duelShown = null; $('duelPop').classList.remove('on'); }
   duelPop();
 }
@@ -3402,6 +3427,10 @@ function duelPop() {
   $('gameFire').style.display = inGame && duelAlerts.some(a => a.kind !== 'lost') ? 'flex' : 'none'; $('gameFire').style.marginTop = play && play.duel ? '120px' : '';      // in a 1v1, under the lead bar
   if (duelShown || !duelAlerts.length || inGame || on === 'room' || on === 'signin' || on === 'face' || on === 'perm' || !signedIn()) return;
   const a = duelShown = duelAlerts[0], chal = a.kind === 'challenge' ? chals.find(c => c.dir === a.dir) : null, d = chal ? { dir: chal.dir, from: chal.from, to: chal.to, invite: chal } : duels.find(x => x.dir === a.dir), done = () => { duelAlerts = duelAlerts.filter(x => x !== a); duelShown = null; $('duelPop').classList.remove('on'); setTimeout(duelPop, 250); };
+  if (a.kind === 'full') {
+    $('duelPop').innerHTML = `<div class="card"><img src="${faceOf(a.who)}" alt="" draggable="false"><h3>Your challenge inbox is full</h3><div class="dim" style="line-height:1.4">${esc(a.name)} tried to challenge you. Beat or remove some of the ${DUEL_MOST} you have, so new ones can come in.</div><button id="popYes">Open my challenges</button><button class="line" id="popNo">Later</button></div>`;
+    $('duelPop').classList.add('on'); $('popNo').onclick = done; $('popYes').onclick = () => { done(); hush(); showDuels(); foldsOpen.add('chalIn'); duelsShow(); }; return;
+  }
   if (a.kind !== 'lost' && !d) return done();
   const head = a.kind === 'lost' ? '' : `<div style="display:flex;align-items:center;justify-content:center;gap:12px"><img src="${faceOf(oppOf(d))}" alt="" draggable="false"><div class="fireMark">${fireSvg('flP')}</div></div>`;
   const about = a.kind === 'lost' ? '' : `<div class="dim">${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}</div>`;
@@ -3447,18 +3476,23 @@ function duelsShow() {
   const waits = chalOpen(), sent = chals.filter(c => c.from === me());
   $('chalIn').innerHTML = waits.map(chal).join('') || '<div class="dim">No one has challenged you yet.</div>';
   $('chalOut').innerHTML = sent.map(chal).join('') || '<div class="dim">You have not challenged anyone. Finish a song on your own, then tap Challenge to send your score to someone.</div>';
-  $('chalInN').textContent = waits.length; $('chalOutN').textContent = sent.length;
+  $('chalInN').textContent = waits.length + ' of ' + DUEL_MOST; $('chalOutN').textContent = sent.filter(c => !chalWon(c)).length + ' of ' + DUEL_MOST;      // one that was beaten stays listed but takes no place
   $('duelInN').classList.toggle('some', !!inc.length); $('chalInN').classList.toggle('some', !!waits.length);
-  // Each part opens and shuts, and stays the way it was left. One that was never touched is open while there is something in it.
-  const folds = stored('folds', {}), some = { duelIn: inc.length, duelOut: out.length, chalIn: waits.length, chalOut: sent.length };
-  for (const b of document.querySelectorAll('#duels .fold')) { const open = folds[b.dataset.fold] ?? some[b.dataset.fold] > 0; b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); }
+  // Every list is shut when this screen opens. What came in since a Received list was last looked at makes it say New.
+  const got = { duelIn: inc, chalIn: waits }; let seen = stored('inSeen', []).filter(dir => inc.concat(waits).some(x => x.dir === dir));
+  for (const id in got) { if (foldsOpen.has(id)) for (const x of got[id]) if (!seen.includes(x.dir)) seen.push(x.dir); $(id + 'New').classList.toggle('on', got[id].some(x => !seen.includes(x.dir))); }
+  keep('inSeen', seen);
+  for (const b of document.querySelectorAll('#duels .fold')) { const open = foldsOpen.has(b.dataset.fold); b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); }
 }
-for (const b of document.querySelectorAll('#duels .fold')) b.onclick = () => { keep('folds', { ...stored('folds', {}), [b.dataset.fold]: !b.classList.contains('open') }); duelsShow(); };
+const foldsOpen = new Set();      // the lists that are open on the 1v1 screen right now
+for (const b of document.querySelectorAll('#duels .fold')) b.onclick = () => { const id = b.dataset.fold; if (!foldsOpen.delete(id)) foldsOpen.add(id); duelsShow(); };
+/** An invite or a challenge that was opened some other way (from its popup) is no longer new. */
+const inboxSeen = dir => { const seen = stored('inSeen', []); if (!seen.includes(dir)) keep('inSeen', [...seen, dir]); };
 for (const id of ['chalIn', 'chalOut']) $(id).onclick = ev => { const at = ev.target.closest('[data-chal]'), c = at && chals.find(x => x.dir === at.dataset.chal); if (c) chalShow(c); };
 const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
 // Coming into 1v1 from outside it (not when stepping back from its own screens): for now, a word of warning every time.
 function enterDuels() { showDuels(); if (!$('askBox').classList.contains('on')) askBox('1v1 is in development', 'This mode is still being worked on, so expect bugs.', 'Got it'); }
-function showDuels(note) { show('duels'); $('duelNote').textContent = note || ''; duelBadge(); duelsShow(); duelsLook(); pushShow(); }
+function showDuels(note) { show('duels'); foldsOpen.clear(); $('duelNote').textContent = note || ''; duelBadge(); duelsShow(); duelsLook(); pushShow(); }
 
 // ---- Notifications. This page cannot send any itself, so the PC helper does: a phone that allows them
 // leaves its address for them in the library (push/subs/<player>/), and the helper, which watches the 1v1s,
@@ -3616,6 +3650,7 @@ async function duelSong(song, key, arms = [], count = 0, potato = false) {
 }
 // ---- the room: one 1v1, open on screen. Both players have to be here and ready for it to begin.
 function showRoom(d) {
+  inboxSeen(d.dir);
   const host = d.from === me(); if (room) { clearInterval(room.timer); roomClose(room); }
   const held = readyOn.get(d.dir);      // ready from before: it stays while the app is open
   room = { d, host, opp: host ? d.to : d.from, oppName: oppNameOf(d), ready: !!held, mine: null, mineSha: held && held.sha, theirs: duelTheirs[d.dir] || {}, theirsSha: null, pc: null, note: '' };

@@ -1775,6 +1775,20 @@ def test_a_speed_climb_is_called_that_in_its_notifications(pc, fakes, hub, pushe
     assert [p[1] for p in pushes] == ['Cobra invited you to a Speed Climb 1v1', 'Cobra is ready for your Speed Climb 1v1']
 
 
+def test_a_full_challenge_inbox_is_told(pc, fakes, hub, pushes):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    hub.put('challenges/full/zedd.puffy.json', {'fromName': 'Zedd', 'at': 1})
+    forge.check_mailbox(threads=False)
+    assert not pushes                                               # from before the helper started
+    hub.put('challenges/full/cobra.puffy.json', {'fromName': 'Theron', 'title': 'Demonberry', 'at': 2})
+    forge.check_mailbox(threads=False)
+    forge.check_mailbox(threads=False)
+    hub.put('challenges/full/cobra.puffy.json', {'fromName': 'Theron', 'title': 'Demonberry', 'at': 3})
+    forge.check_mailbox(threads=False)                              # tried again right away: not told twice
+    assert [p[1:3] for p in pushes] == [('Your challenge inbox is full', 'Theron tried to challenge you. Beat or remove some so new ones can come in.')]
+
+
 def test_a_player_challenge_is_told_once(pc, fakes, hub, pushes):
     pytest.importorskip('py_vapid')
     hub.put('push/subs/puffy/phone1.json', SUB)
