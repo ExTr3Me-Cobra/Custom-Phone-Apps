@@ -164,8 +164,7 @@
   .row .inked { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: inherit; box-sizing: border-box; clip-path: inset(0 100% 0 0); pointer-events: none; }
   .row .inked b, .row .inked span { color: #fff; -webkit-text-stroke: 2.5px #000; paint-order: stroke fill; stroke-linejoin: round; }
   .row .inked .swatch, .row .inked .heart { visibility: hidden; }
-  .swatch img, #sheetArt img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  #sheetArt { width: 120px; height: 120px; border-radius: 16px; overflow: hidden; margin: 4px 0 12px; display: none; }
+  .swatch img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .src { border: 1px solid #2c4034; border-radius: 12px; padding: 10px; margin-top: 8px; }
   .src button { padding: 8px 12px; margin: 8px 8px 0 0; width: auto; display: inline-block; }
   .src iframe { width: 100%; height: 170px; border: 0; border-radius: 10px; margin-top: 8px; }
@@ -407,7 +406,6 @@
 </div>
 <div id="sheet" class="screen">
   <div class="top"><button class="plain" id="sheetBack">Back</button><button class="plain" id="remove">Delete</button></div>
-  <div id="sheetArt"></div>
   <h1 id="sheetTitle"></h1>
   <div style="display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0"><div class="dim" id="sheetArtist"></div>
   <div class="dim" id="sheetGenre" style="margin-top:6px"></div></div><button id="ghostBtn" title="Play against a ghost"></button></div>
@@ -697,7 +695,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 186;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 187;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3107,7 +3105,6 @@ function showSheet(s) {
     paint();
   } else $('sheetGenre').textContent = 'Genre: ' + shown(named(s.genre || 'Other'));
   $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() && !isAcc(s) ? '' : 'none'; $('accOne').style.display = devOn() ? '' : 'none'; $('accOne').textContent = isAcc(s) ? 'Make this Accurate copy again' : 'Make an Accurate copy (experiment)';
-  $('sheetArt').innerHTML = artTag(s); $('sheetArt').style.display = artOf(s) ? 'block' : 'none';
   // For a minute after a song is added from a search, the other sources that were found can be listened to and used instead.
   const box = $('sources'); box.innerHTML = '';
   const list = (s.sources || []).filter(x => OK_VIDEO.test(x.video || ''));
@@ -3152,7 +3149,7 @@ function showSheet(s) {
     if (n >= 4) { const b = document.createElement('button'); b.className = 'diff'; b.innerHTML = `<span>Speed Climb</span><span class="lead"></span><small>1x to ${CLIMB_TOP}x speed</small><small class="tiles"><b>${n}</b>tiles</small>`; b.onclick = () => duelSong(s, CLIMB); $('diffs').appendChild(b); }
     $('sheetNote').textContent = n < 4 ? 'This song has no Normal level, so it cannot be used for a Speed Climb.' : 'Tap Speed Climb to ' + (BOTS[picking.them.who] ? 'set up your practice match with ' : picking.again ? 'start the rematch with ' : 'send the invite to ') + picking.them.name + '.'; ghostShow(s); return; }
   $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal'); ghostShow(s);
-  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.again ? 'Pick the difficulty for your rematch with ' : picking.battle ? 'Pick the difficulty for your Battle 1v1 with ' : 'Pick the difficulty to send the 1v1 invite to ') + picking.them.name + '.') : 'Tap a tile as its dot crosses the line. Hold the long ones, and wiggle your finger while holding for extra points. Drag the slanted ones along the line.';
+  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.again ? 'Pick the difficulty for your rematch with ' : picking.battle ? 'Pick the difficulty for your Battle 1v1 with ' : 'Pick the difficulty to send the 1v1 invite to ') + picking.them.name + '.') : '';
 }
 $('sheetBack').onclick = () => { if (backTo === 'find') { backTo = ''; show('find'); current = null; findNow(); } else showHome(); };
 
@@ -4953,7 +4950,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     const who = el.closest('.who'), mini = el.closest('img.mini');
     if (who) { const img = who.querySelector('img'); return img ? { face: true, name: who.title || '', src: img.src, el: who } : null; }
     if (mini) return { face: true, name: mini.title || '', src: mini.src, el: mini };
-    const cover = el.closest('.swatch, #sheetArt'), img = cover && cover.querySelector('img');
+    const cover = el.closest('.swatch'), img = cover && cover.querySelector('img');
     return img && img.naturalWidth ? { src: img.src, el: cover } : null;
   };
   const zoom = $('zoom'), tip = $('tip');
