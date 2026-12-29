@@ -695,7 +695,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 183;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 184;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1637,10 +1637,10 @@ class Engine {
     for (const t of this.tiles) { t.slide = t.to !== t.lane; t.path = lanesTo(this.lanes, t.lane, t.to); }
     this.real = this.tiles.length;      // the song's own tiles. An Extreme puts more among them (tile.extra), which earn nothing and are not counted
     this.worth = stretch > 1 ? 1.5 : 1;       // at 1.5x speed every tile is worth one and a half times the points
-    const [early, late] = keySize <= 0.5 ? [220, 160] : keySize < 1 ? [300, 190] : [380, 210];      // how early or late a tap may be and still count: Expert, Hard, and the rest
-    this.early = Math.floor(early * stretch); this.late = Math.floor(late * stretch);
-    this.perfectWithin = Math.floor(70 * stretch * keySize); this.greatWithin = Math.floor(140 * stretch * keySize);
-    this.ease = keySize <= 0.5 ? Math.floor(10 * stretch) : 0;      // Expert: a tap that is early gets this much more room for a Perfect and a Great
+    // How early or late a tap may be and still count (Expert and Extreme, Hard, and the rest), and be a Perfect or a Great. On Expert a tap that is early gets [ease] more room for those.
+    const within = size => { const [early, late] = size <= 0.5 ? [220, 160] : size < 1 ? [300, 190] : [380, 210];
+      return { early: Math.floor(early * stretch), late: Math.floor(late * stretch), perfectWithin: Math.floor(70 * stretch * size), greatWithin: Math.floor(140 * stretch * size), ease: size <= 0.5 ? Math.floor(10 * stretch) : 0 }; };
+    Object.assign(this, within(keySize)); this.asExtreme = within(KEY_SIZE.EXTREME);      // tiles in an Extreme attack (tile.ex) are as strict as on Extreme
     this.stretch = stretch; this.laneMs = 200; this.grace = 0; this.drawn = null;
     this.first = 0; this.score = 0; this.combo = 0; this.maxCombo = 0;
     this.heal = 1;        // how much of the usual healing a hit gives: half in a Speed Climb
@@ -1675,6 +1675,8 @@ class Engine {
   }
   /** A tile that crosses the line while tiles are tiny: half the height, and half the time to hit it. */
   tiny(tile) { return tile.t >= this.tinyFrom && tile.t < this.tinyUntil; }
+  /** The times that count for this tile: early, late, perfectWithin, greatWithin, ease. */
+  within(tile) { return tile.ex ? this.asExtreme : this; }
   add(points) { this.score += Math.round(points * this.times(this.clock) * this.worth); this.note(this.clock); }
   note(now) {
     const r = this.run, n = r.length, at = Math.max(Math.round(now), n ? r[n - 2] : -1e5);
@@ -1702,7 +1704,7 @@ class Engine {
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
-      if (tile.state === PENDING && now > tile.t + this.late * (this.tiny(tile) ? 0.5 : 1) + this.grace) {
+      if (tile.state === PENDING && now > tile.t + this.within(tile).late * (this.tiny(tile) ? 0.5 : 1) + this.grace) {
         if (tile.extra) { tile.state = MISSED; tile.at = now; this.miss(tile.lane, now, EXTRA_COST, 2); continue; }
         tile.state = MISSED; tile.at = now; this.resolved++; this.missedTiles++; this.miss(tile.lane, now, MISS_COST, tile.dead ? 5 : 16);
       } else if (tile.state === HOLDING && tile.slide) this.follow(tile, now);
@@ -1719,10 +1721,10 @@ class Engine {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
       if (tile.lane === lane && tile.state === PENDING && !tile.dead) {
-        const half = this.tiny(tile) ? 0.5 : 1; if (tile.t - this.early * half > now) break;
-        if (now > tile.t + this.late * half) continue;      // too late for this one
-        const off = Math.abs(now - tile.t), ease = now < tile.t ? this.ease : 0; if (!tile.extra) (this.offs || (this.offs = [])).push(now - tile.t);
-        const judge = off <= (this.perfectWithin + ease) * half ? 1 : off <= (this.greatWithin + ease) * half ? 2 : 3;
+        const half = this.tiny(tile) ? 0.5 : 1, room = this.within(tile); if (tile.t - room.early * half > now) break;
+        if (now > tile.t + room.late * half) continue;      // too late for this one
+        const off = Math.abs(now - tile.t), ease = now < tile.t ? room.ease : 0; if (!tile.extra) (this.offs || (this.offs = [])).push(now - tile.t);
+        const judge = off <= (room.perfectWithin + ease) * half ? 1 : off <= (room.greatWithin + ease) * half ? 2 : 3;
         this.sparks.push([lane, judge]);
         if (tile.extra) { tile.at = now; tile.state = HIT; this.lastJudge = judge; this.lastJudgeAt = now; this.flashAt[lane] = now; this.flashBad[lane] = false; return true; }
         if (judge === 1) this.perfect++; else if (judge === 2) this.great++; else this.good++;
@@ -1808,15 +1810,15 @@ class Engine {
   }
   /** A slide crosses into each lane on its way at a set moment; the finger has to be in that lane around then. */
   follow(tile, now) {
-    const steps = tile.path.length - 1;
+    const steps = tile.path.length - 1, room = this.within(tile);
     while (tile.state === HOLDING && tile.crossed < steps) {
       // The band's middle passes into the next lane halfway through a step: from there to the step's end is the right time.
       const due = tile.t + Math.floor(tile.hold * (tile.crossed + 0.5) / steps), end = tile.t + Math.floor(tile.hold * (tile.crossed + 1) / steps);
       const lane = tile.path[tile.crossed + 1];
-      if (now > end + this.greatWithin) { if (now > end + this.greatWithin + this.grace) this.dropSlide(tile, now); return; }
-      if (tile.fingerLane !== lane || now < due - this.greatWithin) return;
+      if (now > end + room.greatWithin) { if (now > end + room.greatWithin + this.grace) this.dropSlide(tile, now); return; }
+      if (tile.fingerLane !== lane || now < due - room.greatWithin) return;
       tile.crossed++;
-      const perfect = now >= due - this.perfectWithin && now <= end + this.perfectWithin;
+      const perfect = now >= due - room.perfectWithin && now <= end + room.perfectWithin;
       this.sparks.push([lane, perfect ? 1 : 2]); this.life = Math.min(100, this.life + 2 * this.heal);
       this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
       this.add(this.streakPoints(60));
@@ -2538,11 +2540,11 @@ function draw(p, now) {
 
   // Tiles.
   const one = (tile, fade, trail) => {      // gives true for a tile that is still above the screen
-    const tH = e.tiny(tile) && !tile.slide ? tapH * (1 - 0.5 * eased((now - e.tinyFrom + 300) / 300)) : tapH;
+    const tH = (tile.ex ? bigH * KEY_SIZE.EXTREME : tapH) * (e.tiny(tile) ? 1 - 0.5 * eased((now - e.tinyFrom + 300) / 300) : 1);      // (in an Extreme attack a tile is as small as on Extreme)
     const headY = hitY - (tile.t - now) * pxPerMs;
     if (headY < -tapH - tile.hold * pxPerMs - 40) return true;
     if (trail && tile.state !== PENDING && tile.state !== HOLDING) return;
-    if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, e.tiny(tile) ? tapH * (1 - 0.5 * eased((now - e.tinyFrom + 300) / 300)) : tapH, pxPerMs, slideHue, boost, clock, fade, trail); return; }
+    if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, tH, pxPerMs, slideHue, boost, clock, fade, trail); return; }
     const wide = laneWide(tile.lane, open) - pad * 2, left = laneX(tile.lane, open) + pad; if (wide <= 0) return;
     let bottom = headY + tH / 2; const top = headY - tH / 2 - tile.hold * pxPerMs;
     let color = tile.dead ? ASH : boost ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
@@ -3805,11 +3807,11 @@ function botStep(bot, now) {
     const tile = e.tiles[i]; if (tile.t - 260 * rate > now) break;
     let plan = plans.get(tile);
     if (!plan) { const [a, b, c] = hurt(tile.t), hard = 1 + tile.slide * 0.6;
-      plans.set(tile, plan = { at: tile.t + Math.max(-Math.min(250 * rate, e.early - 10), Math.min(200 * rate, e.late - 10, bell() * B.off * a * rate)), skip: Math.random() < B.miss * b * hard, stray: Math.random() < B.stray * c, let: tile.hold && Math.random() < B.let * b ? tile.t + tile.hold * (0.3 + 0.5 * Math.random()) : 1e12, off: bell() * B.off * a * 0.6 * rate, id: 100 + i }); }
+      plans.set(tile, plan = { at: tile.t + Math.max(-Math.min(250 * rate, e.within(tile).early - 10), Math.min(200 * rate, e.within(tile).late - 10, bell() * B.off * a * rate)), skip: Math.random() < B.miss * b * hard, stray: Math.random() < B.stray * c, let: tile.hold && Math.random() < B.let * b ? tile.t + tile.hold * (0.3 + 0.5 * Math.random()) : 1e12, off: bell() * B.off * a * 0.6 * rate, id: 100 + i }); }
     if (plan.stray && now >= tile.t - 200) { plan.stray = false; e.wrongTap(tile.lane === MID ? 0 : (tile.lane + 2) % LANES, now); }
     if (tile.state === PENDING && !plan.skip && now >= plan.at) {
       const thumb = botThumb(bot, tile.lane, now);      // none free: it comes late to this one, or not at all
-      if (thumb || now > tile.t + e.late) { plan.skip = true; if (thumb) { thumb.free = now + 45 * rate; if (e.tap(plan.id, tile.lane, now)) thumb.tile = tile; else if (!e.deadAt(tile.lane, now) && now <= tile.t + e.late) e.wrongTap(tile.lane, now); } }
+      if (thumb || now > tile.t + e.within(tile).late) { plan.skip = true; if (thumb) { thumb.free = now + 45 * rate; if (e.tap(plan.id, tile.lane, now)) thumb.tile = tile; else if (!e.deadAt(tile.lane, now) && now <= tile.t + e.within(tile).late) e.wrongTap(tile.lane, now); } }
     }
     if (tile.state === HOLDING) {
       if (now >= plan.let) e.release(tile.pointer, now);
@@ -3998,7 +4000,7 @@ function playable(tiles, rest) {
   }
   return true;
 }
-/** Extreme: the middle lane opens, and two and a half seconds of the song, from where tiles come into the screen, are jammed with up to about ten tiles a second.
+/** Extreme: the middle lane opens, tiles get the size and the timing they have on Extreme, and two and a half seconds of the song, from where tiles come into the screen, are jammed with up to about ten tiles a second.
  *  The song's own tiles stay as they are. Between them the beats are divided as finely as thumbs can go, then come sounds of its Extreme level, and then any gap left is
  *  filled. Two thumbs can always play it (see playable): never two at once, never two too close together for one thumb, and never a tap for a thumb that is held down. */
 function extreme(p, now) {
@@ -4041,6 +4043,7 @@ function extreme(p, now) {
     if (ok) { t.moved = true; t.path = [t.lane]; } else { all.splice(all.indexOf(t), 1); out.splice(out.indexOf(t), 1); }
   }
   e.tiles.push(...out); e.tiles.sort((x, y) => x.t - y.t);
+  if (out.length) for (const t of e.tiles) if (inside(t.t)) t.ex = true;      // the size and the timing of Extreme, for the song's own tiles in it too
   if (out.length) p.wide = { from: p.wide && p.wide.until > now + 500 ? p.wide.from : now, until: until + 700 * rate };
   return out;
 }
