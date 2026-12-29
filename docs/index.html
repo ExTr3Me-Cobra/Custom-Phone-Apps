@@ -701,7 +701,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 195;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 196;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -982,10 +982,11 @@ async function people(t) {
 // Each song gets one broad genre. It is looked up by title and artist in Apple's public music catalogue (no key
 // needed), whose many genre names are folded into this short list; EDM takes in every electronic and dance style.
 // The answer is kept in the song's details in the library, so every device shows the same. Cobra can change it.
-const GENRES = ['Pop', 'Rap', 'Phonk', 'Rock', 'Metal', 'EDM', 'R&B', 'Country', 'Latin', 'Classical', 'Jazz & Blues', 'Soundtrack', 'Meme', 'Other'];
+const GENRES = ['Pop', 'Rap', 'Phonk', 'Rock', 'Metal', 'EDM', 'R&B', 'Country', 'Latin', 'Jpop/Kpop', 'Classical', 'Jazz & Blues', 'Soundtrack', 'Meme', 'Other'];
 const FOLD = [
+  [/\b[jk][- ]?pop\b|(japanese|korean) pop|vocaloid|anime|anison|kayokyoku/i, 'Jpop/Kpop'],      // (the catalogue's Anime is songs from anime, which are Jpop)
   [/metal|djent|grindcore|deathcore|screamo|post.?hardcore|thrash|breakcore/i, 'Metal'],
-  [/soundtrack|\bscore\b|anime|video ?game|\bgame\b|musical|\btv\b|film|disney|children|vocaloid|j-?core/i, 'Soundtrack'],
+  [/soundtrack|\bscore\b|video ?game|\bgame\b|musical|\btv\b|film|disney|children|j-?core/i, 'Soundtrack'],
   [/latin|reggaeton|urbano|salsa|bachata|regional mex|cumbia|baile|corrido|banda|mariachi/i, 'Latin'],
   [/phonk|fonk/i, 'Phonk'],
   [/hip.?hop|\brap\b|rapper|\btrap\b|grime|drill|crunk|boom bap|memphis/i, 'Rap'],
