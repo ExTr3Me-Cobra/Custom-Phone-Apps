@@ -282,7 +282,7 @@
   // ------------------------------------------------------------------ LevelGenerator.kt
 
   var LANES = 4;
-  var DIFFICULTIES = ['EASY', 'NORMAL', 'HARD', 'EXPERT'];
+  var DIFFICULTIES = ['EASY', 'NORMAL', 'HARD', 'EXPERT', 'EXTREME'];      // Extreme has a fifth lane in the middle, numbered 1.5: see fiveLanes
 
   /**
    * Which note starts at each new sound (generator 2.0): the spectrum just after it, less what was already sounding just before, is matched with the
@@ -649,7 +649,7 @@
   }
 
   // What was settled by trying it on the whole library against two outside judges (see archive/level-generator-1/README.md for how, and for the way back).
-  var SET = { cut: -0.7, cutH: -0.7, cutX: -1.2, calmTop: 0.5, calmGap: 0.6, sure: 5, spread: 9, near: 18, fill: 1, drop: 2, holds: [0.035, 0.045, 0.055, 0.07] };
+  var SET = { cut: -0.7, cutH: -0.7, cutX: -1.2, calmTop: 0.5, calmGap: 0.6, sure: 5, spread: 9, near: 18, fill: 1, drop: 2, holds: [0.035, 0.045, 0.055, 0.07, 0.075], cutM: -1.7 };
 
   /** What can be measured about a new sound at step i: how far it stands out in all, in the bass and in the notes, against its surroundings and the song. */
   function traitsOf(a, i) {
@@ -689,13 +689,95 @@
     });
   }
 
+  // ---- Extreme: five lanes. The left thumb has the left two, the right thumb the right two, and the middle one belongs to whichever is free.
+  // Places are 0 to 4 here, left to right; in a level they are written 0, 1, 1.5, 2 and 3, so that the outer four are the same lanes as everywhere else.
+  var FINGERS = [[0, 0], [1, 0], [2, 0], [2, 1], [3, 1], [4, 1]], PLACES = [0, 1, 1.5, 2, 3];      // [place, thumb]
+  /**
+   * A place and a thumb for every tile, chosen for the whole song at once like lanePath, but following what each thumb is doing: how long ago it last tapped or
+   * let go, and which one holds. [again]: places the tiles had where the song played the same before. [slides]: per tile 0, or 1 (up) or -1 (down), 2 or -2 for a long one.
+   */
+  function fingerPath(chosen, times, count, holds, wish, again, slides) {
+    var i, j, p, brights = sortedFloats(chosen.slice(0, count).map(function (x) { return x.bright; })), RUNS = 4, HELD = 4, N = 6 * RUNS * HELD, cost = new Float64Array(N).fill(1e15), back = [], holder = -1, holdEnd = -1e9, first = true;
+    for (i = 0; i < count; i++) {
+      var c = chosen[i], next = new Float64Array(N).fill(1e15), from = new Int16Array(N).fill(-1), aim, pull, t = times[i], sl = slides ? slides[i] : 0;
+      if (c.tune > 0) {
+        var under = 0, all = 0;
+        for (p = max(0, i - 8); p <= min(count - 1, i + 8); p++) if (chosen[p].tune > 0) { all++; under += chosen[p].tune < c.tune ? 1 : chosen[p].tune === c.tune ? 0.5 : 0; }
+        aim = under / all * 5 - 0.5; pull = 0.25;
+      } else { var at = binarySearch(brights, c.bright); if (at < 0) at = -at - 1; aim = at / max(1, count) * 5 - 0.5; pull = 0.45; }
+      var held = holder >= 0 && t < holdEnd + 120, b = i ? chosen[i - 1] : null, step1 = i ? t - times[i - 1] : 1e9, up = b && b.tune > 0 && c.tune > 0 && step1 <= 900 && abs(c.tune - b.tune) < 11 ? c.tune - b.tune : NaN;
+      for (var to = 0; to < 6; to++) {
+        var place = FINGERS[to][0], thumb = FINGERS[to][1], own = pull * abs(place - aim) + (place === 2 ? 0.3 : 0);
+        if (sl && !(sl > 0 ? (to === 0 || to === 4 || (sl === 2 && to === 3)) : (to === 5 || to === 1 || (sl === -2 && to === 2)))) continue;
+        if (wish.lane[i] >= 0) own = 3 * abs(place - wish.lane[i]); else if (wish.hand[i] >= 0 && thumb !== wish.hand[i]) own += wish.whole[i] ? 8 : 2;
+        if (again && again[i] >= 0 && !wish.whole[i]) own += 1.2 * min(2, abs(place - again[i]));
+        if (first) { next[(to * RUNS) * HELD + (holds[i] > 0 ? (place === 2 ? 2 : 0) + thumb : 0)] = own; continue; }
+        for (var q = 0; q < N; q++) {
+          if (cost[q] >= 1e15) continue;
+          var h = q % HELD, run = trunc(q / HELD) % RUNS + 1, was = trunc(q / HELD / RUNS), wasPlace = FINGERS[was][0], wasThumb = FINGERS[was][1], hThumb = h % 2;
+          if (held && (thumb === hThumb || (h > 1 && place === 2))) continue;      // that thumb is down, or that lane is taken
+          j = thumb === wasThumb ? i - 1 : i - run - 1;      // the tile this thumb played last
+          var last = j >= 0 ? times[j] : -1e9; if (holder >= 0 && hThumb === thumb && holder <= i - 1) last = max(last, holdEnd);
+          if (thumb !== wasThumb && run === RUNS) last = holder >= 0 && hThumb === thumb ? holdEnd : -1e9;
+          var rest = t - last, step = place - wasPlace, wide = abs(step), v = rest < 120 ? 40 : rest < 150 ? 6 : rest < 180 ? 2 : rest < 240 ? 0.6 : 0;
+          if (step === 0) v += thumb !== wasThumb ? (step1 < 260 ? 4 : 0.8) : step1 < 200 ? 3 : step1 < 450 ? 1.5 : 0.6;
+          if (place < wasPlace && thumb > wasThumb || place > wasPlace && thumb < wasThumb) v += 6;      // thumbs do not cross
+          if (up === up) {
+            if (abs(up) < 0.75) v += step === 0 ? -0.4 : wide === 1 ? 0.2 : 0.6;
+            else { var way = up > 0 ? step : -step; v += way === 1 ? 0 : way === 2 ? (abs(up) >= 5 ? 0.1 : 0.4) : way >= 3 ? (abs(up) >= 9 ? 0.3 : 1) : way === 0 ? 1.2 : way === -4 ? 0.9 : way === -3 ? 1.3 : 2; }
+          }
+          v += cost[q] + own;
+          var state = (to * RUNS + (thumb === wasThumb ? min(RUNS, run + 1) - 1 : 0)) * HELD + (holds[i] > 0 ? (place === 2 ? 2 : 0) + thumb : h);
+          if (v < next[state]) { next[state] = v; from[state] = q; }
+        }
+      }
+      first = false; cost = next; back.push(from);
+      if (holds[i] > 0) { holder = i; holdEnd = t + holds[i]; }
+    }
+    var out = new Int32Array(count), thumbs = new Int8Array(count), best = 0;
+    for (p = 1; p < N; p++) if (cost[p] < cost[best]) best = p;
+    for (i = count - 1; i >= 0 && best >= 0; i--) { var g = FINGERS[trunc(best / HELD / RUNS)]; out[i] = g[0]; thumbs[i] = g[1]; best = back[i][best]; }
+    return { at: out, thumb: thumbs };
+  }
+  /** The tiles of Extreme: slides and holds first, one at a time, then a thumb for everything, and what no thumb could reach in time is left out. */
+  function fiveLanes(chosen, times, count, holds, wish, again, slide) {
+    var keep = [], len = [], sl = [], i, k, busy = -1e9;
+    for (i = 0; i < count; i++) {
+      var t = times[i], e = slide.end[i], long = e >= 0 ? (slide.stop[i] || times[e]) - t : 0, free = t >= busy;
+      if (e >= 0 && free && slide.full[i]) {      // a sweep takes both thumbs: nothing else is down while it lasts
+        keep.push(i); len.push(long); sl.push(slide.up[i] ? 9 : -9); busy = t + long + 120; i = e; while (i + 1 < count && times[i + 1] < busy) i++; continue;
+      }
+      keep.push(i);
+      if (e >= 0 && free) { len.push(long); sl.push((slide.up[i] ? 1 : -1) * (long >= 300 ? 2 : 1)); busy = t + long + 120; }
+      else { len.push(free ? holds[i] : 0); sl.push(0); if (free && holds[i] > 0) busy = t + holds[i] + 120; }
+    }
+    var pick = function (list) { return keep.map(function (n) { return list[n]; }); };
+    var W = { lane: pick(wish.lane), hand: pick(wish.hand), whole: pick(wish.whole) }, T = pick(times), C = pick(chosen);
+    var got = fingerPath(C, T, keep.length, len.map(function (x, n) { return abs(sl[n]) === 9 ? 0 : x; }), W, pick(again), sl.map(function (x) { return abs(x) === 9 ? 0 : x; }));
+    var notes = [], last = [-1e9, -1e9], down = [-1e9, -1e9], middle = -1e9;
+    for (k = 0; k < keep.length; k++) {
+      var place = got.at[k], thumb = got.thumb[k], to = place, hold = len[k];
+      if (abs(sl[k]) === 9) {
+        if (down[0] + 100 > T[k] || down[1] + 100 > T[k]) { hold = 0; } else {
+          notes.push({ t: T[k], lane: sl[k] > 0 ? 0 : 3, hold: hold, to: sl[k] > 0 ? 3 : 0 }); last[0] = last[1] = down[0] = down[1] = middle = T[k] + hold; continue; }
+      }
+      if (T[k] - last[thumb] < (down[1 - thumb] > T[k] ? 150 : 110) || down[thumb] > T[k]) continue;
+      if (place === 2 && middle > T[k]) continue;
+      if (sl[k] && hold) to = sl[k] > 0 ? (place === 0 ? (sl[k] === 2 && k % 2 ? 2 : 1) : 4) : (place === 5 - 1 ? (sl[k] === -2 && k % 2 ? 2 : 3) : 0);
+      if (to === 2 && place !== 2) for (i = k + 1; i < keep.length && T[i] < T[k] + hold + 60; i++) if (got.at[i] === 2) { to = place === 0 ? 1 : 3; break; }      // the other thumb needs the middle
+      notes.push({ t: T[k], lane: PLACES[place], hold: hold, to: PLACES[to] });
+      last[thumb] = T[k] + hold; if (hold) { down[thumb] = T[k] + hold; if (place === 2 || to === 2) middle = T[k] + hold; }
+    }
+    return notes;
+  }
+
   /**
    * Fun shapes, now and then, where the song leaves the lanes open. They never move a tile in time or add one: they only say where it goes.
    * In an even stream of taps with no clear tune, every other stretch becomes a staircase (up the lanes and back down) or a trill; where a tune really goes
    * back and forth between two notes, that is a trill too. A trill is always a thumb each. Holds that follow each other go from hand to hand (a relay).
    */
-  function patternsOf(chosen, times, count, holds, grid) {
-    var lane = new Int8Array(count).fill(-1), hand = new Int8Array(count).fill(-1), i, j, k, turn = 0, lastEnd = -1e9, PAIRS = [[1, 2], [0, 2], [1, 3], [0, 3]];
+  function patternsOf(chosen, times, count, holds, grid, five) {
+    var lane = new Int8Array(count).fill(-1), hand = new Int8Array(count).fill(-1), i, j, k, turn = 0, lastEnd = -1e9, PAIRS = five ? [[1, 2], [2, 3], [1, 3], [0, 2], [2, 4], [0, 4]] : [[1, 2], [0, 2], [1, 3], [0, 3]], TOP = five ? 4 : 3, ROUND = TOP * 2;      // (with five lanes, 2 is the middle one)
     var prev = -1, side = 0, whole = new Uint8Array(count);      // (whole: tiles whose place is part of a shape, not to be changed for another reason)
     for (i = 0; i < count; i++) if (holds[i] > 0) {
       if (prev >= 0 && times[i] - times[prev] - holds[prev] <= 1000) { side = 1 - side; hand[prev] = 1 - side; hand[i] = side; }
@@ -728,7 +810,7 @@
       }
       if (!okay || busy2 < (h - g) * 0.6) continue;
       for (k = first; k <= final; k++) { hand[k] = left ? 1 : 0; whole[k] = 1; }
-      for (k = g; k < h; k++) if (onBeat[k] >= 0) { lane[onBeat[k]] = left ? 0 : LANES - 1; hand[onBeat[k]] = -1; }
+      for (k = g; k < h; k++) if (onBeat[k] >= 0) { lane[onBeat[k]] = left ? 0 : TOP; hand[onBeat[k]] = -1; }
       left = !left; keeps = times[final]; g = h;
     }
     for (i = 0; i < count - 5; i = j + 1) {
@@ -740,14 +822,14 @@
       // back and forth between two notes?
       for (k = i; k + 3 <= j; k++) {
         var x = k; while (x + 2 <= j && chosen[x].tune > 0 && chosen[x + 1].tune > 0 && abs(chosen[x + 2].tune - chosen[x].tune) < 0.75 && abs(chosen[x + 1].tune - chosen[x].tune) >= 1) x++;
-        if (x - k >= 3) { var two = PAIRS[turn++ % 4], low = chosen[k].tune < chosen[k + 1].tune ? 0 : 1; for (var y = k; y <= x + 1 && y <= j; y++) lane[y] = two[(y - k + low) % 2]; whole.fill(1, k, min(x + 2, j + 1)); lastEnd = times[min(x + 1, j)]; k = x + 1; }
+        if (x - k >= 3) { var two = PAIRS[turn++ % PAIRS.length], low = chosen[k].tune < chosen[k + 1].tune ? 0 : 1; for (var y = k; y <= x + 1 && y <= j; y++) lane[y] = two[(y - k + low) % 2]; whole.fill(1, k, min(x + 2, j + 1)); lastEnd = times[min(x + 1, j)]; k = x + 1; }
       }
       if (tuned > len * 0.45 || times[i] - lastEnd < 9000 || len < 8) continue;
       // (starts on a beat where it can, and takes two rounds at most)
-      var to = min(j, i + 15), two2 = PAIRS[turn % 4], trill = gap < 190 || turn % 2 === 1; turn++;
+      var to = min(j, i + 15), two2 = PAIRS[turn % PAIRS.length], trill = gap < 190 || turn % 2 === 1; turn++;
       for (k = i; k <= to; k++) {
-        var at = k - i, six = at % 6;
-        lane[k] = trill ? (at < 8 ? two2 : PAIRS[(turn + 1) % 4])[at % 2] : (six < 4 ? six : 6 - six); whole[k] = 1;
+        var at = k - i, six = at % ROUND;
+        lane[k] = trill ? (at < 8 ? two2 : PAIRS[(turn + 1) % PAIRS.length])[at % 2] : (six <= TOP ? six : ROUND - six); whole[k] = 1;
       }
       lastEnd = times[to];
     }
@@ -846,7 +928,7 @@
   // is the same as without, so each difficulty keeps its own pace.
   function generateNotes(a, difficulty, durationMs, parts) {
     if (DIFFICULTIES.indexOf(difficulty) < 0) throw new Error('Unknown difficulty: ' + difficulty);
-    var EASY = difficulty === 'EASY', NORMAL = difficulty === 'NORMAL', HARD = difficulty === 'HARD', EXPERT = difficulty === 'EXPERT';
+    var EASY = difficulty === 'EASY', NORMAL = difficulty === 'NORMAL', HARD = difficulty === 'HARD', EXTREME = difficulty === 'EXTREME', EXPERT = difficulty === 'EXPERT' || EXTREME;
     var n = a.size;
     if (n < 20) return [];
     var hop = a.hopMs;
@@ -873,7 +955,7 @@
     // Expert also takes the quieter sounds the other levels pass over. Hard takes some of them too.
     // (2.0: on top of that a sound has to stand well out from the half second or so around it. In a full mix there are always small bumps,
     // and a tile on one of those is a tile on nothing.)
-    var cut = EXPERT ? SET.cutX : (HARD ? SET.cutH : SET.cut), least = EXPERT ? F1_03 : (HARD ? F1_09 : F1_15);
+    var cut = EXTREME ? SET.cutM : EXPERT ? SET.cutX : (HARD ? SET.cutH : SET.cut), least = EXPERT ? F1_03 : (HARD ? F1_09 : F1_15);
     var loud = EXPERT ? F0_06 : (HARD ? F0_13 : F0_2);
     // Near-silence gets no tiles.
     var loudness = sortedFloats(energy)[trunc(n / 2)];
@@ -955,6 +1037,7 @@
     else if (NORMAL) minGap = clampF(f(beat * F0_45), 210, 330);
     else if (HARD) minGap = clampF(f(beat * F0_19), 100, 150);
     else minGap = clampF(f(beat * F0_11), 60, 90);
+    if (EXTREME) minGap = clampF(f(beat * F0_11), 56, 74);
     var gapFrames = f(minGap / hop);
 
     // Each step looks at a short stretch of sound; its time is the middle of that stretch.
@@ -980,7 +1063,7 @@
     ranked.sort(function (x, y) { return compareFloat(y.w, x.w); });
     for (j = 0; j < ranked.length; j++) {
       var h = ranked[j].h;
-      var apart = gapFrames * (1 + SET.calmGap * (h.still || 0));
+      var apart = gapFrames * (1 + (EXTREME ? 0.5 : 1) * SET.calmGap * (h.still || 0));
       lo = max(0, toInt(f(h.frame - apart)));
       hi = min(n - 1, toInt(f(h.frame + apart)));
       var free = true;
@@ -1087,7 +1170,7 @@
       if (bound >= t + holdMin) wanted.push({ i: i, end: bound, w: h.strength * Math.sqrt(bound - t) * (h.tune > 0 ? 1.5 : 1) });
     }
     wanted.sort(function (x, y) { return compareFloat(y.w, x.w) || x.i - y.i; });
-    var most = roundToInt(count * SET.holds[EASY ? 0 : (NORMAL ? 1 : (HARD ? 2 : 3))]), rest = EASY ? 3000 : (NORMAL ? 2200 : (HARD ? 1600 : 1200)), had = [];
+    var most = roundToInt(count * SET.holds[EASY ? 0 : (NORMAL ? 1 : (HARD ? 2 : (EXTREME ? 4 : 3)))]), rest = EASY ? 3000 : (NORMAL ? 2200 : (HARD ? 1600 : 1200)), had = [];
     for (j = 0; j < wanted.length && had.length < most; j++) {
       var wa = wanted[j], ok = true;
       for (k = 0; k < had.length; k++) if (times[wa.i] < had[k].end + rest && had[k].end - wa.end < rest && times[had[k].i] < wa.end + rest) { ok = false; break; }
@@ -1105,8 +1188,8 @@
       }
       if (free && near2 && chain < 4 && had.length < most * 1.4) { had.push(wb); holds[wb.i] = wb.end - times[wb.i]; }
     }
-    var wish = patternsOf(chosen, times, count, holds, grid);
-    lanes = lanePath(chosen, times, count, holds, wish);
+    var wish = patternsOf(chosen, times, count, holds, grid, EXTREME);
+    lanes = EXTREME ? fingerPath(chosen, times, count, holds, wish, null, null).at : lanePath(chosen, times, count, holds, wish);
 
     // ---- A part of the song that comes round again gets the same keys again.
     if (grid.length >= 8) {
@@ -1163,6 +1246,7 @@
       }
     }
 
+    if (!EXTREME) {
     // ---- Two quick taps are never in one lane where another is free for them.
     for (i = 1; i < count; i++) {
       if (lanes[i] !== lanes[i - 1] || times[i] - times[i - 1] >= 200 || holds[i] > 0 || holds[i - 1] > 0) continue;
@@ -1185,6 +1269,8 @@
       if (e - i < 3) continue;
       for (k = i; k <= e; k++) if (lanes[k] === 1 && trunc(lanes[i] / 2) === 0) lanes[k] = -2; else if (lanes[k] === 2) lanes[k] = -1;
       for (k = i; k <= e; k++) if (lanes[k] < 0) lanes[k] = -lanes[k];
+    }
+
     }
 
     // ---- One hand per tile: a tile that comes while a hold or a slide is down is never on the same pair
@@ -1243,6 +1329,8 @@
         } else s0++;
       }
     }
+
+    if (EXTREME) return fiveLanes(chosen, times, count, holds, wish, lanes, { end: slideEnd, up: slideUp, full: slideFull, stop: slideStop });
 
     i = -1;
     while (++i < count) {

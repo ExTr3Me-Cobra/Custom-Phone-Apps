@@ -1514,8 +1514,8 @@ def clean_library():
             if keep_at not in files:
                 scores, _ = gh_read(path)
                 best = scores.get('best') if isinstance(scores, dict) and isinstance(scores.get('best'), dict) else {}
-                # (Expert scores without the mark are from before that board was started afresh.)
-                best = {k: v for k, v in best.items() if not k.startswith('EXPERT') or (scores.get('era') or 0) >= 1}
+                # (Scores without the mark are from before everyone started afresh.)
+                best = best if (scores.get('era') or 0) >= 2 else {}
                 if best:
                     about = gh_read(f'songs/{part[1]}/meta.json')[0] if f'songs/{part[1]}/meta.json' in files else None
                     about = about if isinstance(about, dict) else {}
@@ -1667,7 +1667,7 @@ def check_mailbox(threads: bool = True) -> float:
 PUSH_SITE = 'https://extr3me-cobra.github.io'     # who is sending, as the phone makers ask
 DUEL_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24})')
 PLAYER = re.compile(r'[a-z0-9-]{1,24}')
-LEVEL_NAMES = {'EASY': 'Easy', 'NORMAL': 'Normal', 'HARD': 'Hard', 'EXPERT': 'Expert'}
+LEVEL_NAMES = {'EASY': 'Easy', 'NORMAL': 'Normal', 'HARD': 'Hard', 'EXPERT': 'Expert', 'EXTREME': 'Extreme'}
 _PUSH_KEYS = {}
 PHONES_MOST = 5                      # phones told per player
 INVITES_A_MINUTE = 6                # invite notifications one player gets in a minute, whoever sends them

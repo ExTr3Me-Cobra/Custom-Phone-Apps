@@ -543,9 +543,9 @@ let picking = null;      // set while the main page is used to pick a song: for 
 const show = id => { if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
   document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud));
   for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'proudest score' : 'Pick the song for your ' + (picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
-const DIFFS = ['NORMAL', 'HARD', 'EXPERT'];      // Easy is only used by the tutorial
-const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert' };
-const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5 };
+const DIFFS = ['NORMAL', 'HARD', 'EXPERT', 'EXTREME'];      // Easy is only used by the tutorial
+const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert', EXTREME: 'Extreme' };
+const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5, EXTREME: 0.5 };
 /**
  * How long a tile takes from the top of the screen to the Perfect line: two and a half of the song's own beats, so a
  * fast song falls fast and a slow one slowly, and the beat lines are the same distance apart in every song.
@@ -558,6 +558,12 @@ function fallMs(beats) {
   return Math.round(Math.max(FALL_LEAST, Math.min(FALL_MOST, (beat > 150 && beat < 2000 ? beat : 500) * FALL_BEATS)));
 }
 const LANES = 4;
+// Extreme has a fifth lane in the middle, for whichever thumb is free. It is numbered 1.5, so the outer four are the same lanes as everywhere else.
+const MID = 1.5, FIVE = [0, 1, MID, 2, 3], FOUR = [0, 1, 2, 3];
+/** The lanes from one to another, both included, on a board of these lanes. */
+const lanesTo = (lanes, a, b) => { const l = lanes.filter(x => x >= Math.min(a, b) && x <= Math.max(a, b)); return a > b ? l.reverse() : l; };
+/** Which thumb a lane is for: 0 left, 1 right, -1 either. */
+const thumbOf = lane => lane === MID ? -1 : lane < 2 ? 0 : 1;
 
 // ---------------------------------------------------------------- settings (kept on this device)
 const prefs = {
@@ -675,7 +681,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 170;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 171;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -722,7 +728,7 @@ async function putFile(path, bytes, sha) {
 function sumPlays(list) {
   const S = { sure: 0, by: {}, n: 0, failed: 0, perfect: 0, great: 0, good: 0, missed: 0, wrong: 0, streak: 0, ms: 0, fives: 0, songs: {}, keys: {} };
   for (const e of Array.isArray(list) ? list : []) {
-    if (!e || e.earlier) continue;
+    if (!e || e.earlier || !(e.at >= WIPED_AT)) continue;
     if (e.duel) { S.duels = (S.duels || 0) + 1; if (e.won === true) S.duelWon = (S.duelWon || 0) + 1; else if (e.won === false) S.duelLost = (S.duelLost || 0) + 1; continue; }      // a 1v1's outcome, apart from the game itself
     if (e.failed) { S.failed++; continue; }
     if (e.ms != null) S.sure += e.ms >= LONG_MS ? 1 : 0; else S.by[e.song] = (S.by[e.song] || 0) + 1;
@@ -812,7 +818,7 @@ let longSongs = {};
 let statsBy = stored('statsBy', {});      // player -> their game logs boiled down (see sumPlays)
 mod = stored('mod', mod);
 let cards = stored('cards', {});          // player -> their card: { name, proud: { id, key, title }, proud2: the same, at: when they were chosen }
-const proudOf = card => [(card || {}).proud, (card || {}).proud2].filter(p => p && p.id && p.key);
+const proudOf = card => (card && !(card.at >= WIPED_AT)) ? [] : [(card || {}).proud, (card || {}).proud2].filter(p => p && p.id && p.key);
 /** This player's proudest scores, up to two. One chosen before there could be two is the first. */
 const proudPicks = () => { const old = stored('proud', null); return (stored('prouds', null) || [old]).filter(p => p && p.id && p.key).slice(0, 2); };
 const proudKeep = picks => { keep('prouds', picks); localStorage.proudAt = Math.max(Date.now(), (+localStorage.proudAt || 0) + 1); };
@@ -882,7 +888,7 @@ async function people(t) {
     if (news) try {
       const doc = { name: localStorage.who || '', levels: now, best: Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.score])), at: Date.now(), era: ERA };
       // The file still holds bests from before the song was rebuilt: they are kept for lifetime stats before it is written over.
-      if (theirs && theirs.levels && theirs.levels !== now && Object.keys(theirs.best || {}).length) {
+      if (marked && theirs.levels && theirs.levels !== now && Object.keys(theirs.best || {}).length) {
         const keepAt = 'plays/' + me() + '/rebuilt-' + x.id + '-' + String(theirs.levels).slice(0, 8) + '.json';
         if (!t[keepAt] && !(await putFile(keepAt, textBytes(JSON.stringify({ song: x.id, title: x.title, artist: x.artist || '', name: theirs.name || localStorage.who || '', best: theirs.best, levels: theirs.levels, rebuilt: Date.now() }))))) throw 0;
       }
@@ -908,8 +914,8 @@ async function people(t) {
     for (const path in t) {
       const m = /^plays\/([a-z0-9-]{1,24})\/deleted-([A-Za-z0-9_-]{4,64})\.json$/.exec(path); if (!m || isAcc(m[2]) || t['songs/' + m[2] + '/audio.m4a']) continue;      // (added again since: the song's own scores count)
       let one = had[t[path]];
-      if (!one) try { const doc = await (await gh('/contents/' + path, { raw: true })).json(); one = { title: String(doc.title || '').slice(0, 120), best: {} };
-        for (const [k, v] of Object.entries(doc.best || {})) if (/^(NORMAL|HARD|EXPERT)(@1\.5)?$/.test(k) && v > 0 && v <= 5e7) one.best[k] = +v; } catch (e) { whole = false; continue; }
+      if (!one) try { const doc = await (await gh('/contents/' + path, { raw: true })).json(); one = { title: String(doc.title || '').slice(0, 120), best: {} }; if (!(doc.deleted >= WIPED_AT)) doc.best = {};
+        for (const [k, v] of Object.entries(doc.best || {})) if (/^(NORMAL|HARD|EXPERT|EXTREME)(@1\.5)?$/.test(k) && v > 0 && v <= 5e7) one.best[k] = +v; } catch (e) { whole = false; continue; }
       now[t[path]] = one; const g = by[m[1]] = by[m[1]] || { n: 0, songs: 0, top: null }; if (Object.keys(one.best).length) g.songs++;
       for (const k in one.best) { g.n += one.best[k]; if (!g.top || one.best[k] > g.top.score) g.top = { score: one.best[k], k, title: one.title }; }
     }
@@ -1227,18 +1233,25 @@ let far = [], syncing = false;       // far: songs in the library that are not o
 const metaCache = new Map();
 const failed = new Set();      // songs that would not download this time; tapping one tries again
 /** Brings this device and the library in step: sends what the library lacks, takes changed levels, lists what is only there. */
-// Once on every device (version 103): every Expert and Expert 1.5x score from before runs could fail is taken off
-// it, with the games of them still waiting to be sent. The library was cleared of them at the same time; its score
-// files are marked era 1 from then on, and Expert scores in a file without that mark are old ones and are not counted.
-const ERA = 1, OLD_KEY = /^EXPERT/;
-async function wipeOldExpert() {
-  if (localStorage.wipedExpert) return;
-  for (const x of await allSongs()) { const ks = Object.keys(x.best || {}).filter(k => OLD_KEY.test(k)); if (!ks.length) continue; const best = { ...x.best }; for (const k of ks) delete best[k]; await putSong({ ...x, best }); }
-  plays = plays.filter(e => !OLD_KEY.test(e.key || '')); keep('plays', plays);
-  const picks = proudPicks(), left = picks.filter(p => !OLD_KEY.test(p.key)); if (left.length < picks.length) keep('prouds', left);
-  for (const of of [board, leaders]) for (const id in of) for (const k in of[id]) if (OLD_KEY.test(k)) delete of[id][k];
-  keep('board', board); keep('leaders', leaders);
-  localStorage.wipedExpert = '1';
+// Once on every device (version 171): everyone starts afresh. Best scores, games, 1v1 results, proudest scores and ghosts from before are taken off it. The library was
+// cleared at the same time, and everything in it is kept in backup/wipe-1.json there. What a device alone knows (accuracy and stars, games not yet sent) is put
+// beside it first, as backup/wipe-1/<player>-<time>.json. tools/wipe.js in the game's own repository did it, and can undo it.
+// Score files are marked era 2 from then on: scores in a file without that mark are old ones and are not counted. The same goes for games and ghosts dated before WIPED_AT,
+// which a phone still on an older version may send.
+const ERA = 2, OLD_KEY = /./, WIPED_AT = 1798550116400;
+async function wipeOld() {
+  if (localStorage.wiped === '1') return;
+  const best = {}, runs = stored('ghostOut', {}); for (const x of await allSongs()) if (Object.keys(x.best || {}).length) best[x.id] = { levels: x.levelsHash || '', best: x.best };
+  if (!localStorage.beforeWipe && localStorage.who && (Object.keys(best).length || plays.length || Object.keys(runs).length)) keep('beforeWipe', { who: localStorage.who, at: Date.now(), best, plays, ghosts: runs, prouds: proudPicks() });
+  for (const id in best) await patchSong(id, cur => ({ ...cur, best: {} }));
+  plays = []; board = {}; leaders = {}; statsBy = {}; gamesBy = {}; goneBy = {}; cards = {}; scoreDocs = {}; ghostOut = {};
+  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'playSums', 'goneDocs', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
+  localStorage.wipedExpert = localStorage.liftedFast = localStorage.wiped = '1';
+}
+/** Sends what this device had before the wipe to be kept with the rest. */
+async function wipeSend() {
+  const doc = stored('beforeWipe', null); if (!doc) return;
+  if (await putFile('backup/wipe-1/' + slugOf(doc.who) + '-' + doc.at + '.json', textBytes(JSON.stringify(doc)))) localStorage.removeItem('beforeWipe');
 }
 /** Scores made at 1.5x speed before tiles there were worth 1.5x: brought up to the new worth, once per device.
  *  [files]: the score files in the library, already brought up. A score here that equals the library's was learnt from it and is left. */
@@ -1256,7 +1269,7 @@ async function sync() {
   if (!signedIn() || syncing || busy) return;
   syncing = true;
   try {
-    await wipeOldExpert();
+    await wipeOld();
     const t = await tree(), local = await allSongs(), mine = new Map(local.map(x => [x.id, x]));
     const gone = [];
     for (const x of local) {
@@ -1277,6 +1290,7 @@ async function sync() {
         }
       } catch (e) {}
     }
+    try { await wipeSend(); } catch (e) {}
     try { await people(t); } catch (e) {}
     try { await duelsRead(t); } catch (e) {}
     pushKeep(t).catch(() => {});
@@ -1597,10 +1611,11 @@ const RED = a => `rgba(229,72,77,${a == null ? 1 : a})`;
 const MISS_COST = 150, WRONG_COST = 100, EXTRA_COST = 50;      // points a missed tile, a wrong tap and a missed tile of an Extreme take off the score
 const PENDING = 0, HIT = 1, HOLDING = 2, HELD = 3, MISSED = 4;
 class Engine {
-  constructor(notes, keySize, stretch = 1) {
+  constructor(notes, keySize, stretch = 1, five = false) {
     this.tiles = notes.map(n => ({ t: n[0], lane: n[1], hold: n[2], to: n.length > 3 ? n[3] : n[1], state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 }))
       .sort((a, b) => a.t - b.t);
-    for (const t of this.tiles) t.slide = t.to !== t.lane;
+    this.lanes = five ? FIVE : FOUR;
+    for (const t of this.tiles) { t.slide = t.to !== t.lane; t.path = lanesTo(this.lanes, t.lane, t.to); }
     this.real = this.tiles.length;      // the song's own tiles. An Extreme puts more among them (tile.extra), which earn nothing and are not counted
     this.worth = stretch > 1 ? 1.5 : 1;       // at 1.5x speed every tile is worth one and a half times the points
     const [early, late] = keySize <= 0.5 ? [220, 160] : keySize < 1 ? [300, 190] : [380, 210];      // how early or late a tap may be and still count: Expert, Hard, and the rest
@@ -1620,7 +1635,7 @@ class Engine {
     this.bombs = []; this.bombEarly = Math.floor(170 * stretch); this.bombLate = Math.floor(130 * stretch); this.blasts = 0;      // bomb tiles, and when a tap sets one off
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
     this.run = [];      // every change of the score, [song time in ms, score] after one another: what a ghost is made of
-    this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false];
+    this.flashAt = [-1e6, -1e6, -1e6, -1e6]; this.flashBad = [false, false, false, false]; this.flashAt[MID] = -1e6;
   }
   get finished() { return this.resolved >= this.real; }
   get accuracy() { return this.real ? Math.floor((this.perfect + this.great * 0.75 + this.good * 0.5) / this.real * 100) : 0; }
@@ -1737,7 +1752,7 @@ class Engine {
       if (tile.t - this.early > now) break;
       if (tile.state === HOLDING && tile.pointer === pointer) {
         if (tile.slide) { this.follow(tile, now); if (tile.state !== HOLDING) continue;
-          if (tile.crossed >= Math.abs(tile.to - tile.lane)) { tile.reached = true; this.finishHold(tile, tile.hold); } else this.dropSlide(tile, now); }      // every lane was reached: the rest is given
+          if (tile.crossed >= tile.path.length - 1) { tile.reached = true; this.finishHold(tile, tile.hold); } else this.dropSlide(tile, now); }      // every lane was reached: the rest is given
         else this.finishHold(tile, Math.max(0, Math.min(tile.hold, now - tile.t)));
       }
     }
@@ -1774,11 +1789,11 @@ class Engine {
   }
   /** A slide crosses into each lane on its way at a set moment; the finger has to be in that lane around then. */
   follow(tile, now) {
-    const steps = Math.abs(tile.to - tile.lane), way = tile.to > tile.lane ? 1 : -1;
+    const steps = tile.path.length - 1;
     while (tile.state === HOLDING && tile.crossed < steps) {
       // The band's middle passes into the next lane halfway through a step: from there to the step's end is the right time.
       const due = tile.t + Math.floor(tile.hold * (tile.crossed + 0.5) / steps), end = tile.t + Math.floor(tile.hold * (tile.crossed + 1) / steps);
-      const lane = tile.lane + way * (tile.crossed + 1);
+      const lane = tile.path[tile.crossed + 1];
       if (now > end + this.greatWithin) { if (now > end + this.greatWithin + this.grace) this.dropSlide(tile, now); return; }
       if (tile.fingerLane !== lane || now < due - this.greatWithin) return;
       tile.crossed++;
@@ -1794,7 +1809,7 @@ class Engine {
   dropSlide(tile, now) {
     tile.state = HELD; tile.held = Math.max(0, Math.min(tile.hold, now - tile.t)); tile.pointer = -1;
     this.resolved++; this.missedTiles++;
-    this.miss(Math.max(0, Math.min(3, tile.lane + (tile.to > tile.lane ? 1 : -1) * tile.crossed)), now, MISS_COST);
+    this.miss(tile.path[tile.crossed], now, MISS_COST);
   }
   finishHold(tile, heldMs) {
     tile.state = HELD; tile.held = heldMs; tile.pointer = -1; this.resolved++;
@@ -1854,7 +1869,7 @@ async function ghostFlush(t) {
 async function ghostRead(sha, path) {
   if (ghostRuns.has(sha)) return ghostRuns.get(sha);
   const doc = await (await gh('/contents/' + path, { raw: true })).json(); let out = null;
-  if (doc && Array.isArray(doc.run) && doc.run.length >= 4 && doc.run.length % 2 === 0 && doc.run.length < 60000 && doc.run.every(Number.isFinite) && doc.score > 0 && doc.score <= 5e7) {
+  if (doc && doc.at >= WIPED_AT && Array.isArray(doc.run) && doc.run.length >= 4 && doc.run.length % 2 === 0 && doc.run.length < 60000 && doc.run.every(Number.isFinite) && doc.score > 0 && doc.score <= 5e7) {
     const run = [], stats = {}; let at = 0, sc = 0; for (let i = 0; i < doc.run.length; i += 2) { at += doc.run[i]; sc += doc.run[i + 1]; run.push(at, sc); }
     for (const k in doc.stats || {}) if (/^[a-z]{1,12}$/.test(k) && Number.isFinite(doc.stats[k])) stats[k] = doc.stats[k];
     out = { levels: String(doc.levels), score: +doc.score, stats: { ...stats, score: +doc.score }, run };
@@ -1968,7 +1983,7 @@ async function startPlay(song, diff) {
   if (duel && !duel.bot && !notes.length) return duelOff(duel, true, 'That song no longer has this difficulty on this phone.');
   const theme = doc.theme || [141, 150];
   play = {
-    song, diff, rate, climb, scoreKey: climb ? diff + '@climb' : diff + (rate === 1 ? '' : '@1.5'), engine: new Engine(notes, KEY_SIZE[diff], rate), keySize: KEY_SIZE[diff],
+    song, diff, rate, climb, scoreKey: climb ? diff + '@climb' : diff + (rate === 1 ? '' : '@1.5'), engine: new Engine(notes, KEY_SIZE[diff], rate, diff === 'EXTREME'), keySize: KEY_SIZE[diff],
     beats: climb ? climb.beats : doc.beats || [], bar: doc.bar || [4, 0], theme,
     approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset,
     hint: song.hint || '', totalMs: Math.round((climb ? climbSound.sound : buffer).duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
@@ -2377,14 +2392,27 @@ function frame() {
   if (now > p.totalMs + 300 || (e.finished && lastTile && now > lastTile.t + lastTile.hold + 2500 && now > p.totalMs - 4000)) { finish(); return; }
   requestAnimationFrame(frame);
 }
+/** How far the middle lane is open: 1 on Extreme, and for the time of an Extreme attack, when it slides open and shut again; 0 on every other board. */
+function openOf(p, now) {
+  if (!p || p.diff === 'EXTREME') return p ? 1 : 0;
+  const w = p.wide; if (!w || now <= w.from || now >= w.until) return 0;
+  const takes = 450 * (p.rate || 1); return eased((now - w.from) / takes) * eased((w.until - now) / takes);
+}
+/** Where a lane begins and how wide it is, with the middle lane that far open. */
+const laneX = (l, m) => (l < MID ? l : l === MID ? 2 : l + m) * W / (LANES + m), laneWide = (l, m) => (l === MID ? m : 1) * W / (LANES + m);
+/** The lane at [x], and how far across it. */
+function laneAt(x, m) {
+  const lanes = m > 0 ? FIVE : FOUR, l = lanes.find(l => x < laneX(l, m) + laneWide(l, m)), lane = l == null ? 3 : l;
+  return [lane, Math.max(0, Math.min(0.999, (x - laneX(lane, m)) / laneWide(lane, m))), lanes];
+}
 function draw(p, now) {
   const e = p.engine, clock = performance.now();
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const laneW = W / LANES, hitY = H * p.line, pxPerMs = hitY / p.approach * (1 + 0.4 * hexed(p, 'surge', now, 400)) * (p.climb ? 0.6 + 0.4 * p.climb.speed(now) : 1) * (1 + 0.16 * hexed(p, 'drunk', now, 700) * Math.sin(now * 0.0019));      // (a speed surge: 40% faster, and still on the line on the beat)
+  const open = openOf(p, now), lanes = open > 0 ? FIVE : FOUR, laneW = W / (LANES + open), hitY = H * p.line, pxPerMs = hitY / p.approach * (1 + 0.4 * hexed(p, 'surge', now, 400)) * (p.climb ? 0.6 + 0.4 * p.climb.speed(now) : 1) * (1 + 0.16 * hexed(p, 'drunk', now, 700) * Math.sin(now * 0.0019));      // (a speed surge: 40% faster, and still on the line on the beat)
   // Under a tilt the whole board slopes, so every tile still meets the line on its beat, whatever its lane.
   const slope = slopeOf(p, now), flip = flipOf(p, now), sway = swayOf(p, now),
     sloped = () => { if (slope || sway) g.setTransform(DPR, DPR * slope, 0, DPR, DPR * sway, -DPR * slope * W / 2); }, flat = () => { if (slope || sway || flip < 1) g.setTransform(DPR, 0, 0, DPR, 0, 0); };
-  const bigH = Math.min(H * 0.12, laneW * 1.2), tapH = bigH * p.keySize, slim = hexed(p, 'ozempic', now, 350), morph = hexed(p, 'shapeshifter', now, 500), pad = 3 + laneW * 0.25 * slim, corner = 10;
+  const bigH = Math.min(H * 0.12, W / LANES * 1.2), tapH = bigH * p.keySize, slim = hexed(p, 'ozempic', now, 350), morph = hexed(p, 'shapeshifter', now, 500), pad = 3 + laneW * 0.25 * slim, corner = 10;
   const keyHue = p.theme[0], bgHue = p.theme[1];
   // Colours and the background that stay the same for the whole song are worked out once (and again if the screen changes).
   let k = p.look; if (!k || k.h !== H || k.dpr !== DPR) { const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, hsv(bgHue, 0.6, 0.2)); bg.addColorStop(1, hsv(bgHue, 0.65, 0.05));
@@ -2439,12 +2467,13 @@ function draw(p, now) {
   if (hexed(p, 'strobe', now, 1)) {      // a strobe: the background jumps between light and dark, 30 times a second
     g.fillStyle = Math.floor(clock * 0.06) % 2 ? '#f4f7f5' : '#040605'; g.fillRect(0, 0, W, H);
   }
-  g.fillStyle = 'rgba(0,0,0,.14)'; for (let l = 1; l < LANES; l += 2) g.fillRect(l * laneW, 0, laneW, H);
-  for (let l = 0; l < LANES; l++) {
+  g.fillStyle = 'rgba(0,0,0,.14)'; for (const l of [1, 3]) g.fillRect(laneX(l, open), 0, laneW, H);
+  if (open > 0) { g.fillStyle = hsv(keyHue, 0.35, 1, 0.13 * open); g.fillRect(laneX(MID, open), 0, laneWide(MID, open), H); }      // the middle lane is lighter: it is for either thumb
+  for (const l of lanes) {
     const age = now - e.flashAt[l];
-    if (age >= 0 && age <= 220) { g.fillStyle = e.flashBad[l] ? RED(0.16 * (1 - age / 220)) : hsv(keyHue, 0.78, 0.92, 0.16 * (1 - age / 220)); g.fillRect((flip < 0 ? LANES - 1 - l : l) * laneW, 0, laneW, H); }
+    if (age >= 0 && age <= 220) { g.fillStyle = e.flashBad[l] ? RED(0.16 * (1 - age / 220)) : hsv(keyHue, 0.78, 0.92, 0.16 * (1 - age / 220)); const w = laneWide(l, open), x = laneX(l, open); g.fillRect(flip < 0 ? W - x - w : x, 0, w, H); }
   }
-  g.fillStyle = 'rgba(255,255,255,.19)'; for (let l = 1; l < LANES; l++) g.fillRect(l * laneW - 0.5, 0, 1, H);
+  g.fillStyle = 'rgba(255,255,255,.19)'; for (const l of lanes) if (l) g.fillRect(laneX(l, open) - 0.5, 0, 1, H);
   if (flip < 1) { const k = Math.abs(flip) < 0.02 ? 0.02 : flip; g.setTransform(DPR * k, 0, 0, DPR, DPR * W / 2 * (1 - k), 0); }      // a mirror: the board turns over like a page, left to right
   sloped();
   g.fillStyle = k.line; g.fillRect(0, hitY - k.thick / 2, W, k.thick);
@@ -2466,7 +2495,7 @@ function draw(p, now) {
     const headY = hitY - (tile.t - now) * pxPerMs;
     if (headY < -tapH - tile.hold * pxPerMs - 40) return true;
     if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, e.tiny(tile) ? tapH * (1 - 0.5 * eased((now - e.tinyFrom + 300) / 300)) : tapH, pxPerMs, slideHue, boost, clock, fade); return; }
-    const left = tile.lane * laneW + pad, wide = laneW - pad * 2;
+    const wide = laneWide(tile.lane, open) - pad * 2, left = laneX(tile.lane, open) + pad; if (wide <= 0) return;
     let bottom = headY + tH / 2; const top = headY - tH / 2 - tile.hold * pxPerMs;
     let color = tile.dead ? ASH : boost ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
     if (tile.state === HIT) { const age = now - tile.at; if (age > 160) return; alpha = 1 - age / 160; color = GOLD(alpha); }
@@ -2517,15 +2546,15 @@ function draw(p, now) {
   for (const b of e.bombs) if (b.state === PENDING && b.t > now - p.approach) one(b, 1);
   for (let i = e.first; i < e.tiles.length; i++) if (one(e.tiles[i], 1)) break;
 
-  for (const b of e.bombs) if (b.state === HIT) drawBlast(b, now, laneW, hitY - (b.t - b.at) * pxPerMs, bigH);
+  for (const b of e.bombs) if (b.state === HIT) drawBlast(b, now, laneX(b.lane, open) + laneWide(b.lane, open) / 2, hitY - (b.t - b.at) * pxPerMs, bigH);
 
   // Hit effects on the line: a ring in the key's colour; for a Perfect a gold burst with a beam and sparks.
   while (p.seen < e.sparks.length) { const s = e.sparks[p.seen++]; p.bursts.push({ lane: s[0], judge: s[1], at: clock }); }
   while (p.bursts.length && clock - p.bursts[0].at >= 430) p.bursts.shift();
   for (const b of p.bursts) { if (clock - b.at >= (b.judge === 1 ? 430 : 280)) continue;
-    const perfect = b.judge === 1, q = (clock - b.at) / (perfect ? 430 : 280), cx = (b.lane + 0.5) * laneW, out = 1 - (1 - q) * (1 - q);
+    const perfect = b.judge === 1, q = (clock - b.at) / (perfect ? 430 : 280), bx = laneX(b.lane, open), bw = laneWide(b.lane, open), cx = bx + bw / 2, out = 1 - (1 - q) * (1 - q);
     if (perfect) {
-      for (let k = 0; k < 8; k++) { g.fillStyle = GOLD(0.26 * (1 - q) * (8 - k) / 8); g.fillRect(b.lane * laneW, hitY - (k + 1) * H * 0.055, laneW, H * 0.055); }
+      for (let k = 0; k < 8; k++) { g.fillStyle = GOLD(0.26 * (1 - q) * (8 - k) / 8); g.fillRect(bx, hitY - (k + 1) * H * 0.055, bw, H * 0.055); }
       g.fillStyle = WHITE(0.85 * (1 - q)); circle(cx, hitY, bigH * 0.34 * (1 - q * 0.6));
       g.strokeStyle = GOLD(1 - q); g.lineWidth = 5 * (1 - q) + 1; circle(cx, hitY, bigH * (0.4 + 0.95 * out), true);
       g.strokeStyle = WHITE(0.8 * (1 - q)); g.lineWidth = 2; circle(cx, hitY, bigH * (0.3 + 0.6 * out), true);
@@ -2681,9 +2710,9 @@ function cracks(x, y, wide, tH, n) {
   g.moveTo(cx - f * wide * 0.12, y - h * 0.15); g.lineTo(cx + f * wide * 0.16, y - h * 0.4); g.lineTo(cx + f * wide * 0.4, y - h * 0.05); g.stroke();
 }
 /** A bomb tile going off where it was tapped: a fireball, rings and flying bits. */
-function drawBlast(b, now, laneW, y, bigH) {
+function drawBlast(b, now, x, y, bigH) {
   const q = (now - b.at) / 650; if (q < 0 || q >= 1) return;
-  const x = (b.lane + 0.5) * laneW, out = 1 - Math.pow(1 - q, 3), r = bigH * (0.5 + 2.1 * out), ball = g.createRadialGradient(x, y, 0, x, y, r);
+  const out = 1 - Math.pow(1 - q, 3), r = bigH * (0.5 + 2.1 * out), ball = g.createRadialGradient(x, y, 0, x, y, r);
   ball.addColorStop(0, `rgba(255,250,215,${1 - q})`); ball.addColorStop(0.35, `rgba(255,170,40,${0.9 * (1 - q)})`); ball.addColorStop(0.7, `rgba(225,50,15,${0.6 * (1 - q)})`); ball.addColorStop(1, 'rgba(60,10,0,0)');
   g.fillStyle = ball; circle(x, y, r); g.strokeStyle = `rgba(255,225,160,${1 - q})`; g.lineWidth = 7 * (1 - q) + 1; circle(x, y, bigH * (0.4 + 2.9 * out), true);
   for (let k = 0; k < 16; k++) { const a = k * 0.3927 + (k % 3) * 0.12, d = bigH * (0.6 + (1.8 + (k % 4) * 0.5) * out); g.fillStyle = k % 2 ? `rgba(255,190,70,${1 - q})` : `rgba(70,74,72,${1 - q})`; circle(x + Math.cos(a) * d, y + Math.sin(a) * d + bigH * q * q, (k % 3 + 2.5) * (1 - q * 0.6)); }
@@ -2745,7 +2774,7 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
   if (tile.state === HOLDING) { from = Math.max(0, Math.min(1, (now - tile.t) / tile.hold)); color = GOLD(); }
   else if (tile.state === HELD) { const age = now - (tile.t + tile.held); if (age > 260) return; alpha = 1 - Math.max(0, age) / 260; from = tile.held / tile.hold; color = tile.reached ? GOLD(alpha) : `rgba(90,34,36,${alpha})`; }
   else if (tile.state === MISSED) { const age = now - tile.at; if (age > 300) return; alpha = 0.5 * (1 - age / 300); color = tile.dead ? `rgba(92,98,95,${alpha})` : RED(alpha); }
-  const xAt = f => (tile.lane + (tile.to - tile.lane) * f) * laneW, yAt = f => hitY - (tile.t + tile.hold * f - now) * pxPerMs;
+  const open = openOf(p, now), half = l => laneX(l, open) + (laneWide(l, open) - laneW) / 2, xAt = f => half(tile.lane) + (half(tile.to) - half(tile.lane)) * f, yAt = f => hitY - (tile.t + tile.hold * f - now) * pxPerMs;
   const x0 = xAt(from), y0 = yAt(from), x1 = xAt(1), y1 = yAt(1);
   if (y1 > innerHeight + tapH || y0 < -tapH) return;
   g.globalAlpha = tile.state === PENDING || tile.state === HOLDING ? 0.55 * fade : 0.55 * alpha;
@@ -2763,13 +2792,13 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
 
 // ---------------------------------------------------------------- touch
 let safeTop = 0, safeBot = 0;
-function laneOf(x) { return Math.max(0, Math.min(LANES - 1, Math.floor(x / W * LANES))); }
+const laneOf = x => laneAt(x, openOf(play, songNow()))[0];
 /** How long ago, in ms, a touch really happened: it reaches the page a few ms after the finger moved. */
 const lagOf = ev => { const v = performance.now() - ev.timeStamp; return v > 0 && v < 1000 ? Math.min(300, v) : 0; };
 const touchTime = ev => songNow() - lagOf(ev) * play.rate;
 /** A tap at [x] on the board: a tile, the tile beside it for a finger near the edge, a bomb, or a dead tile. False: nothing was there. */
 function tapAt(p, id, x, now) {
-  const e = p.engine, laneF = Math.max(0, Math.min(LANES - 0.001, x / W * LANES)), lane = Math.floor(laneF), frac = laneF - lane, side = frac < 0.24 ? lane - 1 : frac > 0.76 ? lane + 1 : -1, beside = side >= 0 && side < LANES;
+  const e = p.engine, [lane, frac, lanes] = laneAt(x, openOf(p, songNow())), side = lanes[lanes.indexOf(lane) + (frac < 0.24 ? -1 : frac > 0.76 ? 1 : 9)], beside = side != null;
   if (Math.abs(frac - 0.5) > 0.36 && hexed(p, 'ozempic', now, 350) >= 1) return e.deadAt(lane, now);      // the tiles are thin: beside one is not on it (with a little room)
   const bomb = e.bombAt(lane, now);
   if (bomb && !(beside && e.near(side, now, e.greatWithin))) { e.boom(bomb, now); blastSound(false, ctx.currentTime, 0.6); if (navigator.vibrate) navigator.vibrate(120); return true; }
@@ -2951,7 +2980,7 @@ function songRow(s, favs) {
   return row;
 }
 async function listSongs() {
-  await wipeOldExpert();
+  await wipeOld();
   $('meName').textContent = myName() || 'Settings'; $('meFace').src = faceOf(me());
   { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
   const proud = !!(picking && picking.proud), every = (await allSongs()).filter(x => proud ? proudKeys(x).length : devOn() || !isAcc(x)).sort(byTitle);   // always in alphabetical order (the experiment's copies only while it is on)
@@ -3590,8 +3619,8 @@ function botMatch(who, song, key, battle, arms, count, potato) {
 }
 /** A bot's own game of the song, by the same rules as the player's. */
 // (It never lets its first attack go by, so every battle has at least one.)
-function botMake(B, notes, keySize, gold, strikes, rate = 1) {
-  const e = new Engine(notes, keySize, rate); e.goldAt = gold; e.strikes = strikes;
+function botMake(B, notes, keySize, gold, strikes, rate = 1, five = false) {
+  const e = new Engine(notes, keySize, rate, five); e.goldAt = gold; e.strikes = strikes;
   return { B, e, rate, plans: new Map(), goldTry: Math.random() < B.gold, tries: strikes.map((s, n) => !n || Math.random() < B.atk), hex: null, sent: [], stock: [], useAt: -1e9, thumbs: [{ free: -1e9, tile: null }, { free: -1e9, tile: null }] };
 }
 // What each attack does to a bot: its taps stray more, and more tiles get past it. (Tiny tiles halve its time to hit by the rules themselves.)
@@ -3599,8 +3628,8 @@ const BOT_HURT = { blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 
 /** A bot has two thumbs, as a player does. One that holds a tile down, or has the potato, can do nothing else; reaching over to the other one's lanes takes it longer.
  *  The thumb that can tap this lane now, or null. */
 function botThumb(bot, lane, now) {
-  const own = lane < 2 ? 0 : 1, can = (h, ms) => { const t = bot.thumbs[h]; return !(t.tile && t.tile.state === HOLDING) && now >= t.free + ms * bot.rate; };
-  return can(own, 0) ? bot.thumbs[own] : can(1 - own, 110) ? bot.thumbs[1 - own] : null;
+  const own = lane === MID ? (bot.thumbs[0].free <= bot.thumbs[1].free ? 0 : 1) : thumbOf(lane), can = (h, ms) => { const t = bot.thumbs[h]; return !(t.tile && t.tile.state === HOLDING) && now >= t.free + ms * bot.rate; };
+  return can(own, 0) ? bot.thumbs[own] : can(1 - own, lane === MID ? 0 : 110) ? bot.thumbs[1 - own] : null;
 }
 /** The potato is on the bot's screen: it sees it, waits for a gap in the tiles, and when none comes it gives up what it is doing, a hold even, to throw it. */
 function botPotato(bot, now, t) {
@@ -3614,7 +3643,7 @@ function botPotato(bot, now, t) {
   }
   if (t < q.from) return null;
   const idle = bot.thumbs.map((h, i) => !(h.tile && h.tile.state === HOLDING) && now >= h.free ? i : -1).filter(i => i >= 0), late = t > q.from + B.wait, need = B.throw * rate;
-  const gap = i => !e.tiles.some((x, n) => n >= e.first && x.state === PENDING && x.t > now - 100 && x.t < now + need && (x.lane < 2 ? 0 : 1) === i);
+  const gap = i => !e.tiles.some((x, n) => n >= e.first && x.state === PENDING && x.t > now - 100 && x.t < now + need && thumbOf(x.lane) === i);
   let hand = idle.find(gap); if (hand == null && !late) return null;
   if (hand == null) hand = idle.length ? idle[Math.floor(Math.random() * idle.length)] : bot.thumbs[0].tile.t + bot.thumbs[0].tile.hold < bot.thumbs[1].tile.t + bot.thumbs[1].tile.hold ? 0 : 1;
   const h = bot.thumbs[hand]; if (h.tile && h.tile.state === HOLDING) e.release(h.tile.pointer, now);      // it lets go of the hold that would have ended first
@@ -3628,14 +3657,14 @@ function botStep(bot, now) {
     let plan = plans.get(tile);
     if (!plan) { const [a, b, c] = hurt(tile.t), hard = 1 + tile.slide * 0.6;
       plans.set(tile, plan = { at: tile.t + Math.max(-Math.min(250 * rate, e.early - 10), Math.min(200 * rate, e.late - 10, bell() * B.off * a * rate)), skip: Math.random() < B.miss * b * hard, stray: Math.random() < B.stray * c, let: tile.hold && Math.random() < B.let * b ? tile.t + tile.hold * (0.3 + 0.5 * Math.random()) : 1e12, off: bell() * B.off * a * 0.6 * rate, id: 100 + i }); }
-    if (plan.stray && now >= tile.t - 200) { plan.stray = false; e.wrongTap((tile.lane + 2) % LANES, now); }
+    if (plan.stray && now >= tile.t - 200) { plan.stray = false; e.wrongTap(tile.lane === MID ? 0 : (tile.lane + 2) % LANES, now); }
     if (tile.state === PENDING && !plan.skip && now >= plan.at) {
       const thumb = botThumb(bot, tile.lane, now);      // none free: it comes late to this one, or not at all
       if (thumb || now > tile.t + e.late) { plan.skip = true; if (thumb) { thumb.free = now + 45 * rate; if (e.tap(plan.id, tile.lane, now)) thumb.tile = tile; else if (!e.deadAt(tile.lane, now) && now <= tile.t + e.late) e.wrongTap(tile.lane, now); } }
     }
     if (tile.state === HOLDING) {
       if (now >= plan.let) e.release(tile.pointer, now);
-      else if (tile.slide) { const steps = Math.abs(tile.to - tile.lane), way = tile.to > tile.lane ? 1 : -1, due = tile.t + Math.floor(tile.hold * (tile.crossed + 1) / steps); if (now >= due + Math.max(-100, Math.min(100, plan.off))) e.drag(tile.pointer, tile.lane + way * (tile.crossed + 1), now); }
+      else if (tile.slide) { const steps = tile.path.length - 1, due = tile.t + Math.floor(tile.hold * (tile.crossed + 1) / steps); if (now >= due + Math.max(-100, Math.min(100, plan.off))) e.drag(tile.pointer, tile.path[tile.crossed + 1], now); }
     }
   }
   for (const b of e.bombs) if (b.state === PENDING && !b.seen && now >= b.t) { b.seen = true; if (Math.random() < B.fooled && e.bombAt(b.lane, now)) e.boom(b, now); }      // some of the bombs fool it
@@ -3646,7 +3675,7 @@ function botStep(bot, now) {
 }
 /** Puts a bot in the other player's place: it says what another phone would say, and hears what this one sends. */
 function botJoin(p, d, notes) {
-  const bot = botMake(d.bot, notes, p.keySize, p.engine.goldAt, d.deal || [], p.rate), stats = () => duelStats({ engine: bot.e });
+  const bot = botMake(d.bot, notes, p.keySize, p.engine.goldAt, d.deal || [], p.rate, p.diff === 'EXTREME'), stats = () => duelStats({ engine: bot.e });
   bot.climb = p.climb; bot.e.heal = p.engine.heal; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
   const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, ...KNOWS }), 200);
     if (m.atk === 'roulette') return void setTimeout(() => { if (!d.ended && play === p && SLICES.includes(m.pick)) hear({ atk: m.pick }); }, WHEEL + WHEEL_REST);
@@ -3781,8 +3810,8 @@ function decoys(p, from, until) {
   let k = Math.floor(Math.random() * 3);
   for (let at = from + p.approach; at < until + p.approach / 2; at += 650 + Math.random() * 600, k++)
     for (let go = 0; go < 60; go++) {      // tiles, holds and slides in turn; where one finds no free spot, a shorter one, and then a tile
-      const kind = go < 45 ? k % 3 : 0, lane = Math.floor(Math.random() * LANES), t = at + (go % 45) * 20, hold = kind === 0 ? 0 : kind === 1 ? (go < 25 ? 450 + Math.random() * 350 : 300) : go < 25 ? 500 : 350;
-      const to = kind === 2 ? (lane === 0 ? 1 : lane === LANES - 1 ? LANES - 2 : lane + (Math.random() < 0.5 ? -1 : 1)) : lane;
+      const kind = go < 45 ? k % 3 : 0, lane = e.lanes[Math.floor(Math.random() * e.lanes.length)], t = at + (go % 45) * 20, hold = kind === 0 ? 0 : kind === 1 ? (go < 25 ? 450 + Math.random() * 350 : 300) : go < 25 ? 500 : 350;
+      const to = kind === 2 ? (e.lanes[e.lanes.indexOf(lane) + (lane === 0 ? 1 : lane === 3 ? -1 : Math.random() < 0.5 ? -1 : 1)]) : lane;
       if (!clear(t, t + hold, [lane, to])) continue;
       out.push({ t, lane, to, hold, slide: to !== lane, state: PENDING, at: 0, held: 0, wiggleRate: 0, wiggleAt: -1e5 }); break;
     }
@@ -3798,34 +3827,55 @@ function bombs(p, now) {
     if (t < next || (e.tiles.length && t > e.tiles[e.tiles.length - 1].t)) continue;
     // A lane with no real tile near enough for a tap meant for one to be taken for the other: as clear as it can be.
     for (const room of [440, 330, 240].map(r => Math.max(r * e.stretch, tall))) {
-      const free = [0, 1, 2, 3].filter(l => !e.tiles.some(k => k.t - room < t && k.t + k.hold + room > t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to)));
+      const free = e.lanes.filter(l => !e.tiles.some(k => k.t - room < t && k.t + k.hold + room > t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to)));
       if (!free.length) continue;
       const lane = free[Math.floor(Math.random() * free.length)]; out.push({ t, lane, to: lane, hold: 0, slide: false, state: PENDING, at: 0, held: 0, wiggleRate: 0, wiggleAt: -1e5, bomb: true }); next = t + (900 + Math.random() * 1100) * (p.rate || 1); break;
     }
   }
   return out;
 }
-/** Extreme: two and a half seconds of the song, from where tiles come into the screen, are filled up to about nine tiles a second. The song's own tiles stay
- *  as they are; between them come those of its Expert level, and then the beats divided finer and finer, so it all still sits on the music.
- *  Two thumbs can always play it: never two at once, never two close together in one lane, and slower beside a hold or a slide. */
+/** Can two thumbs play these tiles? The left one has the left two lanes, the right one the right two, and the middle lane is for whichever is free: every way to share it
+ *  out is tried. A thumb needs [rest] ms from one tap, or the end of a hold or a slide, to its next. */
+function playable(tiles, rest) {
+  let ways = [[-1e9, -1e9]];
+  for (const t of tiles) {
+    const a = thumbOf(t.lane), b = thumbOf(t.to), end = t.t + (t.hold || 0), next = [];
+    for (const w of ways) {
+      if (a >= 0 && b >= 0 && a !== b) { if (t.t - Math.max(w[0], w[1]) >= rest * 0.8) next.push([end, end]); continue; }      // a sweep takes both
+      for (const h of a < 0 && b < 0 ? [0, 1] : [Math.max(a, b)]) if (t.t - w[h] >= rest) next.push(h ? [w[0], end] : [end, w[1]]);
+    }
+    ways = next.filter((x, i) => !next.some((y, k) => k !== i && y[0] <= x[0] && y[1] <= x[1] && (k < i || y[0] < x[0] || y[1] < x[1])));
+    if (!ways.length) return false;
+  }
+  return true;
+}
+/** Extreme: the middle lane opens, and two and a half seconds of the song, from where tiles come into the screen, are filled up to about nine tiles a second.
+ *  The song's own tiles stay as they are. Between them come those of its Extreme level first, and then the beats divided finer and finer, so it all sits on the
+ *  music. Two thumbs can always play it (see playable): never two at once, never two too close together for one thumb, and never a tap for a thumb that is held down. */
 function extreme(p, now) {
   const e = p.engine, rate = p.rate || 1, last = e.tiles.length ? e.tiles[e.tiles.length - 1].t : 0, from = now + p.approach + 100, until = Math.min(from + atkMs('extreme', rate), last - 1), out = []; if (until <= from) return out;
-  const gap = 80 * rate, tall = Math.max(200 * rate, Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 30), most = Math.round((until - from) / rate / 1000 * 9);
-  const all = e.tiles.filter(t => t.t + t.hold > from - 1500 * rate && t.t < until + 1500 * rate), inside = t => t >= from && t <= until; let have = all.filter(t => inside(t.t)).length;
+  const gap = 80 * rate, rest = 135 * rate, tall = Math.max(200 * rate, Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 30), most = Math.round((until - from) / rate / 1000 * 9);
+  let all = e.tiles.filter(t => t.t + t.hold > from - 1500 * rate && t.t < until + 1500 * rate).sort((a, b) => a.t - b.t); const inside = t => t >= from && t <= until; let have = all.filter(t => inside(t.t)).length;
+  const strict = playable(all, rest);      // (a song's own level may ask a little more of a thumb than this: then only the tiles around each new one are looked at)
   const put = (t, want) => {
     if (!inside(t) || have >= most) return;
-    if (all.some(k => Math.abs(k.t - t) < (k.hold ? 1.6 : 1) * gap)) return;
-    const held = all.filter(k => k.hold && k.t < t && k.t + k.hold > t - gap); if (held.length > 1 || (held.length && all.some(k => k.t !== held[0].t && Math.abs(k.t - t) < 1.6 * gap))) return;      // one thumb is busy: the other has them all
-    const free = [0, 1, 2, 3].filter(l => !all.some(k => k.t - tall < t && k.t + k.hold + tall > t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to))); if (!free.length) return;
-    let before = null, after = null; for (const k of all) { if (k.t < t && (!before || k.t > before.t)) before = k; if (k.t > t && (!after || k.t < after.t)) after = k; }
-    const side = l => l < 2, rank = l => (l === want ? -1.5 : 0) + (before && side(before.lane) === side(l) ? 1 : 0) + (after && side(after.lane) === side(l) ? 1 : 0) + Math.random();      // left and right thumb in turn, where it can be
-    const lane = free.sort((a, b) => rank(a) - rank(b))[0], tile = { t: Math.round(t), lane, to: lane, hold: 0, slide: false, extra: true, state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 };
-    all.push(tile); out.push(tile); have++; };
-  for (const n of ((p.song && p.song.levels || {}).levels || {}).EXPERT || []) put(n[0], n[1]);
+    if (all.some(k => Math.abs(k.t - t) < gap)) return;      // never two at once
+    t = Math.round(t);
+    const free = FIVE.filter(l => !all.some(k => k.t - tall < t && k.t + k.hold + tall > t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to))); if (!free.length) return;
+    const order = new Map(free.map(l => [l, (l === want ? -2 : 0) + (l === MID ? -0.2 : 0) + Math.random()]));
+    for (const lane of free.sort((a, b) => order.get(a) - order.get(b))) {
+      const tile = { t, lane, to: lane, path: [lane], hold: 0, slide: false, extra: true, state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 };
+      const with1 = all.concat(tile).sort((a, b) => a.t - b.t); if (!playable(strict ? with1 : with1.filter(k => k.t + k.hold > t - 400 * rate && k.t < t + 400 * rate), rest)) continue;
+      all = with1; out.push(tile); have++; return;
+    } };
+  const levels = (p.song && p.song.levels || {}).levels || {};
+  for (const n of levels.EXTREME || levels.EXPERT || []) put(n[0], n[1]);
   const b = p.beats.filter(t => t > from - 3000 && t < until + 3000), one = b.length > 1 ? (b[b.length - 1] - b[0]) / (b.length - 1) : 440 * rate, fine = [8, 6, 4, 3, 2, 1].find(n => one / n >= gap) || 1;
   if (!b.length) b.push(from); while (b[0] > from) b.unshift(b[0] - one); while (b[b.length - 1] < until) b.push(b[b.length - 1] + one);      // a song whose beats are not known all the way through
-  for (const n of [1, 2, fine]) for (let i = 0; i + 1 < b.length; i++) for (let k = 0; k < n; k++) put(b[i] + (b[i + 1] - b[i]) * k / n, -1);
-  e.tiles.push(...out); e.tiles.sort((x, y) => x.t - y.t); return out;
+  for (const n of [1, 2, fine]) for (let i = 0; i + 1 < b.length; i++) for (let k = 0; k < n; k++) put(b[i] + (b[i + 1] - b[i]) * k / n);
+  e.tiles.push(...out); e.tiles.sort((x, y) => x.t - y.t);
+  if (out.length) p.wide = { from: p.wide && p.wide.until > now + 500 ? p.wide.from : now, until: until + 700 * rate };
+  return out;
 }
 const FLIP = 600;      // how long a mirror takes to turn the board over
 /** The calmest moment to turn the board over, from [at] to 1.5 seconds later: with no slide under way, and as few tiles as can be. */
