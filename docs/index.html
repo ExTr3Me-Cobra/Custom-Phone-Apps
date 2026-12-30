@@ -898,7 +898,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 249;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 250;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3354,6 +3354,17 @@ function fastSeen(fps) {
   if (fps > top * 1.15) { phone.hzMax = RATES.reduce((best, r) => Math.abs(r - fps) < Math.abs(best - fps) ? r : best, RATES[0]); keep('phone', phone); }
   if (fps > 75) { fast.slow = 0; return; } if (++fast.slow === 5) { localStorage.fastNo = Date.now() + 3 * 864e5; diag('run', 'full screen gives no more than ' + Math.round(fps) + ' pictures a second'); }
 }
+/** A trial, only on Cobra's own phone and once for each opening of the app: does a canvas that is drawn beside the page (in a worker) get more pictures a second than the page does? Ten seconds into a song a dot of one pixel is drawn that way for three seconds, and both rates go into the log. */
+let sideTried = false;
+function sideTrial(p) {
+  if (sideTried || !boss() || !/Android/.test(navigator.userAgent) || !HTMLCanvasElement.prototype.transferControlToOffscreen || songNow() < 10000 * (p.rate || 1)) return; sideTried = true;
+  try {
+    const code = 'onmessage=e=>{const c=e.data,g=c.getContext("2d");let n=0,a=0;const f=t=>{if(!a)a=t;else n++;g.fillStyle=n%2?"#0a0f0c":"#0b100d";g.fillRect(0,0,1,1);if(t-a<3000)requestAnimationFrame(f);else{postMessage(Math.round(n*1000/(t-a)));close()}};requestAnimationFrame(f)}';
+    const dot = $('fastC').cloneNode(); dot.id = 'sideC'; document.body.append(dot); const off = dot.transferControlToOffscreen(), url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), w = new Worker(url), L = diagOf(p), n0 = L.frames, t0 = performance.now();
+    const end = what => { clearTimeout(late); w.terminate(); URL.revokeObjectURL(url); dot.remove(); diag('run', 'pictures a second for three seconds: page ' + Math.round((L.frames - n0) * 1000 / (performance.now() - t0)) + ', beside the page ' + what + ', full screen ' + isFull(), true); }, late = setTimeout(() => end('no answer'), 6000);
+    w.onmessage = ev => end(ev.data); w.onerror = ev => end('failed: ' + ev.message); w.postMessage(off, [off]);
+  } catch (e) { diag('run', 'drawing beside the page: ' + e.message, true); }
+}
 /** Holds the game to the phone's own top rate (the highest it has ever been seen to redraw at). Every two seconds
  *  of play the pictures drawn are counted. Short of the top rate, the game is drawn a step less sharp, which is
  *  what costs a phone the most. If that did not help, something outside the game holds the rate down (a battery
@@ -3380,7 +3391,7 @@ function frame() {
   if (beat - p.stood.at > 800) { soundMend(p); return; }
   const now = songNow(), e = p.engine;
   if (p.show) { keepPace(p, performance.now()); if (showFrame(p, now)) requestAnimationFrame(frame); return; }
-  keepPace(p, performance.now()); if (!p.eye) diagFrame(p, beat, now);
+  keepPace(p, performance.now()); if (!p.eye) { diagFrame(p, beat, now); if (!p.duel) sideTrial(p); }
   e.update(now); if (p.ghost) ghostStep(p, now);
   if (p.duel && p.duel.battle) { wheelStep(p, now); potStep(p, now); callTick(p, p, now); }
   // A short buzz on a mistake: a tile that slipped past, or a wrong tap.
