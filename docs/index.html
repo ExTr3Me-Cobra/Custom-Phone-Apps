@@ -891,7 +891,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 242;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 243;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2426,7 +2426,7 @@ const stampHtml = b => `<div class="stamp"><img src="${faceOf(b.win.who)}" alt="
 const autoReset = () => localStorage.autoReset === '1';
 function autoShow(on) {
   const b = $('autoReset'), is = autoReset(); b.style.display = on ? '' : 'none'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', is); b.classList.toggle('on', is);
-  b.innerHTML = `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 3.500v4.500h4.500"/></svg><span class="say"><b>Auto reset: ${is ? 'On' : 'Off'}</b><small>Starts over once ${boss() ? 'your score' : 'the bounty'} is out of reach</small></span><i class="flip"></i>`;
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 3.500v4.500h4.500"/></svg><span class="say"><b>Auto reset: ${is ? 'On' : 'Off'}</b><small>Starts over if you die or ${boss() ? 'your score' : 'the bounty'} is out of reach</small></span><i class="flip"></i>`;
 }
 $('autoReset').onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; autoShow(true); };
 /**
@@ -3166,6 +3166,8 @@ function runFailed() {
   const broken = `<svg viewBox="-16 -8 132 104" width="137" height="108" style="overflow:visible;margin-bottom:6px;animation:heartBreak .5s ease-out both">
     <g transform="rotate(-7 50 88) translate(-3 0)"><path d="M50 88C20 64 4 46 4 28 4 13 15 4 27 4c9 0 17 5 23 14l-8 14 12 12-10 14 9 12z" fill="#ff4d4d"/></g>
     <g transform="rotate(7 50 88) translate(3 0)"><path d="M50 18c6-9 14-14 23-14 12 0 23 9 23 24 0 18-16 36-46 60l3-18-9-12 10-14-12-12z" fill="#d93636"/></g></svg>`;
+  // With Auto reset on it goes again by itself, unless nobody was playing: a phone left lying there would go on for ever.
+  if ((p.prize || p.goal) && autoReset() && e.perfect + e.great + e.good + e.wrongTaps > 0) { diag('run', 'auto reset, died at ' + e.score); shade(`${broken}<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return; }
   shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>
     <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : p.ghost.own ? '. Your best run still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}</div>
     ${p.challenge ? `<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">Retry</button>${chalEnd(p)}</div>` : '<button id="again">Try again</button><button class="line" id="other">Change difficulty</button>'}<button class="line" id="quit">${p.challenge ? 'Back to 1v1' : 'Back to songs'}</button>`);
