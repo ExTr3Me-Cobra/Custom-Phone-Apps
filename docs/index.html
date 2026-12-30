@@ -1378,7 +1378,7 @@ let treeWas = null;      // the last listing: { of: which library and key, at: t
 let treeAsk = null, libWrites = 0;      // a look that is going on, and how many changes this phone has made: a look from before one of them is not good enough after it
 /** What this phone just changed itself is put in the listing, when nothing else came in between. */
 function wrote(files, at, before) {
-  libWrites++; if (!treeWas || !at || treeWas.at !== before) return;
+  libWrites++; if (at) hubTell(Object.keys(files)); if (!treeWas || !at || treeWas.at !== before) return;
   const now = { ...treeWas.files }; for (const path in files) if (files[path]) now[path] = files[path]; else delete now[path];
   treeWas = { ...treeWas, at, tag: '', files: now, seen: Date.now(), n: libWrites };
 }
@@ -1583,13 +1583,14 @@ async function liftFast(files) {
   plays = plays.map(e => FAST_KEY.test(e.key || '') && !e.duel ? { ...e, score: Math.round((e.score || 0) * 1.5) } : e); keep('plays', plays);
   localStorage.liftedFast = '1';
 }
-async function sync() {
+/** [old]: a listing this old will do (see tree). */
+async function sync(old = 0) {
   if (syncing === 'songs') syncAsked = true;      // new songs are being fetched right now: this look comes after
   if (!signedIn() || syncing || busy) return;
   syncing = true;
   try {
     await wipeOld();
-    const local = await allSongs(), t = await tree(), mine = new Map(local.map(x => [x.id, x]));
+    const local = await allSongs(), t = await tree(old), mine = new Map(local.map(x => [x.id, x]));
     const gone = [];
     for (const x of local) {
       if (x.id.endsWith('-beat-acc')) { await dropSong(x.id); mine.delete(x.id); continue; }      // copies left by an experiment that is over
@@ -1664,7 +1665,7 @@ async function songsWatch() {
   try {
     try { await soundsKeep(); } catch (e) {}
     if (syncing || play || duelLoading) return;
-    const wanted = room && !room.has ? room.d.invite.song : '', t = await tree(wanted || far.length || songsMissed ? 0 : 9000), tag = treeWas ? treeWas.tag : '';      // nothing on its way: what the look for invites saw will do
+    const wanted = room && !room.has ? room.d.invite.song : '', t = await tree(songsMissed ? 0 : wanted || far.length ? hubCalm(20000) : Math.max(9000, hubCalm(60000))), tag = treeWas ? treeWas.tag : '';      // nothing on its way: what the look for invites saw will do
     if (await outCheck(t)) return;
     if ((tag && tag === songsTag && !far.length && !wanted) || syncing || play || duelLoading) return;
     syncing = 'songs';
@@ -4207,11 +4208,12 @@ function rankRows(i) {
 // The mark is renewed every two minutes and taken away when the game is left; one older than five minutes counts as gone.
 const HERE_EVERY = 120000, HERE_GONE = 300000;
 const here = { at: 0, busy: false, skew: 0, seen: {}, dates: {}, timer: null };      // skew: how far this phone's clock is from GitHub's
-const isOn = who => who === me() ? !!localStorage.who && navigator.onLine !== false : here.seen[who] > Date.now() + here.skew - HERE_GONE;
+const isOn = who => who === me() ? !!localStorage.who && navigator.onLine !== false : hubOn() && hub.far ? hub.who.has(who) || hub.far.has(who) : here.seen[who] > Date.now() + here.skew - HERE_GONE;
 const dotOf = who => `<i class="dot${isOn(who) ? ' on' : ''}" data-on="${esc(who)}" role="img" aria-label="${isOn(who) ? 'Online' : 'Offline'}"></i>`;
 const faceDot = who => `<span class="fd"><img src="${faceOf(who)}" alt="" draggable="false">${dotOf(who)}</span>`;
 async function hereBeat() {
   if (document.hidden || !localStorage.libKey || !localStorage.who || here.busy || Date.now() - here.at < HERE_EVERY - 5000) return;
+  if (hubAlone() || Date.now() < hub.grace) return;      // everyone who could look is told by the hub, or it is about to answer
   here.busy = true; here.at = Date.now();      // an attempt counts, so trouble does not make it ask again and again
   try {
     const note = () => gh('/git/commits', { method: 'POST', ok: [404, 422], body: JSON.stringify({ message: 'online', tree: localStorage.hereTree || '0', parents: [] }) });
@@ -4232,6 +4234,7 @@ function hereGone() {
 /** Looks who is on, and colours the dots on screen. Only while a page with dots is open. */
 async function hereLook() {
   if (document.hidden || !localStorage.libKey || !document.querySelector('.screen.on [data-on], #ranks.on [data-on], #profile.on [data-on]')) return;
+  if (hubOn() && hub.far) return hereDots();
   try {
     const r = await gh('/git/matching-refs/heads/online/', { etag: here.tag, ok: [304] });
     if (r.status !== 304) { const list = await r.json(), seen = {}, dates = {};
@@ -4240,8 +4243,97 @@ async function hereLook() {
       const at = here.dates[sha] || Date.parse(((await (await gh('/git/commits/' + sha)).json()).committer || {}).date) || 0; dates[sha] = at; seen[m[1]] = at; }));
     here.seen = seen; here.dates = dates; here.tag = r.headers.get('etag') || ''; }
   } catch (e) {}
+  hereDots();
+}
+function hereDots() {
   document.querySelectorAll('[data-on]').forEach(el => { const on = isOn(el.dataset.on); el.classList.toggle('on', on); el.setAttribute('aria-label', on ? 'Online' : 'Offline'); });
 }
+// ---------------------------------------------------------------- the hub
+// While the helper PC is on it can keep a line open to every phone (see "the hub" in pc/forge.py). Over it a phone hears at once that there is
+// an invite, that someone is ready, that something in the library changed, and who is online. It only ever says "look": what an invite or a ready
+// is, is always read from the library. While the line works and the PC itself keeps an eye on the library, this phone asks GitHub less often, and
+// keeps no online mark there unless someone is on who cannot see the hub. The moment the line is gone everything goes as it does without it.
+const HUB_ON = true;      // false: no hub, on any phone
+const HUB_SAY = 8000, HUB_WAIT = 5000, HUB_OPEN = 8000, HUB_AGAIN = [1, 4, 15, 60, 180, 300];      // a word every so often, how long an answer and getting in may take, and seconds until it is tried again
+const hub = { ws: null, ok: false, fresh: false, who: new Set(), far: null, as: '', asked: 0, said: 0, eager: 0, grace: 0, fails: 0, next: 0, finding: false, libAt: 0, nudge: 0 };
+const hubOn = () => HUB_ON && hub.ok && !!hub.ws && hub.ws.readyState === 1;
+/** Nobody is on who would need this phone's mark at GitHub. */
+const hubAlone = () => hubOn() && !!hub.far && !hub.far.size;
+/** How old a listing of the library may be for the regular looks: [ms] while the hub would have said that something changed, otherwise 0, as without a hub. */
+const hubCalm = ms => hubOn() && hub.fresh && Date.now() > hub.eager && treeWas && treeWas.tag ? ms : 0;
+/** The address, from the private library (push/hub.json). It is kept, so the line is there at once the next time the app opens. */
+function hubAt() { const at = stored('hubAt', null); return at && at.of === repo() && at.url ? at : null; }
+async function hubFind() {
+  const now = treeWas && treeWas.of === repo() + '|' + localStorage.libKey ? treeWas.files['push/hub.json'] || '' : null, at = stored('hubAt', null);
+  if (now === null || hub.finding || (at && at.of === repo() ? at.sha === now : !now)) return;
+  if (!now) { localStorage.removeItem('hubAt'); return; }
+  if (Date.now() < quietTill) return; hub.finding = true;
+  try {
+    const doc = await (await gh('/contents/push/hub.json', { raw: true })).json(), host = String((doc || {}).host || ''), port = +(doc || {}).port;
+    const url = (doc || {}).v !== 1 ? '' : /^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/.test(host) && port === 8443 ? 'wss://' + host + ':8443/' : host === '127.0.0.1' && location.hostname === 'localhost' ? 'ws://127.0.0.1:' + port + '/' : '';      // the second one only on a test page
+    keep('hubAt', { of: repo(), sha: now, url }); hub.fails = 0; hub.next = 0;
+  } catch (e) { hub.next = Date.now() + 60000; } finally { setTimeout(() => { hub.finding = false; }, 20000); }
+}
+const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
+/** Shows that this phone has the key, without the key itself ever being sent (hub_proof in the helper is the same). */
+async function hubProof(side, first, second, who) {
+  const key = await crypto.subtle.importKey('raw', textBytes(localStorage.libKey), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, textBytes(['cobra-hub-1', side, first, second, who].join('|'))));
+}
+function hubStep() {
+  if (!HUB_ON) return; const now = Date.now(), as = me() + '|' + localStorage.libKey;
+  if (!signedIn() || !localStorage.who || document.hidden || navigator.onLine === false) { if (hub.ws) hubEnd(false); return; }
+  hubFind(); const at = hubAt();
+  if (hub.ws) {
+    if (!at || at.url !== hub.url || hub.as !== as) return hubEnd(false);
+    if (hub.asked && now - hub.asked > (hub.ok ? HUB_WAIT : HUB_OPEN)) return hubEnd(true);      // no answer: the PC is off, or the way to it is gone
+    if (hub.ok && !hub.asked && now - hub.said > HUB_SAY) { hub.asked = hub.said = now; hubSend({ t: 'ping', m: here.at && now - here.at < HERE_GONE ? 1 : 0 }); }
+  } else if (at && now >= hub.next && window.WebSocket && window.crypto && crypto.subtle) hubOpen(at.url, as);
+}
+function hubSend(doc) { try { hub.ws.send(JSON.stringify(doc)); } catch (e) {} }
+function hubOpen(url, as) {
+  let ws; try { ws = new WebSocket(url); } catch (e) { hub.next = Date.now() + 300000; return; }
+  const who = me(), mine = hex(crypto.getRandomValues(new Uint8Array(16))); let first = '', turn = Promise.resolve();
+  Object.assign(hub, { ws, url, as, ok: false, fresh: false, far: null, who: new Set(), asked: Date.now() }); if (!hub.fails) hub.grace = Date.now() + HUB_OPEN;
+  const step = async text => {
+    if (hub.ws !== ws || typeof text !== 'string' || text.length > 20000) return; const m = JSON.parse(text);
+    if (!hub.ok) {
+      if (m.t === 'hello' && !first && /^[0-9a-f]{32}$/.test(m.n)) { first = m.n; const mac = await hubProof('phone', first, mine, who); if (hub.ws === ws) hubSend({ t: 'login', who, c: mine, mac, m: here.at && Date.now() - here.at < HERE_GONE ? 1 : 0 }); return; }
+      if (m.t !== 'ok' || !first || m.mac !== await hubProof('hub', mine, first, who)) throw new Error('not our hub');
+      if (hub.ws !== ws) return; if (hub.fails) diag('hub', 'back'); Object.assign(hub, { ok: true, fresh: m.fresh === true, fails: 0, asked: 0, said: Date.now(), eager: Date.now() + 12000 }); return;      // what changed just before is still found the usual way
+    }
+    if (m.t === 'pong') { hub.asked = 0; hub.fresh = m.fresh === true; }
+    else if (m.t === 'on') { const names = l => new Set((Array.isArray(l) ? l : []).filter(w => typeof w === 'string' && /^[a-z0-9-]{1,24}$/.test(w))); hub.who = names(m.who); hub.far = Array.isArray(m.far) ? names(m.far) : null; hereDots(); if (hub.far && hub.far.size) setTimeout(hereBeat, Math.random() * 2000); }
+    else if (m.t === 'news') { hub.eager = Date.now() + 12000; if (m.k === 'invite' || m.k === 'ready') hubLook(); }      // anything else is seen by the next regular look
+  };
+  ws.onmessage = ev => { turn = turn.then(() => step(ev.data)).catch(() => { if (hub.ws === ws) hubEnd(true, 600); }); };
+  ws.onclose = ev => { if (hub.ws === ws) hubEnd(true, ev.code === 4003 || ev.code === 4009 ? 600 : 0); };
+}
+/** The line is gone. [broke]: not by this phone's own doing; it is tried again, less and less often, or after [wait] seconds. */
+function hubEnd(broke, wait) {
+  const ws = hub.ws, was = hub.ok; hub.ws = null; Object.assign(hub, { ok: false, fresh: false, far: null, asked: 0 }); hub.who = new Set();
+  if (ws) { ws.onmessage = ws.onclose = null; try { ws.close(1000); } catch (e) {} }
+  if (!broke) { hub.next = hub.fails ? hub.next : 0; return; }
+  hub.next = Date.now() + 1000 * (wait || HUB_AGAIN[Math.min(hub.fails, HUB_AGAIN.length - 1)]) * (0.75 + Math.random() / 2); if (!hub.fails) diag('hub', was ? 'line lost' : 'no line'); hub.fails++;
+  if (!was) { if (hub.grace) { hub.grace = 0; hereBeat(); } return; }
+  if (here.at) here.at = 1;      // the mark at GitHub, if there is one, is made anew
+  hub.grace = Date.now() + 3000 + Math.random() * 4000; setTimeout(hereBeat, hub.grace - Date.now() + 100);      // unless the line is back by then
+  hubLook(); hereLook();
+}
+/** Looks in the library now. GitHub can be a moment behind, so when nothing is new yet it is looked at twice more. */
+function hubLook(turn = 0) {
+  clearTimeout(hub.nudge); if (document.hidden || (play && play.source && !play.over)) return;      // not in the middle of a song: the regular look finds it
+  const at = treeWas && treeWas.at;
+  Promise.resolve(room ? roomTick() : duelWatch(true)).then(() => { if (turn < 2 && (!treeWas || treeWas.at === at)) hub.nudge = setTimeout(() => hubLook(turn + 1), 700 + 900 * turn); }, () => {});
+}
+/** This phone changed these files: the others, and the PC, need not wait to find out. */
+function hubTell(files) {
+  if (!hubOn()) return; let lib = false;
+  for (const path of files) { const m = /^((?:duels|parties)\/[a-z0-9.-]+)\/([a-z0-9-]+)\.json$/.exec(path); if (m) hubSend({ t: 'news', k: m[2] === 'invite' ? 'invite' : 'ready', d: m[1] }); else lib = true; }
+  if (lib && Date.now() - hub.libAt > 2000) { hub.libAt = Date.now(); hubSend({ t: 'news', k: 'lib' }); }
+}
+setInterval(hubStep, 1000); setTimeout(hubStep, 0);
+document.addEventListener('visibilitychange', hubStep); addEventListener('online', hubStep); addEventListener('offline', hubStep); addEventListener('pagehide', () => { if (hub.ws) hubEnd(false); });
 setTimeout(hereBeat, 3000); setInterval(hereBeat, 15000); setInterval(hereLook, 20000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) hereGone(); else { hereBeat(); hereLook(); } }); addEventListener('pagehide', hereGone);
 function showRanks(i) {
@@ -4473,7 +4565,7 @@ async function duelWatch(now) {
   if (watching || !signedIn() || !localStorage.who || document.hidden || room || duelLoading || syncing || (play && play.duel && (!play.duel.bot || play.duel.dir))) return;
   watching = true;
   try {
-    const t = await tree(), tag = treeWas ? treeWas.tag : '';
+    const t = await tree(now ? 0 : hubCalm(60000)), tag = treeWas ? treeWas.tag : '';
     if (now || !tag || tag !== watchTag) { await duelsRead(t); watchTag = tag; }
   } catch (e) {} finally { watching = false; }
 }
@@ -4608,7 +4700,7 @@ async function hushSay(ms, last) {
   } catch (e) {} finally { hushed.busy = false; }
 }
 // A helper that knows the online marks sends an iPhone nothing at all while its game is open (it says so with push/here.json), so while this phone's mark stands nothing needs saying.
-const markSays = () => !!(treeWas && treeWas.files['push/here.json']) && here.up && Date.now() - here.at < HERE_EVERY + 20000;
+const markSays = () => hubOn() || !!(treeWas && treeWas.files['push/here.json']) && here.up && Date.now() - here.at < HERE_EVERY + 20000;
 function hushStep(last) {
   const p = play, on = p && p.source && !p.over && !p.paused && !document.hidden && p.totalMs > 0 && iPhone() && pushIsOn() && !!localStorage.pushOn && !!signedIn();
   if (on) { if (hushed.p !== p) { hushed.p = p; hushed.since = Date.now() + Math.random() * 3000; } if (hushed.until < Date.now() && Date.now() - hushed.since > 3000 && !markSays()) { const ms = (p.totalMs - songNow()) / (p.rate || 1); if (ms > 5000) hushSay(ms + 4000); } }      // not for one started and dropped at once
@@ -4788,7 +4880,7 @@ function roomSoon(r) { if (r.bothAt && r.ready && !r.started) { clearTimeout(r.s
 async function roomTick() {
   const r = room; if (r) roomSong(r); if (r && r.party) return partyTick(r); if (!r || r.busy || r.started) return; r.busy = true;
   try {
-    roomBusy(r); const t = await tree(); if (room !== r || r.started) return;
+    roomBusy(r); const t = await tree(r.bothAt ? 0 : hubCalm(6000)); if (room !== r || r.started) return;
     if (!t[r.d.dir + '/invite.json']) { r.gone = true; clearInterval(r.timer); roomClose(r); room = null; readyOn.delete(r.d.dir); duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels(r.oppName + (r.host ? ' declined that 1v1.' : ' cancelled that 1v1.')); }
     const own = t[roomPath(r, me())];
     if (!r.unsent && r.wrote && own !== r.wrote) { if (r.odd === (own || 'none')) { if (Date.now() - r.oddAt > 2000) { r.unsent = true; r.odd = ''; } } else { r.odd = own || 'none'; r.oddAt = Date.now(); } } else r.odd = '';      // the other phone took this ready away though its player is here: twice in a row is no old answer
@@ -5758,7 +5850,7 @@ function partyWire(r, o, ch) {
 async function partyTick(r) {
   if (r.busy || r.started) return; r.busy = true; const on = () => room === r && !r.started, blank = sha => ({ method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1v1', branch: 'main', content: b64(textBytes('{}')), sha: sha || undefined }) });
   try {
-    roomBusy(r); const t = await tree(); if (!on()) return;
+    roomBusy(r); const t = await tree(r.bothAt ? 0 : hubCalm(6000)); if (!on()) return;
     if (!t[r.d.dir + '/invite.json']) { r.gone = true; clearInterval(r.timer); roomClose(r); room = null; readyOn.delete(r.d.dir); duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels('That Free-For-All is off: ' + (r.host ? 'someone declined it.' : 'it was cancelled or declined.')); }
     const own = t[roomPath(r, me())];
     if (!r.unsent && r.wrote && own !== r.wrote) { if (r.odd === (own || 'none')) { if (Date.now() - r.oddAt > 2000) { r.unsent = true; r.odd = ''; } } else { r.odd = own || 'none'; r.oddAt = Date.now(); } } else r.odd = '';
@@ -6946,8 +7038,8 @@ async function lookForUpdate() {
 }
 addEventListener('visibilitychange', () => { if (!document.hidden) lookForUpdate(); });
 // The song list looks at the library again every 20 seconds while it is open, and when the app comes back to the front.
-const lookAtLibrary = () => { if (!document.hidden && $('home').classList.contains('on') && !busy && !play && !sample) sync(); };      // not while a sample plays
-setInterval(lookAtLibrary, 20000); addEventListener('visibilitychange', lookAtLibrary);
+const lookAtLibrary = () => { if (!document.hidden && $('home').classList.contains('on') && !busy && !play && !sample) sync(hubCalm(60000)); };      // not while a sample plays
+setInterval(lookAtLibrary, 20000); addEventListener('visibilitychange', () => lookAtLibrary());
 setInterval(lookForUpdate, 3 * 60000);
 addEventListener('hashchange', () => { if (/[#&]key=/.test(location.hash)) boot(); });   // a sign-in link opened while the app is open
 // ---- What this phone is: its model and system as far as the browser tells, its screen, and how many times a

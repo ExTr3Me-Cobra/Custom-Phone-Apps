@@ -4,8 +4,9 @@ The game keeps its songs in a private GitHub repository. This program looks in t
 seconds for links a phone has asked for, finds the closest match on YouTube, downloads its sound and puts
 the song there. It can also split a song into instruments on the graphics card (Demucs).
 
-It only makes outgoing connections. Its status page (http://localhost:47707) can be opened on this PC
-alone: nothing on the home network or the internet can reach it.
+Its status page (http://localhost:47707) can be opened on this PC alone: nothing on the home network or the
+internet can reach it. Apart from that it has the hub (see "the hub" below): a small message point, also on
+this PC alone, that phones can only reach when the owner of this PC opens it with Tailscale Funnel.
 
 Nothing is sent anywhere except to YouTube (to find and fetch the song), Spotify (to read a link) and
 GitHub (the song library).
@@ -17,6 +18,7 @@ Run:  python forge.py            (the installer sets this up to start with Windo
 import datetime
 import email.utils
 import hashlib
+import hmac
 import json
 import os
 import queue
@@ -1725,6 +1727,10 @@ def check_mailbox(threads: bool = True) -> float:
                     raise GitHubError('The token can read the library but not change it. It needs '
                                       '"Contents: Read and write".', 300)
             top = top if status == 200 and isinstance(top, list) else []
+            now = sorted((str(e.get('name')), str(e.get('sha'))) for e in top if isinstance(e, dict))
+            if HUB and now != _BOX.get('top'):
+                HUB.changed()                   # the phones hear it from here, whoever changed it
+            _BOX['top'] = now
             waiting = any(isinstance(e, dict) and e.get('type') == 'dir' and e.get('name') == 'requests' for e in top)
             found = gh_list('requests')[0] if waiting else {}
             with _BOX_LOCK:
@@ -1932,7 +1938,9 @@ def own_popup(sub) -> bool:
 
 def in_game(who: str):
     """The mark a player's phone keeps while the game is on its screen, the branch online/<player> (see hereBeat in the web app).
-    Gives its name while it is fresh, '' when they are not in the game, or it cannot be told."""
+    Gives its name while it is fresh, '' when they are not in the game, or it cannot be told. A phone on the hub needs no mark: 'hub'."""
+    if HUB and HUB.online(who):
+        return 'hub'
     try:
         status, headers, doc = gh('GET', '/git/matching-refs/heads/online/' + who)
         for ref in doc if status == 200 and isinstance(doc, list) else []:
@@ -1958,6 +1966,11 @@ def send_missed():
     for key in [k for k, v in seen.items() if v['look'] <= time.time()]:
         who, name, tag = key
         v = seen[key]
+        if v['at'] == 'hub':                    # on the hub a phone says something every few seconds
+            seen.pop(key)
+            if not HUB or not HUB.heard_since(who, v['look'] - 20):
+                _PUSH.setdefault('held', {})[key] = v['say']
+            continue
         status, _, doc = gh('GET', '/git/matching-refs/heads/online/' + who)
         mark = next((str(r['object']['sha']) for r in doc if r.get('ref') == 'refs/heads/online/' + who), None) if status == 200 and isinstance(doc, list) else None
         if mark != v['at']:                     # renewed, or left the usual way
@@ -2255,16 +2268,23 @@ def regular_mark(who: str):
     return status in (200, 201)
 
 
+HUB = None                              # the running hub, or None (see "the hub" below)
+_REGULARS_WAKE = threading.Event()      # one of REGULAR_SHY came or went on the hub: looked at now
+
+
 def both_there(seen: dict, now: float) -> bool:
-    """Whether everyone of REGULAR_SHY has the game open. [seen] keeps what GitHub said, so asking again costs nothing while nothing changes.
+    """Whether everyone of REGULAR_SHY has the game open: on the hub, or by a mark at GitHub (a phone on the hub may keep none). [seen] keeps what GitHub said, so asking again costs nothing while nothing changes.
     Raises when it cannot be told."""
+    away = [who for who in REGULAR_SHY if not (HUB and HUB.has(who))]
+    if not away:
+        return True
     status, headers, doc = gh('GET', '/git/matching-refs/heads/online/', etag=seen.get('etag'))
     if status == 200 and isinstance(doc, list):
         seen['etag'] = headers.get('etag') or headers.get('ETag')
         seen['marks'] = {str(r.get('ref'))[len('refs/heads/online/'):]: str(r['object']['sha']) for r in doc}
     elif status != 304:
         raise GitHubError('The online marks could not be read.')
-    for who in REGULAR_SHY:
+    for who in away:
         sha = seen['marks'].get(who)
         if not sha:
             return False
@@ -2285,16 +2305,21 @@ def regulars_step(on: dict, seen: dict, now: float):
     due = [who for who in REGULARS if visiting(who, now)]
     if due and both_there(seen, now):
         seen['both'] = now
-    if now - seen.get('both', 0) < REGULAR_AFTER:
+    if now - max(seen.get('both', 0), HUB.both_at if HUB else 0) < REGULAR_AFTER:
         due = []
-    for who in REGULARS:
-        if who in due:
-            if now - on.get(who, 0) >= REGULAR_BEAT - 5:
-                on[who] = now                   # an attempt counts, so trouble does not make it ask again and again
-                regular_mark(who)
-        elif who in on:
-            gh('DELETE', '/git/refs/heads/online/' + who)
-            on.pop(who)
+    try:
+        for who in REGULARS:
+            if who in due:
+                if now - on.get(who, 0) >= REGULAR_BEAT - 5:
+                    on[who] = now               # an attempt counts, so trouble does not make it ask again and again
+                    regular_mark(who)
+            elif who in on:
+                gh('DELETE', '/git/refs/heads/online/' + who)
+                on.pop(who)
+    finally:
+        if HUB:                                 # phones on the hub do not look at the marks
+            HUB.guests = {who: at for who, at in on.items() if who in due}
+            HUB.soon(HUB.tell_who)
 
 
 def regulars():
@@ -2305,7 +2330,8 @@ def regulars():
                 regulars_step(on, seen, time.time())
         except Exception as e:  # noqa: BLE001 - tried again in a moment
             log('online marks:', type(e).__name__)
-        time.sleep(5)
+        _REGULARS_WAKE.wait(5)
+        _REGULARS_WAKE.clear()
 
 
 def mailbox():
@@ -2314,6 +2340,499 @@ def mailbox():
         wait = check_mailbox()
         _WAKE.wait(wait)
         _WAKE.clear()
+
+
+# ------------------------------------------------------------------ the hub
+#
+# Phones with the game open can keep a line to this PC, so they hear at once what they would otherwise have to
+# keep asking GitHub for: "you were invited", "someone is ready", "something in the library changed", and who is
+# online. Nothing else goes through it, and none of it is taken at its word: a message only makes a phone look in
+# the library, which stays the one place where an invite is. Without the hub everything works as it always did.
+#
+# It listens on this PC alone, on a port of its own. The owner opens it to the internet with Tailscale Funnel:
+#     tailscale funnel --bg --https=8443 http://127.0.0.1:47717          (open)
+#     tailscale funnel --https=8443 off                                  (close)
+# This program never runs either: it only asks "tailscale funnel status", and puts the address in the library
+# (push/hub.json) while the way is open. Anyone on the internet can then knock, so whoever does not prove within
+# seconds that they have the game's key is sent away. The key itself is never sent: the hub gives a number used
+# once, and the phone answers with an HMAC made from it and the key. Keys and internet addresses are never logged.
+# Everyone has the same key, so the hub knows that a player is one of the group, and takes their word for which one.
+
+HUB_ON = True               # False: no hub at all. The web app has the same switch
+HUB_PORT = int(os.environ.get('COBRA_HUB_PORT') or 47717)
+HUB_FUNNEL = 8443           # the port Funnel is asked for. 443 may be in use by something else on this PC, and is left alone
+HUB_FILE = 'push/hub.json'
+HUB_ORIGINS = [PUSH_SITE]
+HUB_MESSAGE = 512           # bytes: the longest a message may be
+HUB_PHONES = 60             # phones at once, all together
+HUB_SAME = 5                # and for one player
+HUB_KNOCKING = 20           # connections that have not logged in yet, all together
+HUB_KNOCKING_ONE = 4        # and from one address
+HUB_TRIES = 20              # logins from one address in a minute that came to nothing, before it is sent away unheard
+HUB_LOGIN = 6               # seconds to log in
+HUB_IDLE = 40               # seconds without a word (a phone says something every eight)
+HUB_BURST, HUB_RATE = 30, 2     # messages one phone may send at once, and a second after that
+HUB_ALL_BURST, HUB_ALL_RATE = 200, 40     # the same for everyone together
+HUB_LOOK = 5                # seconds between looks at the online marks of phones that are not on the hub
+
+
+class Bucket:
+    """Allows so many at once and so many a second after that."""
+
+    def __init__(self, burst: float, rate: float):
+        self.most, self.rate, self.left, self.at = burst, rate, burst, time.monotonic()
+
+    def take(self) -> bool:
+        now = time.monotonic()
+        self.left, self.at = min(self.most, self.left + (now - self.at) * self.rate), now
+        if self.left < 1:
+            return False
+        self.left -= 1
+        return True
+
+
+def hub_proof(key: str, side: str, first: str, second: str, who: str) -> str:
+    """What shows that one has the key, without showing the key. [side]: 'phone' or 'hub', so neither can be sent the other's back."""
+    return hmac.new(key.encode(), f'cobra-hub-1|{side}|{first}|{second}|{who}'.encode(), hashlib.sha256).hexdigest()
+
+
+def hub_message(text):
+    """A message from a phone as a dict when it is exactly one of the known kinds, else None."""
+    if not isinstance(text, str) or len(text) > HUB_MESSAGE:
+        return None
+    try:
+        doc = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    word = lambda k, shape: isinstance(doc.get(k), str) and re.fullmatch(shape, doc[k])
+    mark = type(doc.get('m')) is int and doc['m'] in (0, 1)
+    kind, keys = doc.get('t'), set(doc)
+    if kind == 'login':
+        good = keys == {'t', 'who', 'c', 'mac', 'm'} and word('who', PLAYER) and word('c', r'[0-9a-f]{32}') and word('mac', r'[0-9a-f]{64}') and mark
+    elif kind == 'ping':
+        good = keys == {'t', 'm'} and mark
+    elif kind == 'news' and doc.get('k') == 'lib':
+        good = keys == {'t', 'k'}
+    elif kind == 'news' and doc.get('k') in ('invite', 'ready'):
+        good = keys == {'t', 'k', 'd'} and bool(hub_seats(doc['d']))
+    else:
+        good = False
+    return doc if good else None
+
+
+def hub_seats(folder) -> list:
+    """The players of a match, from the name of its folder in the library."""
+    kind, _, name = folder.partition('/') if isinstance(folder, str) else ('', '', '')
+    shape = {'duels': DUEL_NAME, 'parties': PARTY_NAME}.get(kind)
+    m = shape.fullmatch(name) if shape else None
+    return [who for who in m.groups()[:-1] if who] if m else []
+
+
+class Hub:
+    """The listener. Everything about its phones happens in its own thread; the rest of the program talks to it through
+    changed(), online() and heard_since()."""
+
+    def __init__(self, port: int = 0):
+        self.port, self.loop, self.up, self.stop = port, None, False, None
+        self.phones = {}            # connection -> {'who', 'm': it keeps a mark at GitHub as well, 'bucket'}
+        self.knocking = {}          # connection -> the address it came from, unreadable
+        self.tries, self.salt = {}, secrets.token_bytes(16)
+        self.all = Bucket(HUB_ALL_BURST, HUB_ALL_RATE)
+        self.heard, self.left = {}, {}      # player -> when they last said something, and when they left
+        self.marks, self.marks_at = {}, 0   # player -> when their mark at GitHub was made, and when that was last looked at
+        self.guests, self.both_at = {}, 0   # REGULARS who are there -> when that was last renewed; and when REGULAR_SHY were last there together
+        self.refused = self.woke = 0
+        self.said = None
+
+    # -- asked by the rest of the program
+    def online(self, who: str) -> bool:
+        """Whether a phone of this player has the game open, and said something in the last seconds."""
+        return any(p['who'] == who for p in list(self.phones.values())) and time.time() - self.heard.get(who, 0) < 20
+
+    def has(self, who: str) -> bool:
+        return any(p['who'] == who for p in list(self.phones.values()))
+
+    def heard_since(self, who: str, when: float) -> bool:
+        return self.heard.get(who, 0) > when
+
+    def changed(self):
+        """Something in the library changed: every phone is told."""
+        self.soon(lambda: self.tell(list(self.phones), {'t': 'news', 'k': 'lib'}))
+
+    def soon(self, what):
+        try:
+            if self.up:
+                self.loop.call_soon_threadsafe(what)
+        except RuntimeError:            # it stopped this moment
+            pass
+
+    # -- in its own thread
+    def tell(self, phones, doc):
+        from websockets.asyncio.server import broadcast
+        if phones:
+            broadcast(phones, json.dumps(doc, separators=(',', ':')))
+
+    def fresh(self) -> bool:
+        """Whether this PC would notice a change in the library within seconds. Only then may phones look less often themselves."""
+        return bool(LIBRARY['ok']) and time.time() - (LIBRARY['at'] or 0) < 15
+
+    def far(self):
+        """Players with the game open whose phone is not on the hub, by their marks at GitHub. None: it is not known just now."""
+        if time.time() - self.marks_at > 30:
+            return None
+        own = {}
+        for p in self.phones.values():
+            own[p['who']] = own.get(p['who'], 0) or p['m']
+        return sorted(who for who, at in list(self.marks.items())
+                      if who not in REGULARS and self.by_mark(who) and not own.get(who))       # (those need nobody's mark)
+
+    def by_mark(self, who: str) -> bool:
+        at = self.marks.get(who, 0)
+        return time.time() - at < MARK_GONE and at > self.left.get(who, 0)
+
+    def who_message(self) -> dict:
+        now = time.time()
+        if all(self.has(who) or self.by_mark(who) for who in REGULAR_SHY):
+            self.both_at = now                  # the same message that says the second one came takes the others off
+        there = {who for who, at in list(self.guests.items()) if now - at < MARK_GONE and now - self.both_at >= REGULAR_AFTER}
+        return {'t': 'on', 'who': sorted({p['who'] for p in self.phones.values()} | there), 'far': self.far()}
+
+    def tell_who(self):
+        """Tells the phones who is online, when that changed."""
+        doc = self.who_message()
+        if doc != self.said:
+            self.said = doc
+            self.tell(list(self.phones), doc)
+
+    def source(self, request) -> str:
+        """Where a connection comes from, only to tell a flood from the rest. Kept in memory, and unreadable."""
+        import ipaddress
+        text = ','.join(request.headers.get_all('X-Forwarded-For')).split(',')[-1].strip()       # Funnel fills this in
+        try:
+            ip = ipaddress.ip_address(text)
+            text = str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
+        except ValueError:
+            text = 'here'
+        return hmac.new(self.salt, text.encode(), hashlib.sha256).hexdigest()[:16]
+
+    def knock(self, ws, request):
+        """Before a connection is even made: is there room, and does it come from a page of the game?"""
+        if request.path != '/':
+            return ws.respond(404, '')
+        if request.headers.get_all('Origin') not in [[o] for o in HUB_ORIGINS]:
+            return ws.respond(403, '')
+        src, now = self.source(request), time.monotonic()
+        for key in [k for k, times in self.tries.items() if not times or times[-1] < now - 60]:
+            del self.tries[key]
+        for other in [w for w, (_, at) in self.knocking.items() if w.state.name == 'CLOSED' or at < now - 2 * HUB_LOGIN - 2]:
+            del self.knocking[other]            # broke off before it got as far as logging in
+        times = self.tries[src] = [t for t in self.tries.get(src, []) if t > now - 60]
+        if len(times) >= HUB_TRIES:
+            return ws.respond(429, '')
+        waiting = [where for where, _ in self.knocking.values()]
+        if len(self.phones) + len(waiting) >= HUB_PHONES + HUB_KNOCKING or len(waiting) >= HUB_KNOCKING or waiting.count(src) >= HUB_KNOCKING_ONE or len(self.tries) > 2000:
+            return ws.respond(503, '')
+        times.append(now)                   # taken back when the login is good
+        self.knocking[ws] = (src, now)
+        return None
+
+    async def login(self, ws):
+        """The player's name when they have the key. Only one try for each connection, and its number is never used again."""
+        first = secrets.token_hex(16)
+        await ws.send(json.dumps({'t': 'hello', 'v': 1, 'n': first}))
+        doc = hub_message(await ws.recv())
+        key = library_config()[1]
+        if not doc or doc['t'] != 'login' or not key:
+            return None
+        if not hmac.compare_digest(doc['mac'], hub_proof(key, 'phone', first, doc['c'], doc['who'])):
+            return None
+        times = self.tries.get(self.knocking.get(ws, ('',))[0])
+        if times:
+            times.pop()
+        await ws.send(json.dumps({'t': 'ok', 'mac': hub_proof(key, 'hub', doc['c'], first, doc['who']), 'fresh': self.fresh()}))
+        return doc
+
+    async def phone(self, ws):
+        import asyncio
+        try:
+            try:
+                doc = await asyncio.wait_for(self.login(ws), HUB_LOGIN)
+            finally:
+                self.knocking.pop(ws, None)
+            if not doc:
+                self.refused += 1
+                return await ws.close(4003, 'no')
+            who = doc['who']
+            if len(self.phones) >= HUB_PHONES:
+                return await ws.close(4009, 'full')
+            same = [w for w, p in self.phones.items() if p['who'] == who]
+            if len(same) >= HUB_SAME:
+                return await ws.close(4009, 'full')
+            me = self.phones[ws] = {'who': who, 'm': doc['m'], 'bucket': Bucket(HUB_BURST, HUB_RATE)}
+            self.heard[who] = time.time()
+            self.tell([ws], self.who_message())
+            self.tell_who()
+            if who in REGULAR_SHY:
+                _REGULARS_WAKE.set()
+            while True:
+                text = await asyncio.wait_for(ws.recv(), HUB_IDLE)
+                doc = hub_message(text)
+                if not doc or doc['t'] == 'login':
+                    return await ws.close(1008, 'not understood')
+                if not me['bucket'].take():
+                    return await ws.close(1008, 'too much')
+                self.heard[who] = time.time()
+                if not self.all.take():
+                    continue
+                if doc['t'] == 'ping':
+                    me['m'] = doc['m']
+                    self.tell([ws], {'t': 'pong', 'fresh': self.fresh()})
+                    continue
+                if doc['k'] != 'lib':
+                    seats = hub_seats(doc['d'])
+                    if who not in seats:
+                        return await ws.close(1008, 'not understood')
+                    self.tell([w for w, p in self.phones.items() if w is not ws and p['who'] in seats], doc)
+                self.wake()
+        except (asyncio.TimeoutError, TimeoutError):
+            await ws.close(1008, 'too slow')
+        except Exception as e:  # noqa: BLE001 - the line broke, or one odd phone: never the others' trouble
+            if type(e).__name__ == 'ConnectionClosedOK' and ws in self.phones:
+                self.heard[self.phones[ws]['who']] = time.time()       # left the usual way
+        finally:
+            gone = self.phones.pop(ws, None)
+            if gone:
+                self.left[gone['who']] = time.time()
+                for known in (self.left, self.heard):
+                    for old in sorted(known, key=known.get)[:-200]:
+                        del known[old]
+                self.tell_who()
+
+    def wake(self):
+        """This PC looks in the library now, so notifications go out at once. Not while GitHub asked it to wait."""
+        if LIBRARY['ok'] and time.monotonic() - self.woke > 0.3:
+            self.woke = time.monotonic()
+            _WAKE.set()
+
+    async def serve(self):
+        import asyncio
+        import logging
+        from websockets.asyncio.server import serve
+        quiet = logging.getLogger('cobra-hub')      # the library would write down addresses
+        quiet.addHandler(logging.NullHandler())
+        quiet.propagate = False
+        quiet.setLevel(logging.CRITICAL + 1)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if os.name == 'nt' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind(('127.0.0.1', self.port))         # this PC alone
+        except OSError:
+            sock.close()
+            raise
+        self.port, self.loop, self.stop = sock.getsockname()[1], asyncio.get_running_loop(), asyncio.Event()
+        async with serve(self.phone, sock=sock, process_request=self.knock, origins=HUB_ORIGINS, max_size=HUB_MESSAGE, max_queue=8,
+                         compression=None, open_timeout=HUB_LOGIN, ping_interval=None, close_timeout=2, server_header=None, logger=quiet):
+            self.up = True
+            try:
+                while not self.stop.is_set():
+                    try:
+                        await asyncio.wait_for(self.stop.wait(), 2)
+                    except (asyncio.TimeoutError, TimeoutError):
+                        self.tell_who()             # marks grow old by themselves
+            finally:
+                self.up = False
+
+    def run(self):
+        """Keeps the hub going for as long as the helper runs."""
+        import asyncio
+        while True:
+            try:
+                asyncio.run(self.serve())
+                return
+            except Exception as e:  # noqa: BLE001 - the helper goes on without it
+                log('the hub could not run:', type(e).__name__)
+            self.phones.clear()
+            self.knocking.clear()
+            time.sleep(30)
+
+    def look_marks(self, know: dict):
+        """Who has the game open without being on the hub: phones with an older version, or that cannot reach it. Costs nothing while nothing changes."""
+        status, headers, doc = gh('GET', '/git/matching-refs/heads/online/', etag=know.get('etag'))
+        if status == 200 and isinstance(doc, list):
+            marks, dates = {}, {}
+            for ref in doc[:60]:
+                name, sha = str(ref.get('ref'))[len('refs/heads/online/'):], str((ref.get('object') or {}).get('sha'))
+                if not PLAYER.fullmatch(name) or not re.fullmatch(r'[0-9a-f]{40,64}', sha):
+                    continue
+                at = know.get('dates', {}).get(sha)
+                if at is None:
+                    if any(p['who'] == name and p['m'] for p in list(self.phones.values())):
+                        at = time.time()        # its own phone is on the hub and says it keeps this mark: no need to ask
+                    else:
+                        _, head, note = gh('GET', '/git/commits/' + sha)
+                        at = mark_date(note, head)
+                marks[name] = dates[sha] = at
+            know.update(etag=headers.get('etag'), dates=dates)
+            self.marks = marks
+        if status in (200, 304):
+            self.marks_at = time.time()
+        self.soon(self.tell_who)
+
+    def watch_marks(self):
+        know = {}
+        while True:
+            wait = HUB_LOOK
+            try:
+                if self.phones:
+                    self.look_marks(know)
+            except GitHubError as e:
+                know.clear()
+                wait = max(e.wait, 30)
+            except Exception as e:  # noqa: BLE001
+                know.clear()
+                log('the online marks could not be read:', type(e).__name__)
+                wait = 30
+            time.sleep(wait)
+
+
+HUB_STATE = {'words': 'Off.', 'open': False}
+
+
+def mark_date(note, headers) -> float:
+    """When a mark was made, by this PC's clock."""
+    made = datetime.datetime.strptime(note['committer']['date'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc).timestamp()
+    try:
+        return made + time.time() - email.utils.parsedate_to_datetime(headers.get('date') or headers.get('Date')).timestamp()
+    except (TypeError, ValueError, AttributeError):
+        return made
+
+
+def tailscale_exe():
+    """The tailscale program, or None."""
+    at = shutil.which('tailscale')
+    if not at and os.name == 'nt':
+        at = os.path.join(os.environ.get('ProgramFiles') or r'C:\Program Files', 'Tailscale', 'tailscale.exe')
+    return at if at and os.path.isfile(at) else None
+
+
+HUB_HOST = re.compile(r'[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,4}\.ts\.net')
+
+
+def hub_target(url, port: int) -> bool:
+    return re.fullmatch(r'(?:http://)?(?:127\.0\.0\.1|localhost):' + str(port) + '/?', str(url)) is not None
+
+
+def funnel_json(doc, port: int) -> str:
+    """The name this PC has on the internet when Funnel brings port 8443 to the hub, else ''. From "tailscale funnel status --json"."""
+    if not isinstance(doc, dict):
+        return ''
+    more = doc.get('Foreground')
+    for part in [doc, *(more.values() if isinstance(more, dict) else [])]:
+        web, allowed = (part.get('Web') or {}, part.get('AllowFunnel') or {}) if isinstance(part, dict) else ({}, {})
+        for at, site in web.items():
+            host, _, on = str(at).lower().rpartition(':')
+            root = ((site or {}).get('Handlers') or {}).get('/') or {}
+            if on == str(HUB_FUNNEL) and allowed.get(at) is True and HUB_HOST.fullmatch(host) and hub_target(root.get('Proxy'), port):
+                return host
+    return ''
+
+
+def funnel_text(text: str, port: int) -> str:
+    """The same from the words of "tailscale funnel status", for a version without --json."""
+    host = ''
+    for line in str(text).splitlines():
+        m = re.match(r'\s*https://([^\s/:]+)(?::(\d+))?/?\s*\((.*)\)', line)
+        if m:
+            host = m.group(1).lower() if m.group(2) == str(HUB_FUNNEL) and m.group(3).strip().lower() == 'funnel on' and HUB_HOST.fullmatch(m.group(1).lower()) else ''
+            continue
+        m = re.match(r'\s*\|--\s+/\s+proxy\s+(\S+)', line)
+        if m and host and hub_target(m.group(1), port):
+            return host
+    return ''
+
+
+def ask_funnel(port: int):
+    """Only asks Tailscale how things stand; nothing here changes anything. The name, '' when the way is closed, None when it cannot be told."""
+    exe = tailscale_exe()
+    if not exe:
+        return ''
+    for more in (['--json'], []):
+        try:
+            r = subprocess.run([exe, 'funnel', 'status', *more], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15,
+                               stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode:
+            continue
+        if not more:
+            return funnel_text(r.stdout, port)
+        try:
+            return funnel_json(json.loads(r.stdout or '{}'), port)
+        except ValueError:
+            continue
+    return None
+
+
+def publish_hub(host: str):
+    """Puts the hub's address in the private library, or takes it away when there is none."""
+    doc, sha = gh_read(HUB_FILE)
+    if host:
+        want = {'v': 1, 'host': host, 'port': HUB_FUNNEL}
+        if doc != want:
+            gh_write(HUB_FILE, json.dumps(want).encode(), 'Cobra Keys: the hub is open', replace=True, sha=sha)
+    elif sha:
+        gh_delete(HUB_FILE, sha, 'Cobra Keys: the hub is closed')
+
+
+def keep_hub():
+    """Starts the hub, and keeps its address in the library right."""
+    global HUB
+    why = '' if HUB_ON else 'Switched off.'
+    if not why:
+        try:
+            import websockets.asyncio.server  # noqa: F401
+        except Exception:  # noqa: BLE001 - not installed, or too old
+            why = 'Not installed. Run the installer again to get it.'
+    if not why:
+        HUB = Hub(HUB_PORT)
+        threading.Thread(target=HUB.run, daemon=True).start()
+        threading.Thread(target=HUB.watch_marks, daemon=True).start()
+        time.sleep(2)
+    known, unsure = None, 0             # what the library says now: not known yet
+    while True:
+        host = ''
+        if not why and HUB.up:
+            host = ask_funnel(HUB.port)
+            unsure = unsure + 1 if host is None else 0
+            if host is None:            # Tailscale did not answer: a moment's trouble does not send the phones away
+                host = known if known and unsure < 4 else ''
+        HUB_STATE.update(open=bool(host), words=why or ('It could not start: its port is in use.' if not HUB.up else 'Open for phones.' if host
+                                                        else 'Running, but not open to the internet, so phones use GitHub as before.'))
+        if host != known and library_config()[1]:
+            try:
+                publish_hub(host)
+                if known is not None or host:
+                    log('the hub is', 'open for phones' if host else 'closed')
+                known = host
+            except GitHubError:
+                pass                    # tried again on the next round
+            except Exception as e:  # noqa: BLE001
+                log('the hub address could not be saved:', type(e).__name__)
+        time.sleep(30)
+
+
+def hub_line() -> str:
+    """How the hub stands, for the status page."""
+    if HUB is None or not HUB.up or not HUB_STATE['open']:
+        return HUB_STATE['words']
+    n = len(HUB.phones)
+    return f"{HUB_STATE['words']} {n} phone{'' if n == 1 else 's'} connected." + (
+        ' Turned away because their key is not the one of this PC: ' + str(HUB.refused) + '.' if HUB.refused else '')
 
 
 # ------------------------------------------------------------------ talking to the phone
@@ -2331,7 +2850,8 @@ input,button{font:inherit;border-radius:8px;border:1px solid #2a3a31;background:
 placeholder="Paste a GitHub token here"> <button>Save</button></form>
 <small>The token lets this PC put songs in your private library. Make one on GitHub: Settings &gt; Developer settings &gt;
 Fine-grained tokens, for that one repository only, with the permission "Contents: Read and write".
-Saving an empty box forgets the token.</small></div>%JOBS%
+Saving an empty box forgets the token.</small></div>
+<div class=card><small>Hub for phones</small><br>%HUB%</div>%JOBS%
 <p><small>Leave this program running. The game works from anywhere.</small></p>
 <script>setInterval(function(){var a=document.activeElement;if(!a||a.tagName!='INPUT')location.reload()},3000)</script>"""
 
@@ -2414,7 +2934,7 @@ class Handler(BaseHTTPRequestHandler):
             html = (PAGE.replace('%NAME%', esc(socket.gethostname()))
                     .replace('%DEVICE%', esc(device_guess()))
                     .replace('%NOTE%', f'<div class=card><b class=bad>{esc(note)}</b></div>' if note else '')
-                    .replace('%REPO%', esc(library_config()[0])).replace('%LIBRARY%', library_line())
+                    .replace('%REPO%', esc(library_config()[0])).replace('%LIBRARY%', library_line()).replace('%HUB%', esc(hub_line()))
                     .replace('%JOBS%', rows or '<div class=card><small>No songs asked for yet.</small></div>'))
             body = html.encode('utf-8')
             self.send_response(200)
@@ -2770,7 +3290,7 @@ class Window:
         """Fills in the window from how things stand now."""
         where = f'This PC: {socket.gethostname()}'
         self.where.configure(text=where + (f'  -  splitting runs on {self.device}' if self.device else ''))
-        self.repo.configure(text=f'Song library for the web game (GitHub: {library_config()[0]})')
+        self.repo.configure(text=f'Song library for the web game (GitHub: {library_config()[0]})\nHub for phones: {hub_line()}')
         words, good = library_words()
         self.library.configure(text=words, fg=GREEN if good else WHITE if good is None else ORANGE)
         text = job_lines()
@@ -3041,6 +3561,7 @@ def main():
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=keep_ytdlp_fresh, daemon=True).start()
     threading.Thread(target=mailbox, daemon=True).start()
+    threading.Thread(target=keep_hub, daemon=True).start()
     threading.Thread(target=regulars, daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log(f'Cobra Keys Forge is running. Status page: http://localhost:{PORT}')

@@ -86,6 +86,11 @@ Say 'Installing the parts for the icon next to the clock'
 $tray = ($LASTEXITCODE -eq 0)
 if (-not $tray) { Write-Host '   That did not work. The helper will still run; its page opens in your browser instead.' -ForegroundColor Yellow }
 
+# The line phones can keep to this PC. Without it the helper works as before, and phones ask GitHub.
+Say 'Installing the message hub for phones'
+& $uv pip install --python $py 'websockets>=15,<18'
+if ($LASTEXITCODE -ne 0) { Write-Host '   That did not work. The helper will still run, without the hub.' -ForegroundColor Yellow }
+
 Say 'Getting the helper program'
 if ($env:COBRA_FORGE_SOURCE) { Copy-Item (Join-Path $env:COBRA_FORGE_SOURCE 'forge.py') (Join-Path $root 'forge.py') -Force }
 else {
