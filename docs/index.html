@@ -934,7 +934,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 286;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 287;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2019,7 +2019,7 @@ const SHAKE_MOST = 14, SHAKE_SPARE = 2.5;
 const standIn = (tiles, at) => { const k = tiles.filter(k => Math.abs(k.t - at) <= 45); return k.length === 1 && !k[0].hold && !k[0].extra ? k[0] : null; };
 class Engine {
   constructor(notes, keySize, stretch = 1, five = false) {
-    this.tiles = notes.map(n => ({ t: n[0], lane: n[1], hold: n[2], to: n.length > 3 ? n[3] : n[1], state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 }))
+    this.tiles = notes.map(n => ({ t: n[0], lane: n[1], hold: n[2], to: n.length > 3 ? n[3] : n[1], pays: n.length > 4 ? n[4] : n[2], state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 }))
       .sort((a, b) => a.t - b.t);
     this.lanes = five ? FIVE : FOUR;
     for (const t of this.tiles) { t.slide = t.to !== t.lane; t.path = lanesTo(this.lanes, t.lane, t.to); }
@@ -2245,8 +2245,9 @@ class Engine {
   }
   finishHold(tile, heldMs) {
     tile.state = HELD; tile.held = heldMs; tile.pointer = -1; this.resolved++;
-    if (tile.slide) { this.add(Math.floor(heldMs / 8) + 50); return; }
-    this.add(Math.floor(heldMs / 8));
+    const worth = Math.floor((tile.hold ? heldMs * tile.pays / tile.hold : heldMs) / 8);      // by its length in the song, also where the song goes faster than that (Speed Climb)
+    if (tile.slide) { this.add(worth + 50); return; }
+    this.add(worth);
     if (heldMs >= tile.hold - 150) this.add(50);
   }
   miss(lane, now, cost, hurt = cost === MISS_COST ? 16 : 10) { if (this.notes) this.notes.push([Math.round(now), lane, cost]);
@@ -2647,7 +2648,7 @@ function whatIsAhead(e, now) {
     if (open) hits.push([t.t, t.t - r.perfectWithin - r.ease, t.t + r.perfectWithin, t.t - r.greatWithin - r.ease, t.t + r.greatWithin, t.t - r.early, t.t + r.late, 100, 0, t, 0]);
     if (!t.hold) continue; const end = t.t + t.hold; let can = end;
     if (t.slide) { const steps = t.path.length - 1; for (let k = t.crossed; k < steps; k++) { const due = t.t + Math.floor(t.hold * (k + 0.5) / steps), to = t.t + Math.floor(t.hold * (k + 1) / steps); hits.push([to, due - r.perfectWithin, to + r.perfectWithin, due - r.greatWithin, to + r.greatWithin, due - r.greatWithin, to + r.greatWithin, 60, 1, t, k]); can = due - r.greatWithin; } if (t.crossed >= steps) can = from; }
-    holds.push([open ? t.t : Math.max(t.t, now), end, t.slide ? 1 : 0, can, Math.floor(t.hold / 8) * W + 50 * W, t.t]); }      // [0, 1] from when to when, [2] a slide, [3] from when a slide can be let go of, [4] what the end gives, [5] when it began
+    holds.push([open ? t.t : Math.max(t.t, now), end, t.slide ? 1 : 0, can, Math.floor(t.pays / 8) * W + 50 * W, t.t, t.pays / t.hold]); }      // [0, 1] from when to when, [2] a slide, [3] from when a slide can be let go of, [4] what the end gives, [5] when it began, [6] how much longer it is in the song itself (Speed Climb)
   hits.sort((a, b) => a[0] - b[0]); for (const h of hits) { h[9] = null; for (const i of [1, 3, 5]) h[i] = Math.max(h[i], from); }
   const s = e.stretch, X = e.asExtreme, sides = e.sides;
   return { hits, stands: !!e.goldTile && e.goldState === 0, holds: holds.sort((a, b) => a[1] - b[1]), rate: RATE * W, spare: 8 * SHAKE_SPARE * W, now, B: e.boostMs, score: e.score, combo: e.combo, clean: e.cleanHits, mult: now < e.boostUntil ? e.mult : 1, until: e.boostUntil, W,
@@ -2669,7 +2670,7 @@ function bestLeft(q, enough = Infinity, K = 5, GK = 9) {
     const MT = new Float64Array(marks.length + 1), MV = new Float64Array(marks.length + 1), MS = new Float64Array(marks.length + 1); { let v = 0, sl = 0, last = -1e9; marks.forEach(([t, ds, dv], i) => { if (sl > 1e-9) v += sl * (t - last) * at(last); v += dv; sl += ds; last = t; MT[i] = t; MV[i] = v; MS[i] = sl; }); }
     const M = marks.length, cum = x => { let a = 0, b = M; while (a < b) { const m = a + b >> 1; if (MT[m] <= x) a = m + 1; else b = m; } return a ? MV[a - 1] + (MS[a - 1] > 1e-9 ? MS[a - 1] * (x - MT[a - 1]) * at(MT[a - 1]) : 0) : 0; };
     // letting go of a held tile just before a bonus of x[m] ends, when that gives more than its real end
-    const letGo = (u, m) => { let a = 0, b = holds.length, more = 0; while (a < b) { const c = a + b >> 1; if (holds[c][1] < u) a = c + 1; else b = c; } for (let i = a; i < holds.length && i < a + 6; i++) { const [s, end, slide, can, v, began] = holds[i]; if (s >= u) continue; const x = u - 1; if (slide) { if (can <= x) more += Math.max(0, v * at(x) * m - v * at(end)); } else more += Math.max(0, (Math.floor((x - began) / 8) + (x >= end - 150 ? 50 : 0)) * q.W * at(x) * m - v * at(end) - (cum(end - 0.01) - cum(x))); } return more; };
+    const letGo = (u, m) => { let a = 0, b = holds.length, more = 0; while (a < b) { const c = a + b >> 1; if (holds[c][1] < u) a = c + 1; else b = c; } for (let i = a; i < holds.length && i < a + 6; i++) { const [s, end, slide, can, v, began, per] = holds[i]; if (s >= u) continue; const x = u - 1; if (slide) { if (can <= x) more += Math.max(0, v * at(x) * m - v * at(end)); } else more += Math.max(0, (Math.floor((x - began) * per / 8) + (x >= end - 150 ? 50 : 0)) * q.W * at(x) * m - v * at(end) - (cum(end - 0.01) - cum(x))); } return more; };
     // the hits: their windows and points under this gold
     const T0 = new Float64Array(n), PE = new Float64Array(n), PL = new Float64Array(n), AE = new Float64Array(n), PV = new Float64Array(n), WV = new Float64Array(n + 1);
     for (let i = 0; i < n; i++) { const h = H[i]; if (h[8] === 2) { T0[i] = PE[i] = PL[i] = AE[i] = jerk; PV[i] = 2 * h[11]; WV[i] = -1e9; continue; } T0[i] = h[0]; PE[i] = h[1]; PL[i] = h[2]; AE[i] = h[5]; PV[i] = Math.max(h[11] * gf(h[1], h[2]), h[12] * gf(h[3], h[4]), h[13] * gf(h[5], h[6])); WV[i] = Math.max(h[12] * gf(h[3], h[4]), h[13] * gf(h[5], h[6])); }
@@ -3203,7 +3204,7 @@ function climbOf(notes, beats, wholeMs) {
   const speed = t => 1 + up * Math.max(0, Math.min(1, t / T)), from = t => t <= 0 ? t : t < T ? t + up * t * t / (2 * T) : end + (t - T) * CLIMB_TOP, to = x => x <= 0 ? x : x < end ? T / up * (Math.sqrt(1 + 2 * up * x / T) - 1) : T + (x - end) / CLIMB_TOP;
   return { speed, from, to, beats: beats.map(b => Math.round(to(b))), notes: notes.map(n => {
     const at = Math.round(to(n[0])), hold = Math.round(to(n[0] + n[2])) - at, slide = n.length > 3 && n[3] !== n[1];
-    return !n[2] || hold < (slide ? 200 * Math.abs(n[3] - n[1]) : 120) ? [at, n[1], 0] : [at, n[1], hold, ...n.slice(3)]; }) };      // a hold or a slide that got too short to do is a plain tile
+    return !n[2] || hold < (slide ? 200 * Math.abs(n[3] - n[1]) : 120) ? [at, n[1], 0] : [at, n[1], hold, n.length > 3 ? n[3] : n[1], n[2]]; }) };      // a hold or a slide that got too short to do is a plain tile. The last number is how long it is in the song itself: that is what it pays by
 }
 /**
  * The same sound played [rate] times as fast at the same pitch: short overlapping pieces of it are laid closer
@@ -3519,7 +3520,7 @@ async function replay(p) {
   if (!p.duel && !p.challenge && !p.from && p.song.lesson == null) songMode = { id: p.song.id, mode: p.mode || '' }; chalNext = p.challenge || null; bountyNext = p.from || null; startPlay(song, p.diff);
 }
 /** Speed Climb is made to kill: alone, the score is saved wherever the run ends (p.diedAt, in % of the song), and a run that got to CLIMB_FAR counts like a finished one in everything it can earn. p.short: it did not get there. */
-const CLIMB_FAR = 80, soloClimb = p => p.mode === 'climb' && !p.duel;
+const CLIMB_FAR = 60, soloClimb = p => p.mode === 'climb' && !p.duel;
 /** What a climb earns is held against the best run that got far enough to earn, not against the best score: a run that died too early for coins uses none of them up.
  *  That score is kept here (player|song|levels -> score) and in the player's score file (got), so every device of theirs knows it. */
 let climbGot = stored('climbGot', {}); const gotKey = (id, levels) => me() + '|' + id + '|' + (levels || '');
