@@ -934,7 +934,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 285;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 286;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1221,9 +1221,10 @@ async function people(t, pack) {
     for (const k in far) if (!Number.isFinite(far[k]) || far[k] < 0 || far[k] > 5e7) delete far[k];
     for (const k in far) if (!best[k] || far[k] > best[k].score) { best[k] = { score: far[k], accuracy: (best[k] || {}).accuracy || 0, stars: (best[k] || {}).stars || 0 }; learnt = true; }
     for (const k in best) if (!(far[k] >= best[k].score)) news = true;
+    const gotThere = theirs && theirs.levels === now && theirs.got > 0 && theirs.got <= 5e7 ? +theirs.got : 0; gotKeep(x.id, now, gotThere); const got = climbGot[gotKey(x.id, now)] || 0; if (got > gotThere) news = true;
     if (learnt) await patchSong(x.id, cur => ({ ...cur, best: bestOf(cur.best, best) }));
     if (news) try {
-      const doc = { name: localStorage.who || '', levels: now, best: Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.score])), at: Date.now(), era: ERA };
+      const doc = { name: localStorage.who || '', levels: now, best: Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.score])), at: Date.now(), era: ERA, ...(got ? { got } : {}) };
       if (!mySave()) { (files[x.id] = files[x.id] || {})[me()] = doc; continue; }      // shown here already, saved in a moment
       // The file still holds bests from before the song was rebuilt: they are kept for lifetime stats before it is written over.
       if (marked && theirs.levels && theirs.levels !== now && Object.keys(theirs.best || {}).length) {
@@ -1288,7 +1289,7 @@ async function people(t, pack) {
     const doc = files[id][who]; if (!doc || doc.levels !== t['songs/' + id + '/levels.json']) continue;
     for (const k in doc.best || {}) {
       const score = +doc.best[k]; if (!(score > 0) || (OLD_KEY.test(k) && !(doc.era >= ERA))) continue;
-      const at = lead[id] = lead[id] || {}, one = { who, name: shownName(who, String(doc.name || who)), score };
+      const at = lead[id] = lead[id] || {}, one = { who, name: shownName(who, String(doc.name || who)), score, ...(isClimb(k) && doc.got > 0 ? { got: +doc.got } : {}) };
       ((all[id] = all[id] || {})[k] = all[id][k] || []).push(one);
       if (!at[k] || score > at[k].score) at[k] = { ...one, second: at[k] ? { who: at[k].who, name: at[k].name, score: at[k].score } : null };      // and who is behind them
       else if (!at[k].second || score > at[k].second.score) at[k].second = one;
@@ -2464,16 +2465,17 @@ const TOKEN = px => { const c = (d, f) => `<use href="#cobraArt" transform="tran
 { const d = document.createElement('div'); d.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><path id="cobraArt" fill-rule="evenodd" d="${COBRA_ART}"/></svg>`; document.body.appendChild(d.firstChild); }
 const tokenWord = n => n.toLocaleString() + (n === 1 ? ' Cobra Coin' : ' Cobra Coins');
 /** What a new best score earns (beating a challenge of Cobra's earns as much as the most of these, once for each challenge: see record), only ever the highest that fits: the first record anyone sets on that difficulty, finishing it for the first time, passing someone or one's own best, or taking 1st place where there are more than two players with a record, or only Cobra. */
-async function tokenWin(p, old, score) {
+async function tokenWin(p, old, score, best = old) {      // [old]: what earlier runs already earned with; [best]: the best score so far. They only differ in a Speed Climb
   if (!bountiesOn() || isAcc(p.song) || !me()) return tokenRun(p, 0); const id = p.song.id, who = me();
   try { await Promise.race([tree().then(t => people(t, [])), new Promise(ok => setTimeout(ok, 5000))]); } catch (e) {}      // the newest scores of the others are looked up first; without a connection, those last read count
   if (me() !== who) return; const own = (((board[id] || {})[p.scoreKey]) || []).find(o => o.who === who);
-  if (own && own.score > score) return tokenRun(p, 0); if (own && own.score < score && (!old || own.score > old.score)) old = own;      // a phone that does not know yet what they scored on another one
+  if (soloClimb(p)) { if (own && own.got > score) return tokenPay(p, p.chalTry ? TOKEN_PAY.first : 0, 'You finished a try at the challenge'); if (own && own.got < score && own.got > (old ? old.score : 0)) old = { score: own.got }; if (own && own.score !== score && own.score > (best ? best.score : 0)) best = own; }
+  else { if (own && own.score > score) return tokenRun(p, 0); if (own && own.score < score && (!old || own.score > old.score)) old = own; best = old; }      // a phone that does not know yet what they scored on another one
   const others = (((board[id] || {})[p.scoreKey]) || []).filter(o => o.who !== who), placeOf = x => 1 + others.filter(o => o.score >= x).length, was = old ? placeOf(old.score) : others.length + 1, now = placeOf(score), passed = others.filter(o => o.score < score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score); let n = 0, why = '';
   if (!old && !others.length) { n = TOKEN_PAY.first; why = 'First record on this one'; }
   else if (passed.length && now < was) { const top = now === 1 && (others.length >= 2 || others[0].who === BOSS); n = top ? TOKEN_PAY.top : TOKEN_PAY.pass; why = top ? 'You took 1st place' : 'You passed ' + shownName(passed[0].who, passed[0].name); }
-  else if (old && old.score > 0 && score > old.score) { n = TOKEN_PAY.pass; why = 'You beat your own best'; }
-  else if (!old) { n = TOKEN_PAY.first; why = 'First time finishing this one'; }
+  else if (best && best.score > 0 && score > best.score) { n = TOKEN_PAY.pass; why = 'You beat your own best'; }
+  else if (!old || p.chalTry) { n = TOKEN_PAY.first; why = old ? 'You finished a try at the challenge' : soloClimb(p) && p.diedAt ? 'First time reaching ' + CLIMB_FAR + '% on this one' : 'First time finishing this one'; }
   tokenRun(p, n, why);
 }
 // In a match a win earns too, but never on top of what the run itself earns: whichever is more. So a run that earns less than a win waits for the result (tokenMatch).
@@ -3516,12 +3518,16 @@ async function replay(p) {
   let song = p.song; if (!p.duel && song.lesson == null) { try { song = (await allSongs()).find(x => x.id === song.id) || song; } catch (e) {} if (play !== p) return; }      // it may have got new tiles since
   if (!p.duel && !p.challenge && !p.from && p.song.lesson == null) songMode = { id: p.song.id, mode: p.mode || '' }; chalNext = p.challenge || null; bountyNext = p.from || null; startPlay(song, p.diff);
 }
-/** Speed Climb is made to kill: alone, a run that got this far through the song counts like a finished one, with its score and everything it can earn. */
-const CLIMB_FAR = 80, climbCounts = (p, far) => p.mode === 'climb' && !p.duel && far >= CLIMB_FAR;
+/** Speed Climb is made to kill: alone, the score is saved wherever the run ends (p.diedAt, in % of the song), and a run that got to CLIMB_FAR counts like a finished one in everything it can earn. p.short: it did not get there. */
+const CLIMB_FAR = 80, soloClimb = p => p.mode === 'climb' && !p.duel;
+/** What a climb earns is held against the best run that got far enough to earn, not against the best score: a run that died too early for coins uses none of them up.
+ *  That score is kept here (player|song|levels -> score) and in the player's score file (got), so every device of theirs knows it. */
+let climbGot = stored('climbGot', {}); const gotKey = (id, levels) => me() + '|' + id + '|' + (levels || '');
+function gotKeep(id, levels, score) { const k = gotKey(id, levels); if (!(score > (climbGot[k] || 0))) return; climbGot[k] = score; keep('climbGot', climbGot); }
 /** The life ran out: the run ends here. Nothing of it is kept: no score, no best, no entry in the log of games. */
 function runFailed() {
   const p = play, e = p.engine, far = Math.max(0, Math.min(99, Math.round(100 * e.resolved / Math.max(1, e.real))));
-  if (climbCounts(p, far)) { p.diedAt = far; try { if (prefs.buzz && navigator.vibrate) navigator.vibrate([80, 60, 160]); } catch (x) {} return finish(); }
+  if (soloClimb(p)) { p.diedAt = far; p.short = far < CLIMB_FAR; try { if (prefs.buzz && navigator.vibrate) navigator.vibrate([80, 60, 160]); } catch (x) {} return finish(); }
   p.over = true; stopSound();
   // Written down as a failed run, apart from finished games: it adds to no score, no count of games and no other stat.
   logPlay({ song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '', ms: p.totalMs, failed: true, far,
@@ -3536,7 +3542,7 @@ function runFailed() {
   // With Auto reset on it goes again by itself, unless nobody was playing: a phone left lying there would go on for ever.
   if ((p.prize || p.goal) && p.from && autoReset() && e.perfect + e.great + e.good + e.wrongTaps > 0) { diag('run', 'auto reset, died at ' + e.score); shade(`${broken}<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return; }
   shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>
-    <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : p.ghost.own ? '. Your best run still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}${p.mode === 'climb' ? '. Reach ' + CLIMB_FAR + '% and it counts' : ''}</div>
+    <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : p.ghost.own ? '. Your best run still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}</div>
     ${p.challenge ? `<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">Retry</button>${chalEnd(p)}</div>` : '<button id="again">Try again</button><button class="line" id="other">' + (p.from ? 'All bounties' : 'Change difficulty') + '</button>'}<button class="line" id="quit"${chalHides(p)}>${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>`);
   $('again').onclick = () => replay(p); chalEndOn(p); otherOn(p);
   $('quit').onclick = quit;
@@ -3558,10 +3564,10 @@ async function finish() {
   if (p.duel && p.duel.bot) { duelMine('done'); return; }      // practice: no score, no best, no game is kept
   ghostKeep(p);
   if (p.duel) { duelMine('done'); await record(p); return; }      // told first: while it is written down, the match could end and count this run once more
-  if (p.challenge) { const c = p.challenge.c; p.chalTry = !chalWon(c); p.beatBoss = c.from === BOSS && !boss() && !chalWon(c) && e.score > c.score; chalTried(c, e.score); }
+  if (p.challenge && !p.short) { const c = p.challenge.c; p.chalTry = !chalWon(c); p.beatBoss = c.from === BOSS && !boss() && !chalWon(c) && e.score > c.score; chalTried(c, e.score); }
   const beat = !!p.prize && e.score > p.prize.score, isBest = await record(p);
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
-  shade(`${p.ghost ? '<div class="ghostEnd" style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : p.diedAt ? `<h2 style="color:#ff6b6b">You died at ${p.diedAt}%</h2>` : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>${p.diedAt ? `<div class="dim">${p.ghost ? 'You died at ' + p.diedAt + '%. ' : ''}You got to at least ${CLIMB_FAR}%, so it counts.</div>` : ''}${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
+  shade(`${p.ghost ? '<div class="ghostEnd" style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : p.diedAt ? `<h2 style="color:#ff6b6b">You died at ${p.diedAt}%</h2>` : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>${p.diedAt ? `<div class="dim">${p.ghost ? 'You died at ' + p.diedAt + '%. ' : ''}${p.short ? 'Your score counts. Get to ' + CLIMB_FAR + '% to earn coins' + (p.challenge ? ' and to beat a challenge' : '') + '.' : 'You got to at least ' + CLIMB_FAR + '%, so it counts as a full run.'}</div>` : ''}${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>`}
@@ -3588,12 +3594,13 @@ async function record(p, cut) {
   const e = p.engine, old = (p.song.best || {})[p.scoreKey];
   // What can be a record: a whole song, played alone in any mode, or in a traditional 1v1 or Free-For-All. Never part of one, never a Speed Climb match, and no battle match for as
   // long as those are being worked on (BATTLE_RECORDS). All of them still count as games and matches.
-  const isBest = !(p.duel && p.climb) && !cut && (BATTLE_RECORDS || !(p.duel && p.duel.battle)) && (!old || e.score > old.score);
+  const isBest = !(p.duel && p.climb) && !cut && (BATTLE_RECORDS || !(p.duel && p.duel.battle)) && (!old || e.score > old.score) && (e.score > 0 || !p.short), climb = soloClimb(p), had = climb && climbGot[gotKey(p.song.id, p.song.levelsHash)] || 0;
   // The log of every game. A best from before this log existed is written into it at the moment it is beaten.
   const taps = (e.offs || []).slice().sort((a, b) => a - b);
   const about = { sync: [Math.round(p.delay), Math.round(p.offset), taps.length ? Math.round(taps[taps.length >> 1] / p.rate) : 0], song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '', ms: cut || p.diedAt ? Math.max(0, Math.min(p.totalMs, Math.round(e.clock))) : p.totalMs, ...(cut ? { cut: true } : {}), ...(p.diedAt ? { far: p.diedAt } : {}) };      // ms: how long the song is; sync: the delay and setting used, and how late the taps typically were
   if (isBest && old && !old.logged) logPlay({ ...about, score: old.score, accuracy: old.accuracy || 0, stars: old.stars || 0, earlier: true, at: Date.now() - 1 });
-  logPlay({ ...about, score: e.score, accuracy: e.accuracy, stars: e.stars, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps,
+  if (p.short) logPlay({ ...about, failed: true, score: e.score, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps, tiles: (((p.song.levels || {}).levels || {})[p.diff] || []).length, best: isBest, by: localStorage.who || '', at: Date.now() });      // still a failed run in the stats
+  else logPlay({ ...about, score: e.score, accuracy: e.accuracy, stars: e.stars, streak: e.maxCombo, perfect: e.perfect, great: e.great, good: e.good, missed: e.missedTiles, wrong: e.wrongTaps,
     tiles: (((p.song.levels || {}).levels || {})[p.diff] || []).length, best: isBest, by: localStorage.who || '', at: Date.now() });
   // Where this score puts the player among the others, against where the old best had them.
   const others = (((board[p.song.id] || {})[p.scoreKey]) || []).filter(o => o.who !== me());
@@ -3603,7 +3610,8 @@ async function record(p, cut) {
   const higher = !!p.goal && e.score > p.goal.score; if (p.duel || higher || p.prize && e.score > p.prize.score) {} else if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
   else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
   p.hit = isBest || p.prize ? bountyHit(p, isBest) : null;
-  if (p.beatBoss) tokenPay(p, TOKEN_PAY.top, 'You beat ' + shownName(BOSS, 'Theron') + '\'s challenge'); else if (isBest && e.score > 0) tokenWin(p, old, e.score).catch(() => {}); else if (p.duel) tokenRun(p, 0); else if (p.chalTry && e.score > 0) tokenPay(p, TOKEN_PAY.first, 'You finished a try at the challenge');      // every finished try at a challenge that is still to be beaten earns something. A run that ends in dying never comes here, but for Speed Climb (climbCounts)
+  if (climb && !p.short) gotKeep(p.song.id, p.song.levelsHash, e.score);
+  if (p.short) {} else if (p.beatBoss) tokenPay(p, TOKEN_PAY.top, 'You beat ' + shownName(BOSS, 'Theron') + '\'s challenge'); else if (climb ? e.score > had : isBest && e.score > 0) tokenWin(p, climb ? had ? { score: had } : null : old, e.score, old).catch(() => {}); else if (p.duel) tokenRun(p, 0); else if (p.chalTry && e.score > 0) tokenPay(p, TOKEN_PAY.first, 'You finished a try at the challenge');      // every finished try at a challenge that is still to be beaten earns something. A run that ends in dying never comes here, but for Speed Climb (climbCounts)
   if (higher && !p.duel) raisedShow(p);
   if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true, at: Date.now() } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => !cur.levelsHash || !p.song.levelsHash || cur.levelsHash === p.song.levelsHash || sameScores(cur.levels || {}, p.song.levelsHash) ? { ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } } : null); } catch (err) {} sync(); }
   return isBest;
@@ -3627,7 +3635,7 @@ async function highlightAsk(p) {
 }
 function ghostResult(p, isBest) {
   const G = p.ghost, a = duelStats(p), b = G.final, won = a.score === b.score ? 'draw' : a.score > b.score;
-  return `<h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${p.challenge ? (won === true ? 'Challenge beaten' : won === false ? 'Not beaten yet' : 'Draw') : p.prize && a.score > p.prize.score ? 'You beat the bounty' : won === true ? G.own ? 'You beat your best' : 'You beat the ghost' : won === false ? G.own ? 'Your best still stands' : 'The ghost wins' : 'Draw'}</h2>${isBest ? '<div class="gold">New best score</div>' : ''}
+  return `<h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${p.challenge ? (won === true && p.short ? 'Not beaten yet' : won === true ? 'Challenge beaten' : won === false ? 'Not beaten yet' : 'Draw') : p.prize && a.score > p.prize.score ? 'You beat the bounty' : won === true ? G.own ? 'You beat your best' : 'You beat the ghost' : won === false ? G.own ? 'Your best still stands' : 'The ghost wins' : 'Draw'}</h2>${isBest ? '<div class="gold">New best score</div>' : ''}
     ${versus(a, b, won, G)}`;
 }
 const NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
@@ -4608,7 +4616,7 @@ function showSheet(s) {
     if (n >= 4) { const b = document.createElement('button'); b.className = 'diff'; b.innerHTML = `<span>Speed Climb</span><span class="lead"></span><small>1x to ${CLIMB_TOP}x</small><small class="tiles"><b>${n}</b>tiles</small>`; b.onclick = () => duelSong(s, CLIMB); $('diffs').appendChild(b); }
     $('sheetNote').textContent = n < 4 ? 'This song has no Normal level, so it cannot be used for a Speed Climb.' : 'Tap Speed Climb to ' + (BOTS[picking.them.who] ? 'set up your practice match with ' : picking.again ? 'start the rematch with ' : 'send the invite to ') + picking.them.name + '.'; ghostShow(s); return; }
   $('rate').disabled = mode === 'climb'; $('rate').textContent = 'Song speed: ' + (mode === 'climb' ? '1x to ' + CLIMB_TOP + 'x' : prefs.fast ? '1.5x' : 'normal'); ghostShow(s);
-  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.again ? 'Pick the difficulty for your rematch with ' : picking.battle ? 'Pick the difficulty for your Battle ' + (picking.party ? 'Free-For-All' : '1v1') + ' with ' : 'Pick the difficulty to send the ' + (picking.party ? 'Free-For-All' : '1v1') + ' invite to ') + picking.them.name + '.') : mode === 'battle' ? 'Attacks hit you during the song: the same ones, at the same spots, for everyone who plays that difficulty.' : mode === 'climb' ? !$('diffs').children.length ? 'This song has no Normal level, so it has no Speed Climb.' : 'This song on Normal, but it keeps getting faster: from normal speed up to ' + CLIMB_TOP + 'x at the end. Get through ' + CLIMB_FAR + '% of it and your run counts, even if you die.' : '';
+  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.again ? 'Pick the difficulty for your rematch with ' : picking.battle ? 'Pick the difficulty for your Battle ' + (picking.party ? 'Free-For-All' : '1v1') + ' with ' : 'Pick the difficulty to send the ' + (picking.party ? 'Free-For-All' : '1v1') + ' invite to ') + picking.them.name + '.') : mode === 'battle' ? 'Attacks hit you during the song: the same ones, at the same spots, for everyone who plays that difficulty.' : mode === 'climb' ? !$('diffs').children.length ? 'This song has no Normal level, so it has no Speed Climb.' : 'This song on Normal, but it keeps getting faster: from normal speed up to ' + CLIMB_TOP + 'x at the end. Your score always counts, even if you die. Get to ' + CLIMB_FAR + '% to earn coins.' : '';
 }
 $('modes3').onclick = ev => { const b = ev.target.closest('button'); if (!b || !current || picking) return; songMode = { id: current.id, mode: b.dataset.mode }; showSheet(current); };
 $('sheetBack').onclick = () => { if (backTo === 'find') { backTo = ''; show('find'); current = null; findNow(); } else showHome(); };
