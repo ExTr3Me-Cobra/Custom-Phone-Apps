@@ -772,7 +772,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 209;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 210;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3885,14 +3885,25 @@ const atkSvg = (kind, size) => `<svg viewBox="0 0 24 24" width="${size}" height=
 /** The line on the screen before a match about its attacks. Which ones were picked is not said: the other player finds out in the match. */
 const armsLine = (arms, potato) => '<div style="margin-top:12px;text-align:center;font-weight:700">' + (arms.length ? 'Custom Attacks' : 'Attack Randomizer') + '</div>' + (potato ? '<div style="margin-top:8px;display:flex;justify-content:center;align-items:center;gap:8px;font-weight:700;color:#ffb37a">' + potatoSvg(26) + 'Hot potato is on</div>' : '');
 const potatoSvg = size => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="flex:none"><path d="M7 12C6 8 9 7 8.500 3c3 1.500 3.500 4 3.500 5 1-1.500 1-4 .5-6.500C16 3.500 18 7.500 17 12z" fill="#ff5a1e"/><path d="M9.500 12c0-2 1.500-2.500 1.700-4.500C13.500 9 14.500 10.500 14 12z" fill="#ffc53c"/><path d="M2 15.500C1.700 11.500 5.500 9.500 11 9.700 17 9 22 11.500 22 15.500S18 22.500 12.500 22C7 22.800 2.300 20 2 15.500z" fill="#b9793a" stroke="#6e3f14" stroke-width="1.300"/><path d="M7 14.500h.1M12 18.500h.1M16.500 14h.1" stroke="#6e3f14" stroke-width="1.900" stroke-linecap="round"/></svg>`;
+/** An invite is being sent: the ready up screen opens at once, and is filled in when the invite is in the library. Gives { fail(text), done(dir, names) }. */
+let inviteNow = 0;
+function inviteSending(title, under) {
+  const turn = ++inviteNow; room = null; show('room'); $('roomDrop').textContent = '';
+  $('roomBody').innerHTML = `<h2 style="text-align:center;margin:60px 0 2px">${esc(title)}</h2><div class="dim" style="text-align:center">${esc(under)}</div><div id="roomSending" style="text-align:center;margin:26px 0">Sending the invite</div>`;
+  const here = () => turn === inviteNow && !!$('roomSending') && $('room').classList.contains('on') && !room;      // the player may have gone back meanwhile
+  return { fail: text => { if (here()) showDuels(text); else $('duelNote').textContent = text; },
+    done: async (dir, names) => {
+      let d = null; for (let k = 0; k < 3 && !d; k++) { if (k) await new Promise(ok => setTimeout(ok, 1000)); await duelsRead(await tree()); d = duels.find(x => x.dir === dir); }
+      const text = 'Invite sent to ' + names + '.'; if (!here()) { $('duelNote').textContent = text; return; } if (!d) return showDuels(text);
+      showRoom(d); $('roomState').insertAdjacentHTML('beforebegin', `<div style="text-align:center;margin-top:18px;color:#2ee66b;font-weight:700">${esc(text)}</div>`); } };
+}
 async function duelSong(song, key, arms = [], count = 0, potato = false) {
   const them = picking && picking.them, who = them && them.who, battle = !!(picking && picking.battle); if (!them) return;
-  const note = text => { $('duelNote').textContent = text; };
   if (!song.pushed && !BOTS[who]) sync();      // it has not reached the library yet: the others need it
   if (picking.party && !picking.again) return partySong(song, key, arms, count, potato);
   if (BOTS[who]) return showBotRoom(who, song, key, battle, arms, count, potato);
   if (picking.again) return picking.again.chosen(song, key, arms, count, potato);      // another song for a rematch: the other player is waiting
-  partySide(false); showDuels('Sending the invite');
+  partySide(false); const going = inviteSending(song.title, keyName(key) + ' · ' + kindOf(key, battle)), note = going.fail;
   try {
     const t = await tree(); let out = 0, theirs = 0;
     [out] = invitesOf(t, me()); [, theirs] = invitesOf(t, who);
@@ -3900,7 +3911,7 @@ async function duelSong(song, key, arms = [], count = 0, potato = false) {
     if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
     const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle', ...(arms.length ? { attacks: arms } : {}), ...(count ? { count } : {}), ...(potato ? { potato: true } : {}) } : isClimb(key) ? { mode: 'climb' } : {}), at: Date.now() })));
-    await duelsRead(await tree()); note((battle ? 'Battle 1v1 invite' : isClimb(key) ? 'Speed Climb invite' : 'Invite') + ' sent to ' + them.name + '. It is in your queue below.');
+    await going.done(dir, them.name);
   } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
 }
 // ---- the room: one 1v1, open on screen. Both players have to be here and ready for it to begin.
@@ -4887,16 +4898,16 @@ function partySetUp(battle, climb, others, full) {
 /** How many 1v1 (or, with [party], 1v1v1) invites [who] has [sent, received], out of the library's list. */
 function invitesOf(t, who, party) { let out = 0, got = 0; for (const path in t) { const m = (party ? PARTY_DIR : DUEL_DIR).exec(path); if (!m) continue; if (m[2] === who) out++; else if (m.slice(3, -1).includes(who)) got++; } return [out, got]; }
 async function partySong(song, key, arms, count, potato) {
-  const two = picking.party, battle = !!picking.battle, tos = two.filter(o => !BOTS[o.who]), bots = two.filter(o => BOTS[o.who]).map(o => o.who), note = text => { $('duelNote').textContent = text; };
+  const two = picking.party, battle = !!picking.battle, tos = two.filter(o => !BOTS[o.who]), bots = two.filter(o => BOTS[o.who]).map(o => o.who);
   if (!tos.length) return showPartyBots(two.map(o => o.who), song, key, battle, arms, count, potato);
-  partySide(true); showDuels('Sending the invite');
+  partySide(true); const going = inviteSending(song.title, keyName(key) + ' · ' + kindOf(key, battle, true)), note = going.fail;
   try {
     const t = await tree(); if (invitesOf(t, me(), true)[0] >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
     const stuffed = tos.filter(o => invitesOf(t, o.who, true)[1] >= DUEL_MOST); if (stuffed.length) return note(andList(stuffed.map(o => o.name)) + ' already ' + (stuffed.length > 1 ? 'have ' : 'has ') + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled.');
     const all = [{ who: me(), name: localStorage.who }, ...tos], names = {}; for (const a of all) { names[a.who] = {}; for (const b of all) names[a.who][b.who] = nameFor(a.who, b.who, b.name); }      // what each of them calls the others
     const dir = 'parties/' + [me(), ...tos.map(o => o.who), Date.now().toString(36) + Math.random().toString(36).slice(2, 6)].join('.');
     await putFile(dir + '/invite.json', textBytes(JSON.stringify({ party: 1, names, bots, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle', ...(arms.length ? { attacks: arms } : {}), ...(count ? { count } : {}), ...(potato ? { potato: true } : {}) } : isClimb(key) ? { mode: 'climb' } : {}), at: Date.now() })));
-    await duelsRead(await tree()); note(kindOf(key, battle, true) + ' invite sent to ' + andList(tos.map(o => o.name)) + '. It is in your queue below.');
+    await going.done(dir, andList(tos.map(o => o.name)));
   } catch (e) { note('The invite could not be sent: ' + e.message + '.'); }
 }
 // ---- the room
