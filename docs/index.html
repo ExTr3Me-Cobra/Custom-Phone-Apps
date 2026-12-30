@@ -87,6 +87,9 @@
   .mode { display: block; width: 100%; text-align: left; margin-top: 12px; padding: 16px; border-radius: 16px; border: 2px solid #ff8a3c; background: linear-gradient(135deg, #3a1505, #1d0b04); color: #fff; }
   .mode b { display: block; font-size: 19px; color: #ffb37a; } .mode small { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; color: #d9b9a4; line-height: 1.35; }
   .mode.battle { border-color: #b04dff; background: linear-gradient(135deg, #2c0a45, #150520); } .mode.battle b { color: #dcaaff; } .mode.battle small { color: #c3aed3; }
+  #ballEx > div { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px; border: 1.5px solid; border-radius: 12px; font-size: 12px; line-height: 1.25; } #ballEx canvas { position: static; flex: none; width: 46px; height: 54px; }
+  #ballSet.nudge #ballR { border-radius: 22px; box-shadow: 0 0 0 2px #2ee66b, 0 0 16px rgba(46,230,107,.45); }      /* (steady: anything else that moves here would give a beat of its own) */
+  @media (max-height: 600px) { #ballEx { display: none !important; } }
   .mode.climb { border-color: #ff3d5a; background: linear-gradient(100deg, #123a22, #3d3208 50%, #450d16); } .mode.climb b { color: #ffe27a; } .mode.climb small { color: #e2d3b4; }
   #modes3 { display: flex; gap: 8px; margin: 2px 0 14px; } #sheet.picking #modes3 { display: none; }
   #modes3 button { flex: 1 1 0; min-width: 0; margin: 0; padding: 13px 2px; border: 2px solid #ff8a3c; border-radius: 14px; background: linear-gradient(135deg, #3a1505, #1d0b04); color: #ffb37a; font-size: 14px; font-weight: 800; line-height: 1.1; white-space: nowrap; opacity: .5; }
@@ -701,12 +704,16 @@
   <h1>Audio Sync Test</h1>
   <div style="line-height:1.4"><b>This is the single most important screen you'll ever see.</b></div>
   <div id="ballWay" style="display:flex;flex-direction:column;flex:1 1 auto;min-height:0">
-    <div class="dim" style="margin-top:6px;line-height:1.35">Wear what you play with. Phone speaker, earbuds and headphones each need their own.</div>
-    <div id="ballAsk" style="margin-top:10px;line-height:1.35;font-size:18px;font-weight:600"></div>
+    <div class="dim" style="margin-top:6px;line-height:1.35">Use the earbuds, headphones or speaker you play with. Each one needs its own test.</div>
+    <div id="ballAsk" style="margin-top:10px;line-height:1.35;font-size:19px;font-weight:700"></div>
+    <div id="ballEx" style="display:flex;gap:10px;margin-top:10px">
+      <div style="border-color:#ff5a5a"><canvas data-ex="0" aria-hidden="true"></canvas><span><b style="color:#ff7b7b">✗ Wrong</b><br>Drum sounds, ball in the air</span></div>
+      <div style="border-color:#2ee66b"><canvas data-ex="1" aria-hidden="true"></canvas><span><b style="color:#2ee66b">✓ Right</b><br>Drum sounds, ball lands</span></div>
+    </div>
     <canvas id="ballC" style="position:static;display:block;width:100%;height:auto;flex-shrink:1;flex:1 1 200px;min-height:150px;max-height:340px;margin:10px 0;border-radius:16px;background:#0a0f0c;border:1px solid #2c4034;touch-action:none"></canvas>
     <div id="ballSet">
       <input type="range" id="ballR" step="1" aria-label="When the ball hits" style="width:100%;height:44px;margin:0">
-      <div style="display:flex;gap:10px"><button class="line" id="ballLess" style="flex:1;min-width:0;padding-left:6px;padding-right:6px">◀ Ball sooner</button><button class="line" id="ballMore" style="flex:1;min-width:0;padding-left:6px;padding-right:6px">Ball later ▶</button></div>
+      <div style="display:flex;gap:10px"><button class="line" id="ballLess" style="flex:1;min-width:0;padding-left:6px;padding-right:6px">◀ Drum is too early</button><button class="line" id="ballMore" style="flex:1;min-width:0;padding-left:6px;padding-right:6px">Drum is too late ▶</button></div>
     </div>
     <button id="ballYes"></button>
     <button class="line" id="ballNo"></button>
@@ -934,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 288;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 289;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -7335,12 +7342,12 @@ $('tapPad').onpointerdown = ev => {
 // The ball: it bounces on a line and a drum sounds. The player moves the ball until both come at the same moment. No tapping, no rhythm needed.
 // One tends to stop a little early, on the side one comes from. So it is done twice, once from each side, and the middle is taken; when the two are far
 // apart there is a third. Where the knob stands says nothing: every try starts somewhere else. With a timing from before there is only one question: does it still match?
-const BALL_MS = 900, BALL_NEAR = 45;
+const BALL_MS = 1200, BALL_NEAR = 45;
 const thud = at => { const o = ctx.createOscillator(), v = ctx.createGain(), n = ctx.createOscillator(), w = ctx.createGain();      // a hard edge and a low body
   o.frequency.setValueAtTime(260, at); o.frequency.exponentialRampToValueAtTime(70, at + 0.09); v.gain.setValueAtTime(0, 0); v.gain.setValueAtTime(0.8, at); v.gain.exponentialRampToValueAtTime(0.001, at + 0.16); o.connect(v); v.connect(ctx.destination); o.start(at); o.stop(at + 0.17);
   n.type = 'square'; n.frequency.value = 1700; w.gain.setValueAtTime(0, 0); w.gain.setValueAtTime(0.25, at); w.gain.exponentialRampToValueAtTime(0.001, at + 0.03); n.connect(w); w.connect(ctx.destination); n.start(at); n.stop(at + 0.04); return [o, n]; };
 let ballStage = '';      // 'check', 'set' or 'done'
-const ball = { o: 0, tries: [], side: 1, known: 0, frame: 16, moved: false };
+const ball = { o: 0, tries: [], side: 1, known: 0, frame: 16, moved: false, step: 40, way: 0 };
 const ballClamp = v => Math.max(-300, Math.min(400, v));
 function ballIntro() {
   tapStop(); test = null; show('tap'); $('ballWay').style.display = 'flex'; $('clickWay').style.display = 'none'; $('tapPad').disabled = false; $('tapCount').style.color = '#9fb5a8';
@@ -7353,38 +7360,51 @@ function ballIntro() {
 function ballStart(note) { ball.tries = []; ball.side = Math.random() < 0.5 ? -1 : 1; ballTry(localStorage.testedAt ? prefs.offset : 0, note); }
 /** The next try, starting well off [near], on the other side of it than the last. */
 function ballTry(near, note) {
-  ballStage = 'set'; ball.moved = false; ball.side = -ball.side; const o = ball.o = ballClamp(Math.round(near + ball.side * (150 + Math.random() * 70))), low = Math.round(Math.max(-400, near - 330 - Math.random() * 100));
+  ballStage = 'set'; ball.moved = false; ball.step = 40; ball.way = 0; ball.side = -ball.side; const o = ball.o = ballClamp(Math.round(near + ball.side * (150 + Math.random() * 70))), low = Math.round(Math.max(-400, near - 330 - Math.random() * 100));
   $('ballR').min = low; $('ballR').max = low + 760; $('ballR').value = o; ballShow(note);
 }
 function ballShow(note) {
   const n = ball.tries.length, set = ballStage === 'set', on = !!test;
   $('tapCount').textContent = set ? (n < 2 ? n + 1 + ' of 2' : 'One more') : ''; $('ballSet').style.display = set ? '' : 'none'; $('ballTaps').style.display = set ? '' : 'none';
-  $('ballAsk').textContent = !on ? 'Tap anywhere to start the sound' : ballStage === 'check' ? 'Does the drum hit exactly when the ball lands?' : set ? (n ? 'Once more. Line them up again.' : 'Move the slider until the drum hits exactly when the ball lands.') : "You're all set";
-  $('ballYes').textContent = ballStage === 'check' ? 'Yes, it matches' : set ? 'They match' : 'Continue'; $('ballYes').disabled = !on || (set && !ball.moved);
+  $('ballAsk').textContent = !on ? 'Tap anywhere to start the drum' : ballStage === 'check' ? 'Do you hear the drum exactly when the ball lands?' : set ? (n > 1 ? 'Last one. Line them up again.' : n ? 'Good! Now do it one more time. The ball was moved off on purpose.' : 'Move the slider until you hear the drum exactly when the ball lands.') : "You're all set!";
+  $('ballEx').style.display = ballStage === 'done' || (set && n) ? 'none' : 'flex'; $('ballSet').classList.toggle('nudge', on && set && !ball.moved);
+  $('ballYes').textContent = ballStage === 'check' ? 'Yes, it matches' : !set ? 'Continue' : ball.moved ? 'It matches now' : 'Move the slider first'; $('ballYes').disabled = !on || (set && !ball.moved);
   $('ballNo').textContent = ballStage === 'check' ? 'No, set it again' : 'Do it again'; $('ballNo').style.display = set ? 'none' : '';
-  $('ballNote').textContent = note || (set && !n ? tapWhy : '');
+  $('ballNote').textContent = note || (set && !n && tapWhy ? tapWhy : ballStage !== 'done' && !n ? 'No drum? Turn your volume up' + (iPhone() ? ' and turn silent mode off.' : '.') : '');
 }
 function ballGo() { ballClock(); tapClicks(BALL_MS, thud); ball.first = 0; ballShow($('ballNote').textContent); }
 /** How late the phone says its sound is, as the game takes it, without jumps. */
 function ballClock() { const m = lagMiddle(performance.now() - 2000), v = m != null ? m : told() != null ? told() : lagBase(); ball.known += Math.abs(v - ball.known) > 60 ? v - ball.known : (v - ball.known) * 0.05; return m; }
 /** Where the ball is: ms since it last landed. It is worked out for the moment the picture is really on the screen, about two frames on. */
 const ballAt = () => { const t = (soundClock() - test.first) * 1000 - ball.known - ball.o + 2 * ball.frame; return ((t % BALL_MS) + BALL_MS) % BALL_MS; };
+/** The ball over its drum. [up]: how high it is, 0 to 1. [flat]: how squashed, 1 is not at all. [hit]: 1 as it lands, then down to 0. [boom]: with the drum's sound drawn, for the two examples. */
+function ballScene(k, w, h, up, flat, hit, boom) {
+  const s = Math.min(w / 190, h / 200, 1.35), R = 62 * s, ry = 13 * s, deep = 46 * s, x = w / 2, top = h - deep - ry - 8 * s, dip = 5 * s * hit, r = 21 * s, y = top - up * (top - 2 * r - 6);
+  const oval = (cy, fill, a = R, b = ry) => { k.fillStyle = fill; k.beginPath(); k.ellipse(x, cy, a, b, 0, 0, 7); k.fill(); };
+  oval(top + deep, '#8f1a24'); k.fillStyle = '#c62834'; k.fillRect(x - R, top, 2 * R, deep); oval(top + deep, '#c62834'); k.strokeStyle = '#ffd23c'; k.lineWidth = 2.5 * s; k.beginPath(); for (let i = 0; i <= 6; i++) k.lineTo(x - R + i * R / 3, top + (i % 2 ? deep + ry * 0.7 : ry * 0.5)); k.stroke();
+  oval(top + 3 * s, '#ffd23c', R + 3 * s, ry + 2 * s); oval(top, hit ? '#ffffff' : '#e9dfc8'); if (hit) oval(top + dip, 'rgba(46,230,107,' + 0.75 * hit + ')', R * 0.8, ry * 0.75);
+  oval(top + dip, 'rgba(0,0,0,' + (0.12 + 0.33 * (1 - up)) + ')', r * (1.25 - 0.5 * up), ry * 0.5 * (1.25 - 0.5 * up));      // its shadow: small up high, wide and dark at the drum
+  if (hit || boom) { k.strokeStyle = boom || 'rgba(46,230,107,' + hit + ')'; k.lineWidth = 4 * s; k.lineCap = 'round'; for (const side of [-1, 1]) for (const a of [-0.55, -0.1, 0.35]) { const from = R + (12 + 16 * (1 - (boom ? 0.6 : hit))) * s, to = from + 17 * s; k.beginPath(); k.moveTo(x + side * from * Math.cos(a), top + from * Math.sin(a) * 0.8); k.lineTo(x + side * to * Math.cos(a), top + to * Math.sin(a) * 0.8); k.stroke(); } }
+  k.fillStyle = '#ffd23c'; k.beginPath(); k.ellipse(x, y + dip * (up < 0.05 ? 1 : 0) - r * flat, r / flat, r * flat, 0, 0, 7); k.fill(); k.fillStyle = 'rgba(255,255,255,.55)'; k.beginPath(); k.ellipse(x - r * 0.35, y - r * flat * 1.4, r * 0.22, r * 0.16, -0.6, 0, 7); k.fill();
+}
 function ballDraw() {
+  for (const c of document.querySelectorAll('#ballEx canvas')) { const d = Math.min(3, devicePixelRatio || 1); c.width = 46 * d; c.height = 54 * d; const k = c.getContext('2d'); k.setTransform(d, 0, 0, d, 0, 0); const right = c.dataset.ex === '1'; ballScene(k, 46, 54, right ? 0 : 1, right ? 0.78 : 1, 0, right ? '#2ee66b' : '#ff5a5a'); }
   const turn = tapTurn, c = $('ballC'), k = c.getContext('2d'); let last = 0;
   const paint = now => {
     if (turn !== tapTurn || byTaps || !$('tap').classList.contains('on')) return; requestAnimationFrame(paint);
     if (last && now - last < 40) ball.frame += (now - last - ball.frame) * 0.05; last = now;
     const w = c.clientWidth, h = c.clientHeight, d = Math.min(3, devicePixelRatio || 1); if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); }
     k.setTransform(d, 0, 0, d, 0, 0); k.clearRect(0, 0, w, h);
-    const r = Math.min(24, h * 0.11), floor = h - 26, t = test ? (lagRead(), ballAt()) : BALL_MS / 2, u = t / BALL_MS, up = 4 * u * (1 - u) * (floor - 2 * r - 12), hit = test && t < 130 ? 1 - t / 130 : 0;
+    const t = test ? (lagRead(), ballAt()) : BALL_MS / 2, u = t / BALL_MS, hit = test && t < 180 ? 1 - t / 180 : 0;
     if (test) { const m = ballClock(); if (ballStage === 'check' && m != null && outs().length) { const x = outFind(m); if (x) ball.o = x.o; else ballStart('This looks like a new speaker or pair of earbuds.'); } }
-    k.fillStyle = hit ? '#eafff1' : '#2ee66b'; k.fillRect(16, floor, w - 32, 5); if (hit) { k.fillStyle = 'rgba(46,230,107,' + 0.45 * hit + ')'; k.fillRect(16, floor - 10, w - 32, 25); }
-    const near = Math.min(t, BALL_MS - t), flat = near < 45 ? 1 - 0.28 * (1 - near / 45) : 1; k.fillStyle = '#ffd23c'; k.beginPath(); k.ellipse(w / 2, floor - up - r * flat, r / flat, r * flat, 0, 0, 7); k.fill();
+    const near = Math.min(t, BALL_MS - t); ballScene(k, w, h, 4 * u * (1 - u), near < 45 ? 1 - 0.28 * (1 - near / 45) : 1, hit);
   };
   requestAnimationFrame(paint);
 }
-const ballMove = v => { if (ballStage !== 'set') return; const R = $('ballR'); ball.o = Math.max(+R.min, Math.min(+R.max, v)); R.value = ball.o; if (!ball.moved) { ball.moved = true; $('ballYes').disabled = !test; } };
-$('ballR').oninput = ev => ballMove(+ev.target.value); $('ballLess').onclick = () => ballMove(ball.o - 8); $('ballMore').onclick = () => ballMove(ball.o + 8);
+const ballMove = v => { if (ballStage !== 'set') return; const R = $('ballR'); ball.o = Math.max(+R.min, Math.min(+R.max, v)); R.value = ball.o; if (!ball.moved) { ball.moved = true; ballShow($('ballNote').textContent); } };
+/** The two buttons say what is heard. Big steps at first, and half as big each time the answer turns around. */
+const ballSays = way => { if (ball.way === -way) ball.step = Math.max(8, ball.step / 2); ball.way = way; ballMove(ball.o + way * ball.step); };
+$('ballR').oninput = ev => { ball.way = 0; ball.step = 20; ballMove(+ev.target.value); }; $('ballLess').onclick = () => ballSays(-1); $('ballMore').onclick = () => ballSays(1);
 $('ballTaps').onclick = clicksIntro; $('ballNo').onclick = () => ballStart();
 $('ballYes').onclick = () => {
   if (!test || $('ballYes').disabled) return; if (ballStage === 'done') return tapLeave(); const says = lagMiddle(0);
@@ -7394,7 +7414,7 @@ $('ballYes').onclick = () => {
   let a = all[0], b = all[1]; if (all.length > 2 && all[2] - b < b - a) { a = b; b = all[2]; }      // of three, the two that agree best
   if (b - a > BALL_NEAR && all.length < 3) return ballTry(now((a + b) / 2), 'Those two were a bit apart, so one more to be sure.');
   const o = ballClamp(Math.round(now((a + b) / 2))), rough = b - a > 90; localStorage.testedAt = Date.now(); if (tapFirst) sessionStorage.tested = '1'; outKeep(says, o); ball.o = o; tapWhy = '';
-  ballStage = 'done'; ballShow(rough ? 'Your tries were far apart. If the ball and the drum look off here, do it again.' : 'Watch it for a moment. The drum should hit right as the ball lands.');
+  ballStage = 'done'; ballShow(rough ? 'Your tries were far apart. If the ball and the drum look off here, do it again.' : 'Watch a few bounces. You should hear the drum right as the ball lands. If not, do it again.');
 };
 function tapResult() {
   tapStop();
