@@ -32,7 +32,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       # Every build must be signed with the same key, or Android refuses to install it as an
-      # update ("App not installed"). The key is made once and kept in the build cache.
+      # update ("App not installed"). The key is kept in the build cache.
       - name: Reuse the same signing key
         uses: actions/cache@v4
         with:
@@ -47,13 +47,13 @@ jobs:
           mkdir -p signing
           if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > signing/medusa.keystore; echo "Using the MEDUSA_KEYSTORE secret."; fi
 
-      - name: Make the signing key (first build only)
+      # A new key means phones refuse the build as an update, so one is never made silently: a build
+      # without the known key stops here. (The key is only ever replaced on purpose, by hand.)
+      - name: Stop if the signing key is missing
         run: |
-          mkdir -p signing
           if [ ! -f signing/medusa.keystore ]; then
-            keytool -genkeypair -v -keystore signing/medusa.keystore -alias medusa \
-              -keyalg RSA -keysize 2048 -validity 36500 \
-              -storepass android -keypass android -dname "CN=Medusa AI Studio"
+            echo "::error::The signing key is gone from the build cache and there is no MEDUSA_KEYSTORE secret. Not building: phones would refuse the result."
+            exit 1
           fi
           keytool -list -v -keystore signing/medusa.keystore -storepass android | grep SHA256
 
