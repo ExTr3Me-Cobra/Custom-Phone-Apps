@@ -274,6 +274,16 @@
   #thickPrev .ln { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.19); } #thickPrev .ln:nth-child(1) { left: 25%; } #thickPrev .ln:nth-child(2) { left: 50%; } #thickPrev .ln:nth-child(3) { left: 75%; }
   #thickPrev b { position: absolute; top: -34px; width: 23%; height: 30px; border-radius: 8px; background: #2ee66b; animation: prevFall 1.8s linear infinite; }
   @keyframes prevFall { to { transform: translateY(215px); } }
+  /* The same for the gold bar, which falls between the tiles, with a gold tile at each end where that is how it is caught. */
+  #barPrev { position: relative; height: 170px; flex: none; margin: 8px 0 4px; border-radius: 12px; overflow: hidden; background: linear-gradient(#0c2f2a, #04100e); border: 1px solid #2c4034; }
+  #barPrev .ln { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.19); } #barPrev .ln:nth-child(1) { left: 25%; } #barPrev .ln:nth-child(2) { left: 50%; } #barPrev .ln:nth-child(3) { left: 75%; }
+  #barPrev b { position: absolute; top: -34px; width: 23%; height: 30px; border-radius: 8px; background: #2ee66b; animation: prevFall 2.25s linear infinite; }
+  #barPrev .fall { position: absolute; left: 0; right: 0; top: -19px; height: 0; animation: prevFall 2.25s linear infinite; animation-delay: -.9s; }
+  #barShow { position: absolute; left: 0; right: 0; top: 0; transform: translateY(-50%); background: linear-gradient(90deg, #b8860b, #fff3b0 45%, #e6b422 60%, #b8860b); box-shadow: 0 0 14px rgba(255,210,60,.8); }
+  #barPrev s { display: none; position: absolute; left: 1%; top: -13px; width: 23%; height: 26px; border-radius: 8px; background: linear-gradient(#fff3b0, #ffd23c 45%, #d99a06); } #barPrev s + s { left: 76%; } #barPrev.sides s { display: block; }
+  .flip { display: flex; align-items: center; gap: 14px; width: 100%; margin: 0; padding: 12px 14px; text-align: left; background: #131c17; border: 2px solid #33443a; border-radius: 14px; color: #d7e2dc; font-size: 15px; font-weight: 600; line-height: 1.35; } .flip span { flex: 1; }
+  .flip i { position: relative; flex: none; width: 46px; height: 26px; border-radius: 13px; background: #33443a; transition: background .2s; } .flip i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .flip.on { border-color: #ffd23c; background: #2b2205; color: #ffe27a; } .flip.on i { background: #e0a800; } .flip.on i::after { transform: translateX(20px); }
   #thickShow { position: absolute; left: 0; right: 0; top: 70%; transform: translateY(-50%); background: rgba(46,230,107,.55); }
   /* The Profile Highlight in Settings: a gold badge that glows, with a light that sweeps across it. */
   .badge { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; border: 2px solid #f5d547;
@@ -493,6 +503,24 @@
   <div id="thickPrev"><i class="ln"></i><i class="ln"></i><i class="ln"></i><b style="left:1%;animation-delay:0s"></b><b style="left:26%;animation-delay:-.9s"></b><b style="left:51%;animation-delay:-.45s"></b><b style="left:76%;animation-delay:-1.35s"></b><div id="thickShow"></div></div>
   </div>
   </div>
+  <button class="fold" data-fold="goldFold"><span>Gold bar</span><em id="goldN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="goldFold">
+  <div class="set">
+  <button id="sides" class="flip" role="switch"><span>Alternate trigger method: Requires simultaneous presses on the sides of the bar to activate.</span><i></i></button>
+  </div>
+  <div class="set" id="motionSet">
+  <label>Motion test</label>
+  <div class="dim" id="motionNote"></div>
+  <div style="height:16px;border-radius:8px;background:#0a0f0c;margin-top:10px;overflow:hidden;position:relative"><div id="motionBar" style="height:100%;width:0;background:#f5d547"></div><div id="motionTop" style="position:absolute;top:0;bottom:0;left:0;width:3px;margin-left:-3px;background:#ff8a3c;display:none"></div><div style="position:absolute;top:0;bottom:0;left:40%;width:2px;background:#fff"></div></div>
+  <div id="motionLast" style="min-height:22px;margin-top:8px;font-weight:700"></div>
+  <button class="line" id="motionAsk" style="margin-top:10px;display:none">Allow motion</button>
+  </div>
+  <div class="set">
+  <label>Thickness: <span id="barThickV"></span></label>
+  <input type="range" id="barThick" min="1" max="24" step="1">
+  <div id="barPrev"><i class="ln"></i><i class="ln"></i><i class="ln"></i><b style="left:26%;animation-delay:0s"></b><b style="left:51%;animation-delay:-.45s"></b><b style="left:1%;animation-delay:-1.8s"></b><b style="left:76%;animation-delay:-1.35s"></b><div class="fall"><div id="barShow"></div><s></s><s></s></div></div>
+  <div class="dim">For the gold bar and the purple bars. Where keys are very close together, a bar is drawn thinner so it never touches them.</div>
+  </div>
+  </div>
   <div class="set">
   <label>Sound timing: <span id="offsetV"></span></label>
   <input type="range" id="offset" min="-300" max="400" step="5">
@@ -511,13 +539,6 @@
   <div class="dim">This phone is told when someone invites you to a 1v1, and when the other player is ready and waiting for you.</div>
   <button class="line" id="pushSet" style="margin-top:8px">Turn on notifications</button>
   <div class="dim" id="pushNote" style="margin-top:6px;color:#ffb37a"></div>
-  </div>
-  <div class="set">
-  <label>Gold bar</label>
-  <div class="dim" id="motionNote"></div>
-  <div style="height:16px;border-radius:8px;background:#0a0f0c;margin-top:10px;overflow:hidden;position:relative"><div id="motionBar" style="height:100%;width:0;background:#f5d547"></div><div id="motionTop" style="position:absolute;top:0;bottom:0;left:0;width:3px;margin-left:-3px;background:#ff8a3c;display:none"></div><div style="position:absolute;top:0;bottom:0;left:40%;width:2px;background:#fff"></div></div>
-  <div id="motionLast" style="min-height:22px;margin-top:8px;font-weight:700"></div>
-  <button class="line" id="motionAsk" style="margin-top:10px;display:none">Allow motion</button>
   </div>
   <div class="set">
   <label style="margin-top:18px">Songs kept on this phone</label>
@@ -646,6 +667,8 @@ const prefs = {
   get thick() { return Math.max(1, Math.min(12, +(localStorage.thick || 2))); }, set thick(v) { localStorage.thick = v; },     // the Perfect line, in pixels
   get offset() { return +(localStorage.offset || 0); }, set offset(v) { localStorage.offset = v; },
   get fast() { return localStorage.fast === '1'; }, set fast(v) { localStorage.fast = v ? '1' : '0'; },
+  get barThick() { return Math.max(1, Math.min(24, +(localStorage.barThick || 12))); }, set barThick(v) { localStorage.barThick = v; },     // the gold bar and the purple ones, in pixels
+  get sides() { return localStorage.barSides === '1'; }, set sides(v) { localStorage.barSides = v ? '1' : '0'; },      // they are caught by pressing both of their ends at once, not by a jerk
   get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
   get duck() { return localStorage.duck !== '0'; }, set duck(v) { localStorage.duck = v ? '1' : '0'; },      // on unless switched off
 };
@@ -805,7 +828,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 224;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 225;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1833,7 +1856,7 @@ class Engine {
     // Gold: a bar that passes once, halfway. A jerk of the phone as it crosses the line doubles all points for ten seconds.
     this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(435 * stretch);      // the time either side of the bar
     // Battle 1v1: bars that send an attack, caught like the gold bar, with the same leeway; and the time in which tiles are tiny.
-    this.strikes = []; this.strikeWithin = this.goldWithin; this.tinyFrom = this.tinyUntil = -1e9;
+    this.pads = { sides: null }; this.sides = false; this.strikes = []; this.strikeWithin = this.goldWithin; this.tinyFrom = this.tinyUntil = -1e9;
     this.bombs = []; this.bombEarly = Math.floor(170 * stretch); this.bombLate = Math.floor(130 * stretch); this.blasts = 0;      // bomb tiles, and when a tap sets one off
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
     this.run = [];      // every change of the score, [song time in ms, score] after one another: what a ghost is made of
@@ -1855,6 +1878,13 @@ class Engine {
   strike(now) {
     const s = this.strikes.find(s => s.state === 0 && Math.abs(now - s.t) <= this.strikeWithin); if (!s) return null;
     s.state = 1; s.at = now; return s;
+  }
+  /** A press at the left (0) or right (1) end of a bar: as early or late as on Expert, whatever is played. Gives 0 for nothing there, 1 for one end, 2 for both at the same time. */
+  side(which, lane, now) {
+    const x = this.asExtreme, open = t => now >= t - x.early && now <= t + x.late, s = this.strikes.find(s => s.state === 0 && open(s.t));
+    const bar = this.goldAt != null && this.goldState === 0 && open(this.goldAt) ? this.pads : s; if (!bar) return 0;
+    if (this.near(lane, now, Math.abs(now - (bar === s ? s.t : this.goldAt)) - 1)) return 0;      // a key in this lane is nearer: the press is for that
+    (bar.sides || (bar.sides = [-1e9, -1e9]))[which] = now; return Math.abs(bar.sides[0] - bar.sides[1]) <= 150 * this.stretch ? 2 : 1;
   }
   /** A tile that crosses the line while tiles are tiny: half the height, and half the time to hit it. */
   tiny(tile) { return tile.t >= this.tinyFrom && tile.t < this.tinyUntil; }
@@ -2119,8 +2149,56 @@ function ghostStep(p, now) { const G = p.ghost, r = G.run; while (G.at + 2 <= r.
 function goldSpot(p) {
   const ts = p.engine.tiles, mid = (ts[0].t + ts[ts.length - 1].t) / 2, n = p.bar[0] || 4, off = p.bar[1] || 0; let at = null;
   p.beats.forEach((b, i) => { if (((i - off) % n + n) % n === 0 && b > ts[0].t && b < ts[ts.length - 1].t && (at == null || Math.abs(b - mid) < Math.abs(at - mid))) at = b; });
-  return Math.round(at == null ? mid : at);
+  at = Math.round(at == null ? mid : at);
+  const all = barSpots(p); for (const need of [BAR_WISH, barHalf(), BAR_HALF]) { const s = nearSpot(all.filter(s => s.room >= need), at, need === BAR_HALF ? 1e9 : 8000); if (s) return s.t; }
+  return at;
 }
+/** The gold bar and the purple ones are never level with a key. BAR_HALF: half of their usual thickness, with a hair of air. BAR_WISH: with room for the sign on a purple bar too. */
+const BAR_HALF = 7.5, BAR_WISH = 24, barHalf = () => prefs.barThick / 2 + 1.5, PAD_REST = 130;
+const nearSpot = (spots, at, most = 1e9) => { let best = null, least = most; for (const s of spots) { const far = Math.abs(s.t - at) + s.off; if (far < least) { least = far; best = s; } } return best; };
+const barPx = p => H * p.line / p.approach, keyHalf = (p, t) => Math.min(H * 0.12, W / LANES * 1.2) * (t && t.ex ? KEY_SIZE.EXTREME : p.keySize) / 2;
+/** How far a bar at this time is from the nearest key above or below it, in pixels: below nothing where it would cross one. */
+const barRoom = (p, at) => { const px = barPx(p); let room = 1e4; for (const t of p.engine.tiles) { if (t.t - at > 4000) break; room = Math.min(room, Math.max(t.t - at, at - t.t - t.hold) * px - keyHalf(p, t)); } return room; };
+/** Every moment of the song a bar could have to itself: { t, room, off }. On a beat where that is free, else on half or a quarter of one, else in the middle between two keys ([off]: how much less welcome that is, in ms). */
+function barSpots(p) {
+  const ts = p.engine.tiles, px = barPx(p), half = keyHalf(p) / px, out = [], b = p.beats, last = ts[ts.length - 1].t; let from = ts[0].t + ts[0].hold + half, k = 0;
+  for (const t of ts) {
+    const a = from, z = t.t - half; from = Math.max(from, t.t + t.hold + half); if ((z - a) * px < 2 * 6) continue;
+    const put = (at, off) => { at = Math.round(at); const room = Math.min(at - a, z - at) * px; if (room >= BAR_HALF - 1.5 && !out.some((s, i) => i > out.length - 12 && Math.abs(s.t - at) < 40)) out.push({ t: at, room, off }); };
+    while (k > 0 && b[k] > a) k--; while (k + 1 < b.length && b[k + 1] < a) k++;
+    for (let i = k; i + 1 < b.length && b[i] < z; i++) for (let q = 0; q < 4; q++) { const at = b[i] + (b[i + 1] - b[i]) * q / 4; if (at > a && at < z) put(at, q ? q === 2 ? 300 : 700 : 0); }
+    put((a + z) / 2, 1200);
+  }
+  return out.filter(s => s.t < last).sort((a, b) => a.t - b.t);
+}
+/** Just before the song starts, on this phone's own screen and with its own settings: every bar that would still touch a key moves to the nearest free place. With tiles
+ *  at its ends a bar needs as much room as they do, and time for both thumbs; where a song has no such place, the few taps in the way are left out. */
+function settleBars(p) {
+  const e = p.engine, bars = [...(e.goldAt == null ? [] : [{ gold: true, t: e.goldAt }]), ...e.strikes]; e.sides = prefs.sides; if (!bars.length || !e.tiles.length) return;
+  const pad = Math.min(H * 0.12, W / LANES * 1.2) * KEY_SIZE.EXPERT / 2, rest = e.sides ? (PAD_REST * (p.rate || 1)) * barPx(p) - keyHalf(p) : 0, need = Math.max(BAR_HALF - 1.5, e.sides ? Math.max(pad + 2, rest) : 0), wish = Math.max(need, barHalf());
+  const all = barSpots(p), done = [], apart = t => done.every(o => Math.abs(o.t - t) >= 1400), last = e.tiles[e.tiles.length - 1].t;
+  for (const bar of bars) {
+    let at = bar.t;
+    if (barRoom(p, at) < wish || !apart(at)) {
+      const free = all.filter(s => apart(s.t) && s.t < last * 0.9), s = nearSpot(free.filter(s => s.room >= wish), at, 6000) || nearSpot(free.filter(s => s.room >= need), at, e.sides ? 9000 : 1e9);
+      if (s) at = s.t; else at = clearSpot(p, at, need, apart);
+    }
+    bar.t = at; if (bar.gold) e.goldAt = at; done.push(bar);
+  }
+  e.strikes.sort((a, b) => a.t - b.t);
+  for (const s of e.strikes) s.thick = barThick(p, s.t); if (e.goldAt != null) e.goldThick = barThick(p, e.goldAt);
+}
+/** As thick as Settings say, or thinner where the keys around it are closer than that. */
+const barThick = (p, t) => Math.max(1, Math.min(prefs.barThick, Math.floor(2 * barRoom(p, t) - 1)));
+/** Makes room for a bar near [at] where a song has none: on the beat with the fewest single taps in the way, never on a hold or a slide. Those taps are left out. */
+function clearSpot(p, at, need, apart) {
+  const e = p.engine, px = barPx(p), hits = t => e.tiles.filter(k => Math.max(k.t - t, t - k.t - k.hold) * px - keyHalf(p) < need), on = p.beats.length ? p.beats : [at];
+  let best = null, least = 1e9; for (const reach of [8000, 1e9]) { for (const b of on) { if (Math.abs(b - at) > reach || b < e.tiles[0].t + 1000 || b > e.tiles[e.tiles.length - 1].t * 0.9 || !apart(b)) continue; const h = hits(b); if (h.some(k => k.hold)) continue; const cost = h.length * 3000 + Math.abs(b - at); if (cost < least) { least = cost; best = Math.round(b); } } if (best != null) break; }
+  if (best == null) return at; const out = new Set(hits(best)); e.tiles = e.tiles.filter(k => !out.has(k)); e.real = e.tiles.length; return best;
+}
+/** The times around a bar where an attack may put no key of its own: [half] is half of that key's height, in pixels. */
+const barAway = (p, half) => { const e = p.engine, px = barPx(p), ms = Math.max((half + (e.sides ? Math.min(H * 0.12, W / LANES * 1.2) * KEY_SIZE.EXPERT / 2 : Math.max(barHalf(), BAR_HALF)) + 2) / px, e.sides ? PAD_REST * (p.rate || 1) : 0), bars = [...(e.goldAt == null ? [] : [e.goldAt]), ...e.strikes.map(s => s.t)];
+  return (from, to = from) => bars.some(b => b > from - ms && b < to + ms); };
 /** Is the sound clock really going? An iPhone can say its sound is running while the clock stands still, and then the whole game would. */
 async function clockMoves(ms) { const c = ctx, was = c.currentTime, end = performance.now() + ms; while (performance.now() < end) { await new Promise(ok => setTimeout(ok, 20)); if (c.state === 'running' && c.currentTime > was) return true; } return false; }
 /** The sound output made anew, in place of one that is stuck. */
@@ -2211,15 +2289,16 @@ async function startPlay(song, diff) {
   if (chal) play.challenge = chal;
   if (climb) play.engine.heal = 0.5;
   // The gold bar passes halfway through the tiles, on phones whose motion sensor can be read (in the tutorial, only in its own lesson).
+  resize();      // where the bars fit is worked out on the screen as it is
   const ts = play.engine.tiles, spot = ts.length ? goldSpot(play) : null;
-  if (motionOk && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = spot;
+  if ((motionOk || prefs.sides) && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = spot;
   if (ghost && ghost.run) { const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
     play.ghost = { opp: ghost.foe.who, oppName: ghost.foe.name, run: ghost.run.run, final: ghost.run.stats, at: 0, live: true, lean: 0, them: { score: 0 }, imgMe: img(me()), imgThem: img(ghost.foe.who) }; }
   if (duel && duel.party) { play.duel = duel; duelLoading = null; if (!(await partyLineUp(play, notes, spot))) return; }
   else if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) { const [mine, theirs] = battleDeal(play, spot, duel.arms, duel.count); play.engine.strikes = mine; if (duel.host) duel.deal = theirs; } if (duel.bot) botJoin(play, duel, notes); duelLoading = null; if (!(await duelLineUp(play))) return; }      // both phones start the song together
-  shade(null);
+  shade(null); resize(); settleBars(play);
   begin(0);
-  resize(); requestAnimationFrame(frame);
+  requestAnimationFrame(frame);
 }
 // ---------------------------------------------------------------- the phone's motion sensor (for the gold bar)
 // Android gives it freely. An iPhone asks its owner once, and only from a tap: so the first tap after opening the
@@ -2242,7 +2321,7 @@ function onMotion(ev) {
   if (mag >= JERK * 0.3) { const at = performance.now(); if (!motionTry || at - motionTry.at > 400) motionTry = { max: 0, at, counted: false }; motionTry.at = at; motionTry.max = Math.max(motionTry.max, mag); }      // readings close together are one jerk
   if (mag < JERK) return;
   const t = performance.now(); if (t - lastJerk < 250) return; lastJerk = t; motionTry.counted = true;
-  if (play && !play.paused && !play.over && !callOn(play, songNow()) && (play.engine.jerk(songNow()) || battleStrike(play, songNow())) && navigator.vibrate) navigator.vibrate(60);
+  if (play && !play.paused && !play.over && !play.engine.sides && !callOn(play, songNow()) && (play.engine.jerk(songNow()) || battleStrike(play, songNow())) && navigator.vibrate) navigator.vibrate(60);
 }
 window.addEventListener('devicemotion', onMotion);
 document.addEventListener('click', ev => {
@@ -2347,6 +2426,8 @@ function stumble(p) {
   } catch (e) {}
 }
 /** The music as heard under water, or by ears still ringing: dull from [p.wet.on] to [p.wet.off], in the sound output's own time. */
+/** Under water and with ringing ears at once: dull until the later one is over. */
+function soak(p, w) { const old = p.wet, t = ctx.currentTime; p.wet = old && old.off > t + old.out ? { on: Math.min(old.on, w.on), off: Math.max(old.off, w.off), in: w.in, out: old.off > w.off ? old.out : w.out, low: Math.min(old.low, w.low) } : w; }
 function sink(p) {
   const t = ctx.currentTime, w = p.wet, f = p.dull.frequency, on = Math.max(t, w.on), v = Math.min(f.value, 20000);
   f.cancelScheduledValues(t); f.setValueAtTime(v, t); f.setValueAtTime(v, on); f.exponentialRampToValueAtTime(w.low, on + w.in); f.setValueAtTime(w.low, Math.max(on + w.in, w.off - w.out)); f.exponentialRampToValueAtTime(20000, Math.max(on + w.in, w.off - w.out) + w.out);
@@ -2927,7 +3008,7 @@ function draw(p, now) {
     const lit = Math.floor(clock * 0.026) % 2 ? 1 : 0.14;      // the trail flashes too, 13 times a second: slower than the background, so the two drift in and out of step
     const seen = [], end = now + H / pxPerMs + 500; for (let i = e.first; i < e.tiles.length && e.tiles[i].t < end; i++) seen.push(e.tiles[i]);
     for (const b of e.bombs) if (b.state === PENDING && b.t < end) seen.push(b);
-    if (p.hex) for (const t of p.hex.decoys) if (t.t < end && t.t - now > p.approach * (1 - ghostGone(p))) seen.push(t);
+    for (const t of (hexOf(p, 'ghosts') || {}).decoys || []) if (t.t < end && t.t - now > p.approach * (1 - ghostGone(p))) seen.push(t);
     const span = t => t.slide ? [Math.min(...t.path), Math.max(...t.path)] : [t.lane, t.lane], tall = Math.max(tapH, laneW * 0.62) / 2 + 4;
     for (const tile of seen) {
       if (tile.state !== PENDING && tile.state !== HOLDING) continue;
@@ -2940,7 +3021,7 @@ function draw(p, now) {
       g.restore();
     }
   }
-  const gone = ghostGone(p); if (p.hex && p.hex.decoys.length && now < p.hex.until + 500) for (const t of p.hex.decoys) { const down = 1 - (t.t - now) / p.approach, fade = Math.min(1, (gone - down) / (gone - 0.5)); if (down > -1.5 && fade > 0) one(t, fade); }      // ghost tiles
+  const gone = ghostGone(p), haunt = hexOf(p, 'ghosts'); if (haunt && now < haunt.until + 500) for (const t of haunt.decoys) { const down = 1 - (t.t - now) / p.approach, fade = Math.min(1, (gone - down) / (gone - 0.5)); if (down > -1.5 && fade > 0) one(t, fade); }      // ghost tiles
   for (const b of e.bombs) if (b.state === PENDING && b.t > now - p.approach) one(b, 1);
   for (let i = e.first; i < e.tiles.length; i++) if (one(e.tiles[i], 1)) break;
 
@@ -2984,7 +3065,7 @@ function draw(p, now) {
   sloped();
   if (e.strikes.length) drawStrikes(p, now, hitY, pxPerMs, clock);
   if (e.goldAt != null && e.goldState !== 1) {
-    const y = hitY - (e.goldAt - now) * pxPerMs, THICK = 12, TRAIL = Math.min(170, H * 0.24);
+    const y = hitY - (e.goldAt - now) * pxPerMs, THICK = e.goldThick || 12, TRAIL = Math.min(170, H * 0.24);
     if (y > -20 && y < H + TRAIL + 20) {
       const fadeOut = e.goldState === 2 ? Math.max(0, 1 - (now - e.goldAt - e.goldWithin) / 300) : 1, pulse = 0.75 + 0.25 * Math.sin(clock * 0.012);
       // The trail: a soft gold haze above the bar, and glitter that twinkles and thins out the further behind it is.
@@ -3000,7 +3081,7 @@ function draw(p, now) {
       g.globalAlpha = fadeOut; g.shadowColor = '#ffd23c'; g.shadowBlur = glowOf(22 * pulse);
       const bar = g.createLinearGradient(0, 0, W, 0), sh = (clock * 0.0012) % 1;
       bar.addColorStop(0, '#b8860b'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#e6b422'); bar.addColorStop(sh, '#fff3b0'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#e6b422'); bar.addColorStop(1, '#b8860b');
-      g.fillStyle = bar; g.fillRect(0, y - THICK / 2, W, THICK); g.shadowBlur = 0;
+      g.fillStyle = bar; g.fillRect(0, y - THICK / 2, W, THICK); g.shadowBlur = 0; if (e.sides) drawEnds(e.pads, y, now, open, ['#fff3b0', '#d99a06', '#ffd23c'], clock);
       g.globalAlpha = 1;
     }
   }
@@ -3118,11 +3199,11 @@ function drawBlast(b, now, x, y, bigH) {
 }
 /** Under water: the board is full nearly to the top, with waves, light from above and rising bubbles. */
 function drawWater(p, now, top, clock) {
-  const x = p.hex, full = x && x.kind === 'muffle' ? Math.min(eased((now - x.from) / 900), eased((x.until - now) / 900)) : 0; if (!full) return;
+  const x = hexOf(p, 'muffle'), full = x ? Math.min(eased((now - x.from) / 900), eased((x.until - now) / 900)) : 0, thin = 1 - 0.6 * hexed(p, 'strobe', now, 300); if (!full) return;      // (under a strobe the water is clearer, so the flashing still comes through)
   const y = H - (H - top) * full, wave = (u, n) => y + Math.sin(u * 0.022 + clock * (0.0022 + n * 0.0009) + n * 2) * 7 + Math.sin(u * 0.047 - clock * 0.0031 + n) * 4;
   for (let n = 0; n < 2; n++) {
     const c = g.createLinearGradient(0, y, 0, H); c.addColorStop(0, n ? 'rgba(60,190,255,.34)' : 'rgba(30,120,230,.3)'); c.addColorStop(1, n ? 'rgba(0,40,120,.42)' : 'rgba(0,30,90,.32)');
-    g.fillStyle = c; g.beginPath(); g.moveTo(0, H); for (let u = 0; u <= W + 12; u += 12) g.lineTo(u, wave(u, n) - (n ? 0 : 8)); g.lineTo(W, H); g.closePath(); g.fill();
+    g.globalAlpha = thin; g.fillStyle = c; g.beginPath(); g.moveTo(0, H); for (let u = 0; u <= W + 12; u += 12) g.lineTo(u, wave(u, n) - (n ? 0 : 8)); g.lineTo(W, H); g.closePath(); g.fill(); g.globalAlpha = 1;
   }
   g.save(); g.globalCompositeOperation = 'lighter';
   for (let k = 0; k < 5; k++) {      // shafts of light that sway
@@ -3159,7 +3240,7 @@ function drawSurge(p, now, clock) {
 }
 /** A flashbang: white at once, over everything, which clears to leave the ghost of the last thing seen. */
 function drawFlash(p, now) {
-  const x = p.hex; if (!x || x.kind !== 'flash' || now < x.from || now >= x.until) return;
+  const x = hexOf(p, 'flash'); if (!x || now < x.from || now >= x.until) return;
   const at = now - x.from, clear = Math.max(0, (at - 650) / (x.until - x.from - 650)), light = Math.pow(1 - clear, 1.6);
   if (!x.snap) { const c = x.snap = document.createElement('canvas'); c.width = Math.ceil(W / 3); c.height = Math.ceil(H / 3); c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height); }
   g.globalAlpha = light; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
@@ -3289,6 +3370,14 @@ function tapAt(p, id, x, now) {
   if (bomb && !(beside && e.near(side, now, e.greatWithin))) { e.boom(bomb, now); blastSound(false, ctx.currentTime, 0.6); if (navigator.vibrate) navigator.vibrate(120); return true; }
   return e.tap(id, lane, now) || (beside && e.tap(id, side, now)) || e.deadAt(lane, now);
 }
+/** With "sides" on: a press on one of the two tiles at the ends of a bar. Both within a moment catch it. Gives true when the press was for a bar. */
+function sideTap(p, x, now) {
+  const e = p.engine; if (!e.sides || p.eye) return false;
+  const [lane, frac] = laneAt(x, openOf(p, songNow())), which = lane === 0 || (lane === 1 && frac < 0.24) ? 0 : lane === 3 || (lane === 2 && frac > 0.76) ? 1 : -1; if (which < 0) return false;
+  const got = e.side(which, which ? 3 : 0, now); if (!got) return false; e.flashAt[which ? 3 : 0] = now; e.flashBad[which ? 3 : 0] = false;
+  if (got === 2 && (e.jerk(now) || battleStrike(p, now)) && navigator.vibrate) navigator.vibrate(60);
+  return true;
+}
 canvas.addEventListener('pointerdown', ev => {
   ev.preventDefault();
   const p = play; if (!p || p.paused || p.over) return;
@@ -3300,6 +3389,7 @@ canvas.addEventListener('pointerdown', ev => {
   if (stockTap(p, ev.clientX, ev.clientY, songNow())) return;
   const now = touchTime(ev), e = p.engine;      // judged by when the finger landed
   const flip = flipOf(p, songNow()), at = ev.clientX - swayOf(p, songNow()), x = flip < 0 ? W - at : at, lane = laneOf(x);
+  if (sideTap(p, x, now)) return;
   const hit = tapAt(p, ev.pointerId, x, now) || (Math.abs(flip) < 0.96 && tapAt(p, ev.pointerId, W - x, now));      // while a mirror is turning the board over, a tap counts for either side
   if (!hit && now > -600) e.wrongTap(lane, now); diagOf(p).was = hit ? 1 : 0;
 });
@@ -3339,7 +3429,7 @@ const LESSONS = [
     text: 'Halfway through every song a gold bar comes down once. Give your phone one quick jerk as it crosses the Perfect line: everything turns gold and all points count double for ten seconds, even through mistakes. Keep tapping the tiles too.' },
 ];
 /** The lessons this phone can do: the gold bar one needs a motion sensor that can be read. */
-const lessons = () => LESSONS.filter(L => !L.gold || motionOk);
+const lessons = () => LESSONS.filter(L => !L.gold || motionOk || prefs.sides).map(L => L.gold && prefs.sides ? { ...L, hint: 'Press both gold tiles at once', text: L.text.replace('Give your phone one quick jerk as it crosses the Perfect line', 'Press the gold tiles at both of its ends at the same time as it crosses the Perfect line') } : L);
 const lessonCount = () => lessons().length + 3;      // the tap sync before them, and the Perfect line's place and thickness after
 /** The tutorial from its start: why there is a tap sync, the tap sync itself, then the lessons. The first time, nothing of it can be skipped. */
 function tutorialStart() {
@@ -3388,7 +3478,7 @@ function lessonDone(i, e) {
   const line = i === 2 ? `You hit ${hit} of ${total} and wobbled ${e.wiggles || 0} times.` : `You hit ${hit} of ${total}.`;
   const tip = good ? 'Nicely done.' : i === 2 ? 'Try again and shake your finger side to side while holding.' : 'Have another go, or move on.';
   if (L.gold && e.goldState !== 1) {      // the gold bar has to be caught before the tutorial goes on
-    shade(`<div class="dim">Tutorial · ${i + 2} of ${lessonCount()}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">The gold bar got past you. Give the phone one quick, firm jerk just as the bar reaches the line.</div><button id="again">Try again</button>`);
+    shade(`<div class="dim">Tutorial · ${i + 2} of ${lessonCount()}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">The gold bar got past you. ${prefs.sides ? 'Press both gold tiles at the same time, just as the bar reaches the line.' : 'Give the phone one quick, firm jerk just as the bar reaches the line.'}</div><button id="again">Try again</button>`);
     $('again').onclick = () => showLesson(i); return;
   }
   shade(`<div class="dim">Tutorial · ${i + 2} of ${lessonCount()}</div><h2>${L.title}</h2><div class="big">${e.score}</div><div class="dim">${line} ${tip}</div>
@@ -4122,7 +4212,7 @@ function showRoom(d) {
   duelAlerts = duelAlerts.filter(a => a.dir !== d.dir);
   show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
   $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
-    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${kindOf(d.invite.key, isBattle(d))}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks), d.invite.potato === true) + BATTLE_HOW : ''}
+    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${kindOf(d.invite.key, isBattle(d))}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks), d.invite.potato === true) + battleHow() : ''}
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
     <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">Leaving the app in any way cancels your ready up, including turning your screen off.</div>`;
   $('roomReady').onclick = roomReadyTap;
@@ -4279,7 +4369,7 @@ function showBotRoom(who, song, key, battle, arms = [], count = 0, potato = fals
   $('roomBody').innerHTML = `<div class="vs"><div><img src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img src="${B.face}" alt="">${B.name}<span style="display:block;color:#ffd23c;font-size:20px;letter-spacing:3px;margin-top:2px" aria-label="Skill: ${B.stars} of 3 stars">${starsOf(B)}</span></div></div>
     <h2 style="text-align:center;margin:14px 0 2px">${esc(song.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(key))} · ${kindOf(key, battle)}</div>
     <div style="margin:20px 0 6px;padding:14px 16px;border:2px solid #ffd23c;border-radius:16px;background:rgba(255,210,60,.08);text-align:center;line-height:1.45"><b style="display:block;color:#ffd23c;font-size:18px;margin-bottom:4px">For practice only</b>Matches against bots do not count. Nothing from this match goes toward your player stats, your best scores or the leaderboards.</div>
-    ${battle ? armsLine(arms, potato) + BATTLE_HOW : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
+    ${battle ? armsLine(arms, potato) + battleHow() : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
   $('botGo').onclick = () => botMatch(who, song, key, battle, arms, count, potato);
 }
 function botMatch(who, song, key, battle, arms, count, potato) {
@@ -4295,7 +4385,13 @@ function botMake(B, notes, keySize, gold, strikes, rate = 1, five = false) {
 }
 // What each attack does to a bot: its taps stray more, and more tiles get past it. (Tiny tiles halve its time to hit by the rules themselves.)
 /** A bot that is called has hung up a second and a half later, whichever bot it is. Until then it plays nothing. */
-const botCalled = (bot, rate) => { bot.e.call = bot.hex; bot.hex.way = 1 + Math.floor(Math.random() * CALLS.length); bot.hex.until = bot.hex.from + 1500 * rate; };
+const botCalled = (bot, x, rate) => { bot.e.call = x; x.way = 1 + Math.floor(Math.random() * CALLS.length); x.until = x.from + 1500 * rate; };
+/** An attack begins on a bot, on top of the ones it already has. */
+function botHex(bot, kind, from, rate) {
+  const x = hexAdd(bot, { kind, from, until: from + atkMs(kind, rate) }); if (kind === 'call') botCalled(bot, x, rate); if (kind === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = x.until; }
+}
+/** How much worse every attack that runs makes a bot, all of them together. */
+const botHurt = (bot, t) => (bot.hexes || []).reduce((all, x) => t >= x.from && t < x.until ? all.map((k, i) => k * BOT_HURT[x.kind][i]) : all, [1, 1, 1]);
 const BOT_HURT = { call: [1, 1e9, 0], blackout: [1.35, 2.2, 1], ghosts: [1.15, 1.4, 14], tiny: [1, 1.3, 1], surge: [1.5, 2, 2], tilt: [1.45, 1.8, 2], mirror: [1.4, 2.2, 2.5], muffle: [1.35, 1.6, 1], strobe: [1.35, 1.7, 1.5], flash: [2, 5, 1], bombs: [1, 1, 1], extreme: [1.5, 2.4, 2], ozempic: [1.1, 1.9, 4], drunk: [1.55, 2.2, 2.5], shapeshifter: [1.25, 1.6, 1.5] };
 const BOT_WORSE = 1.25;      // how much worse a bot plays than its numbers say: its taps stray further, more tiles get past it, and it taps wrong more often. (What it does with a potato is not touched.)
 /** A bot has two thumbs, as a player does. One that holds a tile down, or has the potato, can do nothing else; reaching over to the other one's lanes takes it longer.
@@ -4309,7 +4405,7 @@ function botPotato(bot, now, t) {
   const q = bot.pot, { B, e, rate } = bot; if (!q) return null;
   if (t > q.last) { e.score = Math.max(0, e.score - Math.round(POT_BURN * e.worth * (t - q.last) / 1000)); q.last = t; }
   if (q.done) {      // a thumb is at it
-    if (t < q.done || (bot.hex && bot.hex.kind === 'call' && bot.hex.until > (bot.now || 0))) return null;      // (not while its screen is a call)
+    if (t < q.done || hexOn(bot, 'call', bot.now || 0)) return null;      // (not while its screen is a call)
     if (Math.random() < B.slip) { q.done = 0; q.from = t + 300 + 500 * Math.random(); return null; }
     bot.pot = null; const flat = Math.random() < 0.75, to = flat ? (q.hand ? 0 : Math.PI) : -Math.PI / 2, a = to + (Math.random() - 0.5) * 1.1, v = (1.4 + 1.8 * Math.random()) / 390;      // the right thumb throws right, the left one left, or either one up
     return { pot: q.n + 1, side: flat ? (q.hand ? 'r' : 'l') : 't', x: 0.2 + 0.6 * Math.random(), y: 0.25 + 0.35 * Math.random(), vx: Math.cos(a) * v, vy: Math.sin(a) * v };
@@ -4324,7 +4420,7 @@ function botPotato(bot, now, t) {
 }
 function botStep(bot, now) {
   bot.now = now; const { B, e, plans, rate } = bot, bell = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.73;      // about one, either way
-  const hurt = t => (bot.hex && t >= bot.hex.from && t < bot.hex.until ? BOT_HURT[bot.hex.kind] : bot.climb ? [0.85 + 0.15 * bot.climb.speed(t), bot.climb.speed(t) ** 1.2, bot.climb.speed(t)] : [1, 1, 1]).map(k => k * BOT_WORSE);
+  const hurt = t => (bot.hexes ? botHurt(bot, t) : bot.climb ? [0.85 + 0.15 * bot.climb.speed(t), bot.climb.speed(t) ** 1.2, bot.climb.speed(t)] : [1, 1, 1]).map(k => k * BOT_WORSE);
   if (callOn(bot, now)) { e.letGo(now); for (let i = e.first; i < e.tiles.length && e.tiles[i].t - 260 * rate <= now; i++) { const had = plans.get(e.tiles[i]); if (!had) break; had.skip = true; had.stray = false; } if (bot.goldTry && e.goldAt != null && now >= e.goldAt) bot.goldTry = false; e.strikes.forEach((s, n) => { if (now >= s.t) bot.tries[n] = false; }); e.update(now); return; }
   for (let i = e.first; i < e.tiles.length; i++) {
     const tile = e.tiles[i]; if (tile.t - 260 * rate > now) break;
@@ -4357,7 +4453,7 @@ function botJoin(p, d, notes) {
     if (m.pot) bot.pot = { n: m.pot, last: Date.now() + 520, from: Date.now() + 520 + bot.B.see * (0.6 + 0.8 * Math.random()), done: 0 };
     if (m.atk === 'bombs') bot.e.bombs = bombs({ engine: bot.e, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }, songNow());
     if (m.atk === 'extreme') extreme({ engine: bot.e, song: p.song, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }, songNow());
-    if (m.atk && ATTACKS[m.atk]) { const from = songNow() + (m.atk === 'extreme' ? p.approach : 0); bot.hex = { kind: m.atk, from, until: from + atkMs(m.atk, p.rate) }; if (m.atk === 'call') botCalled(bot, p.rate); if (m.atk === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } }
+    if (m.atk && ATTACKS[m.atk]) botHex(bot, m.atk, songNow() + (m.atk === 'extreme' ? p.approach : 0), p.rate);
     if (m.done && !done) { done = true; setTimeout(() => duelGot({ done: 1, r: stats() }), 300); }      // the player's song ended first
     if (m.dead) setTimeout(() => duelGot({ end: 1, r: stats() }), 0); };
   const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); d.lastAt = Date.now(); if (!p.source || p.over || done) return;
@@ -4366,7 +4462,7 @@ function botJoin(p, d, notes) {
     if (now > end) { done = true; duelGot({ done: 1, r: stats() }); } else if (Date.now() - told > 200) { told = Date.now(); duelGot({ s: bot.e.score }); } }, 25);
   d.ch = { readyState: 'open', send: text => hear(JSON.parse(text)), close: () => clearInterval(timer) };
 }
-const BATTLE_HOW = '<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">Jerk your device at the purple bars to earn attacks</div>';
+const battleHow = () => `<div class="dim" style="margin-top:10px;text-align:center;line-height:1.4;color:#d9a6ff">${prefs.sides ? 'Press both ends of the purple bars at once to earn attacks' : 'Jerk your device at the purple bars to earn attacks'}</div>`;
 // ---- Battle 1v1: bars come down that carry an attack. A jerk of the phone as one crosses the line sends it to the other player.
 // Which attacks a phone knows is told to the other one as [atks]. [battle] stays at 2: it keeps versions 156 to 160 from sending Upside down, which is gone.
 const paceOf = p => p.climb ? CLIMB_TOP : p.rate;      // what both phones have to agree on: 1, 1.5, or the top speed for a Speed Climb
@@ -4417,7 +4513,12 @@ function callLoad() {
 const callReady = async () => { try { await Promise.race([callLoad(), new Promise(ok => setTimeout(ok, 6000))]); if (callBytes && !callRing) { const b = await new Promise((ok, no) => ctx.decodeAudioData(callBytes.slice(0), ok, no)); callRing = { sound: b, vol: evenOut(b) }; } } catch (e) {} };
 setTimeout(() => { if (signedIn() && !play) callLoad(); }, 9000);
 /** The call that is on the screen of [p] (a player, a bot, or the view of someone else's game), or null. */
-const callOn = (p, now) => p.hex && p.hex.kind === 'call' && now >= p.hex.from && now < p.hex.until ? p.hex : null;
+/** The attacks on a board: any number of different ones at once, one of each kind. Gives the one of this kind, running or just over, or undefined. */
+const hexOf = (p, kind) => p.hexes && p.hexes.find(x => x.kind === kind);
+const hexOn = (p, kind, now) => { const x = hexOf(p, kind); return !!x && x.until > now; };
+/** Puts an attack on a board, on top of whatever runs there already. */
+const hexAdd = (p, x) => { p.hexes = (p.hexes || []).filter(o => o.kind !== x.kind && o.until > x.from - 5000); p.hexes.push(x); return x; };
+const callOn = (p, now) => { const x = hexOf(p, 'call'); return x && now >= x.from && now < x.until ? x : null; };
 /** Where the picture of a call lies: as large as fits whole on this screen, whatever its shape, and its red button with it. */
 function callSpot(x) {
   const c = CALLS[(Math.max(1, Math.round(+x.way) || 1) - 1) % CALLS.length], w0 = c.img ? c.img.naturalWidth : 9, h0 = c.img ? c.img.naturalHeight : 16, k = Math.min(W / w0, H / h0), w = w0 * k, h = h0 * k, left = (W - w) / 2, top = (H - h) / 2;
@@ -4462,11 +4563,12 @@ const ATK_MOST = 20, attacksFor = end => Math.min(ATK_MOST, 4 + Math.max(0, Math
  *  (unless [arms] were picked for the match: then both get the same of those, still at moments of their own), within the first four fifths of the song and on its beats. No two bars of either player come at the same time. */
 function battleDeal(p, gold, arms = [], many = 0, players = 2) {
   const ts = p.engine.tiles, end = ts[ts.length - 1].t, lo = Math.max(ts[0].t, 2500) + 2500, hi = end * 0.8; if (hi - lo < 5000) return Array.from({ length: players }, () => []);
-  let on = p.beats.filter(b => b >= lo && b <= hi); if (on.length < 20) for (on = []; on.length < (hi - lo) / 250;) on.push(lo + on.length * 250);
+  const spots = barSpots(p).filter(s => s.t >= lo && s.t <= hi);      // never level with a key, and where the song has it, with room for the sign as well
   const mix = a => { for (let k = a.length - 1; k > 0; k--) { const r = Math.floor(Math.random() * (k + 1)); [a[k], a[r]] = [a[r], a[k]]; } return a; };
   const deck = n => { const out = []; while (out.length < n) out.push(...mix(arms.length ? [...arms] : Object.keys(ATTACKS))); return out.slice(0, n); };
   for (let count = Number.isInteger(many) && many > 0 ? Math.min(ATK_MOST, many) : attacksFor(end); count > 0; count--)
-    for (let ease = 1; ease > 0.1; ease *= 0.75)      // short of room, they may come closer together, but never so close that one jerk could catch two
+   for (const [need, least] of [[BAR_WISH, 0.5], [barHalf(), 0.5], [BAR_HALF, 0.1], [BAR_HALF - 1.5, 0.1]]) { const free = spots.filter(s => s.room >= need), beat = free.filter(s => !s.off), on = (beat.length > 40 ? beat : free).map(s => s.t);
+    for (let ease = 1; ease > least; ease *= 0.75)      // short of room, they may come closer together, but never so close that one jerk could catch two
       for (let go = 0; go < 30; go++) {
         const times = Array.from({ length: players }, () => []), own = Math.max(1400, 6000 * ease), other = Math.max(1400, 3000 * ease), clear = Math.max(1400, 5000 * ease); let ok = true;
         for (let k = 0; ok && k < count * players; k++) { const mine = times[k % players], theirs = times.flatMap((t, n) => n === k % players ? [] : t), pool = on.filter(b => Math.abs(b - gold) >= clear && mine.every(t => Math.abs(t - b) >= own) && theirs.every(t => Math.abs(t - b) >= other));
@@ -4474,6 +4576,7 @@ function battleDeal(p, gold, arms = [], many = 0, players = 2) {
         const set = arms.length ? deck(count) : null;
         if (ok) return times.map(t => { const kinds = set ? mix([...set]) : deck(count); return t.sort((a, b) => a - b).map((t, k) => ({ t, kind: kinds[k], state: 0, at: 0 })); });
       }
+   }
   return Array.from({ length: players }, () => []);
 }
 /** How long an attack lasts, in the song's own time: at 1.5x the song runs faster, and the attack still takes its full seconds. */
@@ -4521,31 +4624,31 @@ function battleHit(p, kind, n, pick, from = 0, held = false) {
   if (p.source && !held) diagOf(p).hex.push([Math.round(songNow()), String(kind).slice(0, 14) + (pick ? ' ' + String(pick).slice(0, 14) : '')]);
   const d = p.duel, A = Object.prototype.hasOwnProperty.call(ATTACKS, kind) && ATTACKS[kind];
   if (A && !p.source) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from); }, 500); return; }      // this phone's song has not started yet
-  // Should the one before still be running (it can start a little late), this one waits for its end.
-  if (d.battle && A && p.hex && kind !== 'bombs' && kind !== 'extreme' && kind !== 'roulette' && p.hex.until > songNow()) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from, true); }, Math.min(p.hex.kind === 'call' ? 400 : 4000, (p.hex.until - songNow()) / p.rate + 20)); return; }
+  // Different attacks run on top of each other. Only a second one of the very same kind waits for the first to end, so that neither is lost.
+  { const x = d.battle && A && hexOf(p, kind); if (x && x.until > songNow()) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from, true); }, Math.min(kind === 'call' ? 400 : 4000, (x.until - songNow()) / p.rate + 20)); return; } }
   if (d.party && A && ((kind === 'roulette' && p.wheel) || (kind === 'extreme' && p.extremeUntil > songNow()))) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from, true); }, 400); return; }      // the same from both others at once: one after the other
   if (!d.battle || !A || !Number.isInteger(n) || n < 0 || n > 99 || (d.took || (d.took = new Set())).has(from * 100 + n) || d.me.state !== 'playing') return;
   d.took.add(from * 100 + n); if (held && p.source) diagOf(p).hex.push([Math.round(songNow()), String(kind).slice(0, 14) + ' (after a wait)']);
   if (kind === 'roulette') { const now = songNow(); p.wheel = { pick: SLICES.includes(pick) ? pick : spun(), from: now, stop: now + WHEEL * p.rate, until: now + (WHEEL + WHEEL_REST) * p.rate }; return; }
   battleLand(p, kind);
 }
-/** The wheel has come to rest: what it landed on begins, once whatever still runs is over. */
+/** The wheel has come to rest: what it landed on begins (once one of the same kind that still runs is over). */
 function wheelStep(p, now) {
-  const w = p.wheel; if (!w || now < w.until || (p.hex && p.hex.until > now && w.pick !== 'bombs' && w.pick !== 'extreme')) return;
+  const w = p.wheel; if (!w || now < w.until || hexOn(p, w.pick, now)) return;
   p.wheel = null; battleLand(p, w.pick);
 }
 function battleLand(p, kind) {
   const now = songNow(), from = now;
   if (kind === 'bombs') { p.engine.bombs = p.engine.bombs.filter(b => b.t > now - 2000).concat(bombs(p, now)); return; }
   if (kind === 'extreme') { p.extremeUntil = now + atkMs(kind, p.rate) + 400; if (extreme(p, now)) p.extremeAt = performance.now(); return; }
-  const x = p.hex = { kind, from, until: from + atkMs(kind, p.rate), way: Math.random() < 0.5 ? -1 : 1, decoys: [] };
+  const x = hexAdd(p, { kind, from, until: from + atkMs(kind, p.rate), way: Math.random() < 0.5 ? -1 : 1, decoys: [] });
   if (kind === 'tiny') { p.engine.tinyFrom = from + 300; p.engine.tinyUntil = x.until; }
   if (kind === 'call') { p.engine.call = x; x.way = 1 + Math.floor(Math.random() * CALLS.length); p.engine.letGo(now); if (p.pot && p.pot.id != null) { const q = p.pot; q.id = null; q.state = 'lie'; q.at = performance.now(); [q.tx, q.ty] = potRest(q.x, q.y, p); } }      // whoever calls is drawn by chance; fingers on the board are lifted off it
   if (kind === 'ghosts') x.decoys = decoys(p, from, x.until);
   if (kind === 'mirror') { x.from = calmAt(p, from + FLIP / 2) - FLIP / 2; x.until = calmAt(p, x.from + atkMs(kind, p.rate) - FLIP / 2) + FLIP / 2; }
   if (kind === 'muffle' || kind === 'flash') {
     const t = ctx.currentTime, secs = ms => ms / 1000 / p.rate, on = t + secs(from - now), off = t + secs(x.until - now);
-    p.wet = kind === 'flash' ? { on, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on, off, in: 0.4, out: 0.6, low: 420 }; try { sink(p); } catch (e) {}
+    soak(p, kind === 'flash' ? { on, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on, off, in: 0.4, out: 0.6, low: 420 }); try { sink(p); } catch (e) {}
     if (kind === 'flash') blastSound(true, on, 2.4);
   }
 }
@@ -4554,7 +4657,7 @@ function battleLand(p, kind) {
 const ghostGone = p => { const h = Math.min(H * 0.12, W / LANES * 1.2); return Math.max(0.55, 1 - h * (KEY_SIZE.NORMAL + p.keySize / 2) / (H * p.line)); };
 function decoys(p, from, until) {
   const e = p.engine, out = [], room = Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 40, spans = e.tiles.filter(t => t.t > from - 2000 && t.t < until + p.approach + 3000);
-  const clear = (a, b, lanes) => ![...spans, ...out].some(t => t.t - room < b && t.t + t.hold + room > a && lanes.some(l => l >= Math.min(t.lane, t.to) && l <= Math.max(t.lane, t.to)));
+  const barred = barAway(p, keyHalf(p) + 15), clear = (a, b, lanes) => !barred(a, b) && ![...spans, ...out].some(t => t.t - room < b && t.t + t.hold + room > a && lanes.some(l => l >= Math.min(t.lane, t.to) && l <= Math.max(t.lane, t.to)));
   let k = Math.floor(Math.random() * 3);
   for (let at = from + p.approach; at < until + p.approach * (1 - ghostGone(p)); at += 650 + Math.random() * 600, k++)
     for (let go = 0; go < 60; go++) {      // tiles, holds and slides in turn; where one finds no free spot, a shorter one, and then a tile
@@ -4570,9 +4673,9 @@ function bombs(p, now) {
   const e = p.engine, out = [], tall = Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 40, from = now + p.approach + 100, until = from + atkMs('bombs', p.rate), on = [];
   e.laneMs = W / LANES / (H * p.line / p.approach);
   p.beats.forEach((b, i) => { on.push(b); if (i + 1 < p.beats.length) on.push((b + p.beats[i + 1]) / 2); }); let spots = on.filter(t => t >= from && t <= until); if (!spots.length) for (let t = from; t < until; t += 400) spots.push(t);
-  const bars = [...(e.goldAt == null ? [] : [e.goldAt]), ...e.strikes.map(s => s.t)]; let next = from;
+  const barred = barAway(p, keyHalf(p) + 15); let next = from;
   for (const t of spots.sort((a, b) => a - b)) {
-    if (t < next || (e.tiles.length && t > e.tiles[e.tiles.length - 1].t) || bars.some(b => Math.abs(b - t) < tall)) continue;      // never on the same line as the gold bar or a purple one
+    if (t < next || (e.tiles.length && t > e.tiles[e.tiles.length - 1].t) || barred(t)) continue;      // never on the same line as the gold bar or a purple one
     // A lane with no real tile near enough for a tap meant for one to be taken for the other: as clear as it can be.
     for (const room of [440, 330, 240].map(r => Math.max(r * e.stretch, tall))) {
       const free = e.lanes.filter(l => !e.tiles.some(k => k.t - room < t && k.t + k.hold + room > t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to)));
@@ -4615,8 +4718,8 @@ function extreme(p, now) {
   // A song that already runs so fast that nothing fits by that spacing: up to every other gap in the run gets one squeezed in, as long as it stays under about twelve a second.
   const spare = Math.round((until - from) / rate / 1000 * 12.5) - times.filter(inside).length, tight = [];
   for (let i = 0; i + 1 < times.length; i++) { const far = times[i + 1] - times[i]; if (far >= 100 * rate && far < 2 * gap && inside(times[i]) && inside(times[i + 1])) tight.push(Math.round((times[i] + times[i + 1]) / 2)); }
-  const squeezed = k => { if (spare <= 0) return []; const some = tight.filter((t, i) => i % 2 === k % 2); while (some.length > spare) some.splice(Math.floor(Math.random() * some.length), 1); return some; };
-  const own = new Set(near.map(t => t.t)), fill = [...new Set(times.filter(t => inside(t) && !own.has(t)).map(Math.round))], bombed = e.bombs.filter(k => k.state === PENDING);
+  const squeezed = k => { if (spare <= 0) return []; const some = tight.filter((t, i) => i % 2 === k % 2 && !barred(t)); while (some.length > spare) some.splice(Math.floor(Math.random() * some.length), 1); return some; };
+  const barred = barAway(p, Math.min(H * 0.12, W / LANES * 1.2) * KEY_SIZE.EXTREME / 2), own = new Set(near.map(t => t.t)), fill = [...new Set(times.filter(t => inside(t) && !own.has(t) && !barred(t)).map(Math.round))], bombed = e.bombs.filter(k => k.state === PENDING);
   const strict = playable(near, THUMB * rate), count = got => got.filter(k => !k.of).length; let best = [];
   for (let k = 0; k < 18; k++) {      // now and then with the song's own taps left in their lanes, which always works out
     const got = dealOut(near, fill.concat(squeezed(k)), { inside, room, rate, tall, bombed, keep: k % 6 === 5 }); if (!got || count(got) <= count(best)) continue;
@@ -4673,11 +4776,11 @@ const SLIM_TAP = 0.25;      // and how much of it no longer takes a tap: half th
 const flipOf = (p, now) => { const k = hexed(p, 'mirror', now, FLIP); return k ? 1 - 2 * k : 1; };
 const eased = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); };
 /** How strongly the attack [kind] is at work right now, 0 to 1, easing in and out over [ms]. */
-const hexed = (p, kind, now, ms) => p.hex && p.hex.kind === kind ? Math.min(eased((now - p.hex.from) / ms), eased((p.hex.until - now) / ms)) : 0;
+const hexed = (p, kind, now, ms) => { const x = hexOf(p, kind); return x ? Math.min(eased((now - x.from) / ms), eased((x.until - now) / ms)) : 0; };
 /** The slope of the board under a tilt: how many pixels down for each pixel to the right. Ten degrees at its full. */
-const slopeOf = (p, now) => { const k = hexed(p, 'tilt', now, 500), w = hexed(p, 'drunk', now, 700); return k ? Math.tan(10 * Math.PI / 180 * k) * p.hex.way : w ? 0.12 * w * Math.sin((now - p.hex.from) * 0.0026) * p.hex.way : 0; };
+const slopeOf = (p, now) => { const k = hexed(p, 'tilt', now, 500), w = hexed(p, 'drunk', now, 700); const a = k && hexOf(p, 'tilt'), b = w && hexOf(p, 'drunk'); return (k ? Math.tan(10 * Math.PI / 180 * k) * a.way : 0) + (w ? 0.12 * w * Math.sin((now - b.from) * 0.0026) * b.way : 0); };
 /** Drunk: how many pixels the board has swung to the right. */
-const swayOf = (p, now) => { const w = hexed(p, 'drunk', now, 700); return w ? W * 0.05 * w * Math.sin((now - p.hex.from) * 0.0037) : 0; };
+const swayOf = (p, now) => { const w = hexed(p, 'drunk', now, 700); return w ? W * 0.05 * w * Math.sin((now - hexOf(p, 'drunk').from) * 0.0037) : 0; };
 // The shapes of a Shapeshifter, each as 60 points around its middle (in a box from -1 to 1), so any of them can melt out of a plain tile and back.
 const OUTLINE = (() => {
   const ring = (n, r = () => 1, turn = -Math.PI / 2) => Array.from({ length: n }, (_, i) => [Math.cos(turn + i * 2 * Math.PI / n) * r(i), Math.sin(turn + i * 2 * Math.PI / n) * r(i)]);
@@ -4698,9 +4801,18 @@ function atkIcon(kind, x, y, size) {
   for (const l of ATTACKS[kind].layers) if (l.line) { g.strokeStyle = l.color; g.lineWidth = l.line; g.stroke(l.path); } else { g.fillStyle = l.color; g.fill(l.path, 'evenodd'); }
   g.restore();
 }
+/** The two tiles at the ends of a bar that is caught by pressing both at once: always as tall as a tile on Expert. */
+function drawEnds(bar, y, now, open, [light, dark, mid], clock) {
+  const h = Math.min(H * 0.12, W / LANES * 1.2) * KEY_SIZE.EXPERT, fade = g.globalAlpha;
+  for (const which of [0, 1]) {
+    const lane = which ? 3 : 0, x = laneX(lane, open) + 3, w = laneWide(lane, open) - 6, on = bar.sides && now - bar.sides[which] < 200, c = g.createLinearGradient(0, y - h / 2, 0, y + h / 2);
+    c.addColorStop(0, light); c.addColorStop(0.45, mid); c.addColorStop(1, dark); g.shadowColor = mid; g.shadowBlur = glowOf(on ? 26 : 12 + 5 * Math.sin(clock * 0.01)); g.fillStyle = on ? '#fff' : c; rr(x, y - h / 2, w, h, 10); g.shadowBlur = 0;
+    hitStripe(x, y, w, h); g.fillStyle = 'rgba(20,6,30,.6)'; circle(x + w / 2, y, h * 0.36); g.fillStyle = '#fff'; circle(x + w / 2, y, h * 0.19); g.globalAlpha = fade;
+  }
+}
 /** The bars that carry an attack, on the board: violet, crackling, with the attack's sign in the middle. */
 function drawStrikes(p, now, hitY, pxPerMs, clock) {
-  const e = p.engine; if (!p.duel || !p.duel.live) return;
+  const e = p.engine, open = openOf(p, now); if (!p.duel || !p.duel.live) return;
   for (const s of e.strikes) {
     const y = hitY - (s.t - now) * pxPerMs; if (s.state === 1 || y < -40 || y > H + 60) continue;
     const fade = s.state === 2 ? Math.max(0, 1 - (now - s.t - e.strikeWithin) / 300) : 1; if (!fade) continue;
@@ -4708,10 +4820,11 @@ function drawStrikes(p, now, hitY, pxPerMs, clock) {
     g.globalAlpha = fade; g.fillStyle = haze; g.fillRect(0, y - 110, W, 110);
     g.shadowColor = ATK_COLOR; g.shadowBlur = glowOf(18); const bar = g.createLinearGradient(0, 0, W, 0), sh = clock * 0.0014 % 1;
     bar.addColorStop(0, '#6a1fb0'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#a63df0'); bar.addColorStop(sh, '#f6e0ff'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#a63df0'); bar.addColorStop(1, '#6a1fb0');
-    g.fillStyle = bar; g.fillRect(0, y - 6, W, 12); g.shadowBlur = 0;
+    const thick = s.thick || 12, air = Math.max(6, barRoom(p, s.t)), sign = Math.max(11, Math.min(21, air)); g.fillStyle = bar; g.fillRect(0, y - thick / 2, W, thick); g.shadowBlur = 0;
     g.strokeStyle = 'rgba(240,215,255,.9)'; g.lineWidth = 1.6;      // sparks that jump along the bar, drawn afresh a dozen times a second
-    for (let b = 0; b < 2; b++) { g.beginPath(); for (let k = 0; k <= 16; k++) { const x = W * k / 16, j = Math.sin(k * 12.9898 + b * 78.2 + Math.floor(clock / 80) * 37.7) * 43758.5453, up = (j - Math.floor(j) - 0.5) * 30; k ? g.lineTo(x, y + up) : g.moveTo(x, y + up); } g.stroke(); }
-    g.fillStyle = '#1a0628'; circle(W / 2, y, 21); g.strokeStyle = ATK_COLOR; g.lineWidth = 3; circle(W / 2, y, 21, true); atkIcon(s.kind, W / 2, y, 27);
+    for (let b = 0; b < 2; b++) { g.beginPath(); for (let k = 0; k <= 16; k++) { const x = W * k / 16, j = Math.sin(k * 12.9898 + b * 78.2 + Math.floor(clock / 80) * 37.7) * 43758.5453, up = (j - Math.floor(j) - 0.5) * Math.min(30, 2 * air); k ? g.lineTo(x, y + up) : g.moveTo(x, y + up); } g.stroke(); }
+    if (e.sides) drawEnds(s, y, now, open, ['#f6e0ff', '#7a22c8', '#c46bff'], clock);
+    g.fillStyle = '#1a0628'; circle(W / 2, y, sign); g.strokeStyle = ATK_COLOR; g.lineWidth = sign / 7; circle(W / 2, y, sign, true); atkIcon(s.kind, W / 2, y, sign * 1.29);
     g.globalAlpha = 1;
   }
 }
@@ -5117,7 +5230,7 @@ const PRACTICE = '<div style="margin:20px 0 6px;padding:14px 16px;border:2px sol
 function showPartyBots(bots, song, key, battle, arms, count, potato) {
   room = null; show('room'); $('roomDrop').textContent = '';
   $('roomBody').innerHTML = partyFaces([{ who: me(), name: myName() }, ...bots.map(who => ({ who, name: BOTS[who].name }))]) + `<h2 style="text-align:center;margin:14px 0 2px">${esc(song.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(key))} · ${kindOf(key, battle, true)}</div>${PRACTICE}
-    ${battle ? armsLine(arms, potato) + BATTLE_HOW : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
+    ${battle ? armsLine(arms, potato) + battleHow() : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
   $('botGo').onclick = () => { duelNext = partyMatch({ dir: '', who: [me(), ...bots], names: [myName(), ...bots.map(b => BOTS[b].name)], seat: 0, links: {}, song: song.id, title: song.title, key, battle, arms, count, potato: !!(battle && potato) }); startPlay(song, key.split('@')[0]); };
 }
 function showPartyRoom(d) {
@@ -5126,7 +5239,7 @@ function showPartyRoom(d) {
   room = { d, party: true, host, opp: d.from, oppName: 'Someone', ready: !!held, mine: null, mineSha: held && held.sha, note: '', theirs: {}, others: [d.from, ...d.tos].filter(w => w !== me()).map(who => ({ who, name: partyName(d, who), doc: docs[who] || {}, sha: null })) };
   duelAlerts = duelAlerts.filter(a => a.dir !== d.dir);
   show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
-  $('roomBody').innerHTML = partyFaces(partySeats(d).map(who => ({ who, name: partyName(d, who) })), true) + `<h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${kindOf(d.invite.key, isBattle(d), true)}${d.bots.length ? ' · practice, nothing is saved' : ''}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks), d.invite.potato === true) + BATTLE_HOW : ''}
+  $('roomBody').innerHTML = partyFaces(partySeats(d).map(who => ({ who, name: partyName(d, who) })), true) + `<h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${kindOf(d.invite.key, isBattle(d), true)}${d.bots.length ? ' · practice, nothing is saved' : ''}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks), d.invite.potato === true) + battleHow() : ''}
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
     <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">Leaving the app in any way cancels your ready up, including turning your screen off.</div>`;
   $('roomReady').onclick = roomReadyTap; roomSay(); room.timer = setInterval(roomTick, 2500);
@@ -5489,9 +5602,9 @@ function partyBot(p, d, s, notes, late) {
     if (m.pot) bot.pot = { n: m.pot, last: Date.now() + 520, from: Date.now() + 520 + bot.B.see * (0.6 + 0.8 * Math.random()), done: 0 };
     if (m.atk === 'roulette') return void setTimeout(() => { if (!d.ended && SLICES.includes(m.pick)) line.push(m.pick); }, WHEEL + WHEEL_REST);
     if (m.atk === 'bombs') bot.e.bombs = bot.e.bombs.filter(b => b.t > matchNow(p) - 2000).concat(bombs(near, matchNow(p))); else if (ATTACKS[m.atk]) line.push(m.atk); };
-  const hexStep = now => { if (!line.length || (bot.hex && now < bot.hex.until)) return;      // two others can attack it at once: one after the other
-    const kind = line.shift(); if (kind === 'bombs') return void s.hear({ atk: kind }); if (kind === 'extreme') extreme(near, now);
-    const from = now + (kind === 'extreme' ? p.approach : 0); bot.hex = { kind, from, until: from + atkMs(kind, p.rate) }; if (kind === 'call') botCalled(bot, p.rate); if (kind === 'tiny') { bot.e.tinyFrom = from; bot.e.tinyUntil = bot.hex.until; } };
+  const hexStep = now => { const at = line.findIndex(k => !hexOn(bot, k, now)); if (at < 0) return;      // different attacks run on top of each other, only the same one twice comes one after the other
+    const kind = line.splice(at, 1)[0]; if (kind === 'bombs') return void s.hear({ atk: kind }); if (kind === 'extreme') extreme(near, now);
+    botHex(bot, kind, now + (kind === 'extreme' ? p.approach : 0), p.rate); };
   const timer = setInterval(() => { if (d.ended || play !== p) return clearInterval(timer); if (!d.begun || !p.source || done) return;
     const now = matchNow(p); hexStep(now); botStep(bot, now); eyeBot(bot, near, now); if (bot.e.life <= 0) { done = true; return s.emit({ dead: 1, r: stats() }); }
     const back = botPotato(bot, now, Date.now()); if (back) { const o = partyMark(d, s, Math.random() < BOT_LEAD), right = o && o.i === (s.i + 1) % 3; if (o) { back.side = right ? 'r' : 'l'; back.vx = Math.max(0.0036, Math.hypot(back.vx, back.vy) * 0.8) * (right ? 1 : -1); } const [m, to] = partyAim(d, s.i, back); s.emit(m, to); }
@@ -5583,9 +5696,9 @@ const eyeWay = (d, who) => { const s = who !== d.hub && d.side && d.side.ch, a =
 function eyePack(p, q) {
   const e = p.engine, trim = q.side.size >= q.who.size, now = p.clock ? p.clock() : songNow(), clock = performance.now(), rate = p.rate || 1, v = { t: Math.round(now) }, R = n => n == null ? null : Math.round(n), set = (k, x) => { const s = JSON.stringify(x); if (q.sent[k] !== s) { q.sent[k] = s; v[k] = x; } };
   const T = c => { if (c == null || !Number.isFinite(c)) return null; if (!q.times.has(c)) { if (q.times.size > 300) q.times.clear(); q.times.set(c, Math.round(now + (c - clock) * rate)); } return q.times.get(c); };      // a moment of this phone's clock, in the song's time
-  set('e', [e.score, e.combo, e.mult, Math.round(e.life), e.lastJudge, R(e.lastJudgeAt)]); set('b', [e.boostUntil, e.boostFrom, e.goldAt, e.goldState, e.goldUntil, e.goldFrom, e.tinyFrom, e.tinyUntil].map(R));
-  set('f', FIVE.map(l => [R(e.flashAt[l]), e.flashBad[l] ? 1 : 0])); set('k', e.strikes.map(s => [R(s.t), s.kind, s.state, R(s.at)]));
-  set('h', p.hex ? [p.hex.kind, R(p.hex.from), R(p.hex.until), p.hex.way || 1, ...(p.hex.taps ? [p.hex.taps] : [])] : 0); set('o', p.wide ? [R(p.wide.from), R(p.wide.until)] : 0); set('w', p.wheel ? [p.wheel.pick, R(p.wheel.from), R(p.wheel.stop), R(p.wheel.until)] : 0);
+  set('e', [e.score, e.combo, e.mult, Math.round(e.life), e.lastJudge, R(e.lastJudgeAt)]); set('b', [e.boostUntil, e.boostFrom, e.goldAt, e.goldState, e.goldUntil, e.goldFrom, e.tinyFrom, e.tinyUntil, e.goldThick || 12, e.sides ? 1 : 0].map(R));
+  set('f', FIVE.map(l => [R(e.flashAt[l]), e.flashBad[l] ? 1 : 0])); set('k', e.strikes.map(s => [R(s.t), s.kind, s.state, R(s.at), s.thick || 12]));
+  set('h', (p.hexes || []).filter(x => x.until > now - 1000).map(x => [x.kind, R(x.from), R(x.until), x.way || 1, ...(x.taps ? [x.taps] : [])])); set('o', p.wide ? [R(p.wide.from), R(p.wide.until)] : 0); set('w', p.wheel ? [p.wheel.pick, R(p.wheel.from), R(p.wheel.stop), R(p.wheel.until)] : 0);
   set('s', (p.stock || []).map(a => a.kind)); set('c', ['l', 'r'].map(k => (p.cools || {})[k]).map(c => c ? [R(c.from), R(c.until)] : 0)); set('a', p.earned ? [p.earned.kind, T(p.earned.at)] : 0); set('x', T(p.extremeAt));
   set('z', ['l', 'r'].map(k => (p.shots || {})[k]).map(s => s ? [s.kind, s.to, +(s.x / W).toFixed(3), eyeY(p, s.y), T(s.at), T(s.until), s.pick || 0, T(s.landsAt), s === p.shot ? 1 : 0] : 0));
   const o = p.pot; set('p', o ? [o.state, +(o.x / W).toFixed(4), eyeY(p, o.y), +o.turn.toFixed(2), T(o.at), (o.pops || []).map(n => [T(n.at), n.by, Math.round(n.x)])] : 0);
@@ -5593,7 +5706,7 @@ function eyePack(p, q) {
     let had = q.ids.get(t); if (!had) q.ids.set(t, had = { id: q.next++, s: '' }); seen.add(t);
     const x = [Math.round(t.t * 10) / 10, t.lane, Math.round(t.hold), t.to, t.state, R(t.at), Math.round(t.held || 0), t.crossed || 0, (t.ex ? 1 : 0) + (t.extra ? 2 : 0) + (t.dead ? 4 : 0), sort, Math.round((t.wiggleRate || 0) * 10) / 10, R(t.wiggleAt), t.shape == null ? -1 : t.shape], s = x.join(); if (s !== had.s) { had.s = s; while (trim && x.length > 4 && x[x.length - 1] === EYE_REST[x.length - 1]) x.pop(); out.push([had.id, ...x]); } };      // what is as usual at the end is left out
   for (let i = e.first; i < e.tiles.length && e.tiles[i].t < end; i++) one(e.tiles[i], 0);
-  for (const t of e.bombs) if (t.t > now - 2000) one(t, 1); if (p.hex) for (const t of p.hex.decoys || []) if (t.t > now - 2000 && t.t < end) one(t, 2);
+  for (const t of e.bombs) if (t.t > now - 2000) one(t, 1); for (const t of (hexOf(p, 'ghosts') || {}).decoys || []) if (t.t > now - 2000 && t.t < end) one(t, 2);
   for (const [t, had] of q.ids) if (!seen.has(t)) { q.ids.delete(t); if (t.t > now) out.push([had.id]); }      // what went by is let go of by the other phone itself
   if (out.length) v.n = out; if (q.spark < e.sparks.length) { v.g = e.sparks.slice(q.spark).slice(-12); q.spark = e.sparks.length; } if (q.touch.length) v.u = q.touch.splice(0);
   if (q.fresh) { v.r = 1; q.fresh = false; } else if (Object.keys(v).length < 2 && clock - q.toldAt < 95) return null;      // r: told from the start, so forget what came before
@@ -5659,10 +5772,11 @@ function eyeFrame(p, w) {
 /** Takes over what changed. */
 function eyeTake(v, m, now, clock) {
   const e = v.engine, C = t => t == null ? null : clock + (t - now) / v.rate, big = t => t == null ? -1e9 : t, own = (k, x) => typeof x === 'string' && Object.prototype.hasOwnProperty.call(k, x);
-  if (m.e) { [e.score, e.combo, e.mult, e.life, e.lastJudge, e.lastJudgeAt] = m.e; } if (m.b) { [e.boostUntil, e.boostFrom, e.goldAt, e.goldState, e.goldUntil, e.goldFrom, e.tinyFrom, e.tinyUntil] = m.b; }
-  if (m.f) FIVE.forEach((l, i) => { const f = m.f[i] || []; e.flashAt[l] = big(f[0]); e.flashBad[l] = !!f[1]; }); if (m.k) e.strikes = m.k.filter(s => own(ATTACKS, s[1])).map(([t, kind, state, at]) => ({ t, kind, state, at }));
-  if (m.h != null) { const [kind, from, until, way, taps] = m.h || [], had = v.hex; v.hex = own(ATTACKS, kind) ? { kind, from, until, way, taps: +taps || 0, tapAt: taps ? clock : 0, decoys: [] } : null;
-    if (v.hex && (kind === 'muffle' || kind === 'flash') && !(had && had.from === from) && play.dull) { const t = ctx.currentTime, s = ms => ms / 1000 / v.rate, off = t + s(until - now); play.wet = kind === 'flash' ? { on: t, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on: t, off, in: 0.4, out: 0.6, low: 420 }; if (off > t + 0.7) try { sink(play); } catch (err) {} } }      // what they hear changes too
+  if (m.e) { [e.score, e.combo, e.mult, e.life, e.lastJudge, e.lastJudgeAt] = m.e; } if (m.b) { [e.boostUntil, e.boostFrom, e.goldAt, e.goldState, e.goldUntil, e.goldFrom, e.tinyFrom, e.tinyUntil, e.goldThick, e.sides] = m.b; }
+  if (m.f) FIVE.forEach((l, i) => { const f = m.f[i] || []; e.flashAt[l] = big(f[0]); e.flashBad[l] = !!f[1]; }); if (m.k) e.strikes = m.k.filter(s => own(ATTACKS, s[1])).map(([t, kind, state, at, thick]) => ({ t, kind, state, at, thick }));
+  if (m.h != null) { const had = v.hexes || [], list = !m.h ? [] : typeof m.h[0] === 'string' ? [m.h] : m.h;      // (a phone on an older version has one at a time)
+    v.hexes = list.filter(x => Array.isArray(x) && own(ATTACKS, x[0])).map(([kind, from, until, way, taps]) => ({ kind, from, until, way, taps: +taps || 0, tapAt: taps ? clock : 0, decoys: [], snap: (had.find(o => o.kind === kind && o.from === from) || {}).snap }));
+    for (const { kind, from, until } of v.hexes) if ((kind === 'muffle' || kind === 'flash') && !had.some(o => o.kind === kind && o.from === from) && play.dull) { const t = ctx.currentTime, s = ms => ms / 1000 / v.rate, off = t + s(until - now); soak(play, kind === 'flash' ? { on: t, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on: t, off, in: 0.4, out: 0.6, low: 420 }); if (off > t + 0.7) try { sink(play); } catch (err) {} } }      // what they hear changes too
   if (m.o != null) v.wide = m.o ? { from: m.o[0], until: m.o[1] } : null; if (m.w != null) v.wheel = m.w && SLICES.includes(m.w[0]) ? { pick: m.w[0], from: m.w[1], stop: m.w[2], until: m.w[3] } : null;
   if (m.s) v.stock = m.s.filter(k => own(ATTACKS, k)).map(kind => ({ kind })); if (m.c) { v.cools = {}; m.c.forEach((c, i) => { if (c) v.cools['lr'[i]] = { from: c[0], until: c[1] }; }); }
   if (m.a != null) v.earned = m.a && own(ATTACKS, m.a[0]) ? { kind: m.a[0], at: C(m.a[1]) } : null; if ('x' in m) v.extremeAt = C(m.x);
@@ -5675,11 +5789,11 @@ function eyeTake(v, m, now, clock) {
     if (one[1] == null) { v.tiles.delete(id); continue; } if (!FIVE.includes(lane) || !FIVE.includes(to)) continue; const slide = to !== lane;
     v.tiles.set(id, { t, lane, hold, to, state, at, held, crossed, slide, path: slide ? lanesTo(e.lanes, lane, to) : [lane], ex: !!(flags & 1), extra: !!(flags & 2), dead: !!(flags & 4), bomb: sort === 1, sort, wiggleRate, wiggleAt, shape: shape < 0 ? null : shape }); }
   for (const [id, t] of v.tiles) if (t.t + t.hold + 2500 < now) v.tiles.delete(id);
-  const all = [...v.tiles.values()].sort((a, b) => a.t - b.t); e.tiles = all.filter(t => !t.sort); e.bombs = all.filter(t => t.sort === 1); if (v.hex) v.hex.decoys = all.filter(t => t.sort === 2);
+  const all = [...v.tiles.values()].sort((a, b) => a.t - b.t); e.tiles = all.filter(t => !t.sort); e.bombs = all.filter(t => t.sort === 1); { const x = hexOf(v, 'ghosts'); if (x) x.decoys = all.filter(t => t.sort === 2); }
 }
 /** A bot has no fingers to be seen, so it is given some: on the tile it just hit, for as long as it holds it, along its slides; and a potato lies on its board while it has one. */
 function eyeBot(bot, src, now) {
-  const e = bot.e, q = src.eyes; src.hex = bot.hex; if (bot.hex && !bot.hex.way) { bot.hex.way = Math.random() < 0.5 ? -1 : 1; if (bot.hex.kind === 'ghosts') bot.hex.decoys = decoys(src, bot.hex.from, bot.hex.until); } src.stock = bot.stock.map(m => ({ kind: m.atk }));
+  const e = bot.e, q = src.eyes; src.hexes = bot.hexes; for (const x of bot.hexes || []) if (!x.way) { x.way = Math.random() < 0.5 ? -1 : 1; if (x.kind === 'ghosts') x.decoys = decoys(src, x.from, x.until); } src.stock = bot.stock.map(m => ({ kind: m.atk }));
   const o = bot.pot; if (!o) src.pot = null; else { if (!src.pot || src.pot.n !== o.n) src.pot = { n: o.n, state: 'lie', x: W * (0.25 + 0.5 * Math.random()), y: potBand(src)[0], turn: 0, at: performance.now(), pops: [] }; }
   if (!q) return; const y = H * src.line, X = l => laneX(l, openOf(src, now)) + laneWide(l, openOf(src, now)) / 2, held = q.held || (q.held = new Map());
   for (let i = e.first; i < e.tiles.length; i++) { const t = e.tiles[i]; if (t.t - 400 > now) break; const id = 1000 + i;
@@ -5953,9 +6067,12 @@ $('openSettings').onclick = () => { keepShow();
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
   const sync = () => {
     $('lineV').textContent = prefs.line; $('lineN').textContent = prefs.line + '% down, ' + prefs.thick + ' thick'; $('thickV').textContent = prefs.thick; $('thickShow').style.height = prefs.thick + 'px';
+    $('barThickV').textContent = prefs.barThick; $('barShow').style.height = prefs.barThick + 'px'; $('goldN').textContent = (prefs.sides ? 'press both sides, ' : 'jerk, ') + prefs.barThick + ' thick';
+    $('sides').classList.toggle('on', prefs.sides); $('sides').setAttribute('aria-checked', prefs.sides); $('barPrev').classList.toggle('sides', prefs.sides); $('motionSet').style.display = prefs.sides ? 'none' : '';
     const o = prefs.offset; $('offsetV').textContent = o === 0 ? 'no change' : o > 0 ? `tiles ${o} ms later` : `tiles ${-o} ms earlier`;
   };
-  for (const k of ['line', 'thick', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { const v = +ev.target.value; if (k === 'offset') outKeep(localStorage.testedLag ? +localStorage.testedLag : null, v); else prefs[k] = v; sync(); }; }
+  $('sides').onclick = () => { prefs.sides = !prefs.sides; sync(); };
+  for (const k of ['line', 'thick', 'barThick', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { const v = +ev.target.value; if (k === 'offset') outKeep(localStorage.testedLag ? +localStorage.testedLag : null, v); else prefs[k] = v; sync(); }; }
   sync();
 };
 $('settingsBack').onclick = showHome;
@@ -6114,8 +6231,8 @@ $('lineSetThick').oninput = ev => { prefs.thick = +ev.target.value; $('lineSetV'
 const dragLine = ev => { if (lining && lineTour !== 2 && (ev.buttons || ev.pointerType === 'touch')) prefs.line = Math.max(50, Math.min(90, Math.round(ev.clientY / H * 100))); };
 canvas.addEventListener('pointerdown', dragLine); canvas.addEventListener('pointermove', dragLine);
 $('moveLine').onclick = () => lineScreen();
-{ const b = document.querySelector('#settings .fold'), set = open => { b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); };      // the Perfect line's settings: shut until they are wanted, and then as they were left
-  set(!!stored('folds', {}).lineFold); b.onclick = () => { const open = !b.classList.contains('open'); keep('folds', { ...stored('folds', {}), lineFold: open }); set(open); }; }
+for (const b of document.querySelectorAll('#settings .fold')) { const id = b.dataset.fold, set = open => { b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); };      // shut until they are wanted, and then as they were left
+  set(!!stored('folds', {})[id]); b.onclick = () => { const open = !b.classList.contains('open'); keep('folds', { ...stored('folds', {}), [id]: open }); set(open); }; }
 $('lineDone').onclick = () => { if (lineTour === 1) return lineScreen(2); lining = false; $('lineDone').hidden = true; $('lineSet').hidden = true; if (lineTour) { lineTour = 0; firstTest() || showHome(); } else $('openSettings').onclick(); };
 
 // The edges of the screen: how far down the top band has to start (the notch or island and the clock), how much the
