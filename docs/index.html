@@ -941,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 294;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 295;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3719,6 +3719,14 @@ function resize() {
   canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR); if (side.back && (side.back.width !== canvas.width || side.back.height !== canvas.height)) sideFresh(); else sideHide();
 }
 addEventListener('resize', resize);
+/** While the app is away and nothing is being played, the big things are let go: the pictures of the game and the sounds that are ready to play. A phone short of memory closes the apps that
+ *  hold the most first. All of it is made again when it is needed: the pictures at every start of a song, the sound from what is stored on the phone. */
+function lightly() {
+  if (!document.hidden) { if (canvas.width < 2) resize(); return; }
+  if (play || room || duelLoading || duelNext || lining || test || busy || !['home', 'sheet', 'find', 'settings', 'duels', 'bounties', 'profile', 'ranks'].includes((document.querySelector('.screen.on') || {}).id)) return;
+  if (current) { delete current.decoded; delete current.fast; } climbSound = null; side.shown = false; if (side.work) sideFresh(); canvas.width = canvas.height = 1;
+}
+document.addEventListener('visibilitychange', () => setTimeout(lightly, document.hidden ? 1500 : 0));
 function rr(x, y, w, h, r) {
   if (w <= 0 || h <= 0) return;
   r = Math.max(0, Math.min(r, w / 2, h / 2)); g.beginPath();
@@ -4311,10 +4319,15 @@ async function diagSend() {
     keep('diagSha', { path, sha }); localStorage.diagOwed = diagOwed = Math.max(0, diagOwed - owed);
   } catch (e) { diagFresh = true; diagUrgent = diagUrgent || hurry; } finally { diagSending = false; }
 }
+/** How far each start of the app came, written down at once: a crash in the first seconds leaves nothing else behind. startMark(true): it went well, or was left on purpose. */
+const startAt = Date.now(), startWas = stored('starting', null);
+function startMark(fine) { try { if (fine) localStorage.removeItem('starting'); else localStorage.starting = JSON.stringify({ at: startAt, ms: Date.now() - startAt, on: (document.querySelector('.screen.on') || {}).id || 'nothing yet', v: VERSION }); } catch (e) {} }
+startMark(); { const t = setInterval(() => { if (document.hidden || Date.now() - startAt > 15000) { clearInterval(t); startMark(true); } else startMark(); }, 250); addEventListener('pagehide', () => { clearInterval(t); startMark(true); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInterval(t); startMark(true); } }); }
 /** The log listens: buttons, errors, coming and going. */
 function diagStart() {
+  if (startWas && startWas.at) diag('crash', 'the start at ' + new Date(startWas.at).toISOString().slice(5, 19) + ' (version ' + startWas.v + ') ended by itself after ' + startWas.ms + ' ms, on: ' + startWas.on, true);
   const old = diagLines[diagLines.length - 1]; if (old && old[1] !== 'away' && Date.now() - (old[4] || old[0]) < 86400000) diag('note', 'the last time ended without a goodbye (closed at once, crashed or reloaded)');
-  diag('open', { version: VERSION, app: matchMedia('(display-mode: standalone)').matches || !!navigator.standalone, screen: innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio, net: navigator.connection ? (navigator.connection.type || '') + ' ' + (navigator.connection.effectiveType || '') : '', online: navigator.onLine });
+  diag('open', { version: VERSION, app: matchMedia('(display-mode: standalone)').matches || !!navigator.standalone, screen: innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio, net: navigator.connection ? (navigator.connection.type || '') + ' ' + (navigator.connection.effectiveType || '') : '', online: navigator.onLine, dropped: document.wasDiscarded || undefined, how: ((performance.getEntriesByType('navigation')[0] || {}).type) }); diagKeep();
   document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('button,a,input,select,label,[role=button],[data-id]'); if (b) diag('button', (b.id ? '#' + b.id + ' ' : '') + (/^(INPUT|SELECT)$/.test(b.tagName) ? '' : (b.getAttribute('aria-label') || b.textContent || '').slice(0, 60))); }, true);
   addEventListener('error', ev => diag('error', ev.message ? ev.message + ' at line ' + ev.lineno + ':' + ev.colno + ' ' + ((ev.error && ev.error.stack) || '').split('\n').slice(1, 4).join(' < ') : 'something did not load', true));
   addEventListener('unhandledrejection', ev => { const r = ev.reason || {}; diag('error', 'promise: ' + (r.message || r) + ' ' + (r.stack || '').split('\n').slice(1, 4).join(' < '), true); });
@@ -7911,10 +7924,13 @@ async function boot() {
 // front, and every few minutes, and reloads once nothing is going on (never in the middle of a song or an import).
 const mineIs = document.currentScript.textContent; let newer = null;
 const pageNow = () => fetch('index.html', { cache: 'no-cache' }).then(r => r.ok ? r.text() : null).catch(() => null);
+let upFrom = Date.now(), upTouch = 0, upAgain = 0; addEventListener('pointerdown', () => { upTouch = Date.now(); }, true); document.addEventListener('visibilitychange', () => { upFrom = Date.now(); });
 async function lookForUpdate() {
   const text = await pageNow(); if (!text) return;
   const theirs = text.slice(text.lastIndexOf('<scr' + 'ipt>') + 8, text.lastIndexOf('</scr' + 'ipt>'));
   if (theirs && theirs !== mineIs) newer = String(text.length) + ':' + theirs.length;
+  // Not in the first seconds after the app was opened or came back, nor right after a touch: that looks as if it had crashed.
+  if (newer && sessionStorage.triedFor !== newer && !document.hidden) { const wait = Math.max(upFrom + 8000, upTouch + 4000) - Date.now(); if (wait > 0) { clearTimeout(upAgain); upAgain = setTimeout(lookForUpdate, wait + 50); return; } }
   // Reload once per new version only, so a copy that will not refresh can never make the page reload over and over.
   // And only from the song list with nothing open over it: anywhere else the player would be taken off the screen they are on.
   if (newer && sessionStorage.triedFor !== newer && $('home').classList.contains('on') && !$('tokenPop') && !['askBox', 'cheer', 'zoom', 'loot', 'duelPop'].some(id => $(id).classList.contains('on')) && !play && !busy && !test && !lining && !room && !duelNext && !duelLoading && !picking && !readyOn.size && !['signin', 'perm', 'game', 'face', 'tap'].some(id => $(id) && $(id).classList.contains('on'))) { sessionStorage.triedFor = newer; location.reload(); }
