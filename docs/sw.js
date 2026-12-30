@@ -1,18 +1,25 @@
 // Keeps the page itself on the device, so the game opens with no connection. Songs are never fetched: they
 // are added from a file on the device and kept in the browser's own storage.
-const CACHE = 'cobra-keys-263';
+const CACHE = 'cobra-keys-264';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png', 'levels.js', 'maker.js', 'logo.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
-// The newest page when there is a connection, the saved one when there is none.
+// The newest page when the connection gives it within WAIT, the saved one when it does not or when there is none: a tap on the icon
+// must open the game on a slow connection too. What comes in later is still kept for the next time.
+const WAIT = 2500;
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   if (new URL(e.request.url).origin !== location.origin) return;     // the library is never kept by this page's cache
+  const saved = () => caches.match(e.request, { ignoreSearch: true });
   // A page that came back as an error (the site being updated, say) is never kept as the saved copy.
-  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
-    if (r.ok) { const copy = r.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {})); return r; }
-    return caches.match(e.request, { ignoreSearch: true }).then(saved => saved || r);
-  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  const stop = new AbortController(); setTimeout(() => stop.abort(), 30000);      // a request that hangs is given up, or it would keep the next ones waiting
+  const fresh = fetch(e.request, { cache: 'no-cache', signal: stop.signal }).then(async r => {
+    if (!r.ok) return await saved() || r;
+    const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {}); return r;
+  });
+  const late = new Promise(ok => setTimeout(ok, WAIT)).then(saved).then(r => r || fresh);
+  e.waitUntil(fresh.then(() => new Promise(ok => setTimeout(ok, 300)), () => {}));
+  e.respondWith(Promise.race([fresh, late]).catch(saved));
 });
 
 // A notification from the PC helper: an invite to a 1v1, or the other player being ready.

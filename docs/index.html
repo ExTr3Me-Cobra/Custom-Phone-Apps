@@ -332,13 +332,21 @@
   #bounty { isolation: isolate; } #bountyBills { position: fixed; inset: 0; z-index: -1; --far: 110vh; background: radial-gradient(circle at 50% 0, rgba(30,190,90,.42), transparent 70%); } #bounty.paid #bountyBills { background: radial-gradient(circle at 50% 0, rgba(210,40,40,.42), transparent 70%); }
   #bounty h1 { margin: 0; background: linear-gradient(90deg, #35e07a 20%, #eaffc8 40%, #35e07a 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: cashFlow 3s linear infinite; } #bounty.paid h1 { background-image: linear-gradient(90deg, #ff5a5a 20%, #ffe0e0 40%, #ff5a5a 60%); }
   /* The second row of buttons on the main page. */
-  #homeBar { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; } #home.picking #homeBar { display: none !important; }
+  #walletN { margin: 0 auto; width: auto; flex: none; display: flex; align-items: center; gap: 7px; height: 38px; min-height: 0; box-sizing: border-box; padding: 0 12px 0 9px; border-radius: 12px; border: 1.5px solid #1f9a50; background: #0d2e1a; color: #5cf39a; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  /* Three places of the same size: the bounties, the wallet (empty without a balance) and the coins. */
+  #homeBar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: 8px; margin: 8px 0 12px; } #homeBar > * { width: 100% !important; height: 38px !important; min-height: 0 !important; margin: 0 !important; box-sizing: border-box; justify-content: center; padding-left: 6px !important; padding-right: 6px !important; white-space: nowrap; } #openBounty { grid-column: 1; } #walletN { grid-column: 2; } #tokenN { grid-column: 3; } #home.picking #homeBar { display: none !important; }
   #openBounty { width: auto; flex: none; height: 38px; margin: 0; padding: 0 16px 0 11px; border-radius: 12px; gap: 7px; font-size: 16px; font-weight: 900; color: #fff; text-shadow: 0 1px 3px #04250f; } #openBounty svg { flex: none; } #openBounty:active { transform: scale(.95); }
   #tokenN, #bountiesTok { display: inline-flex; align-items: center; gap: 7px; height: 38px; box-sizing: border-box; padding: 0 14px 0 9px; border-radius: 12px; border: 1.5px solid #d9a520; background: #2a1f06; color: #ffe08a; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; } #tokenN { margin-left: auto; }
-  #tokenPop, #breakShow { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; } #tokenPop canvas, #breakShow canvas { display: block; width: 100%; height: 100%; } #tokenPop span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #tokenPop, #breakShow { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; } #tokenPop { pointer-events: auto; touch-action: none; } #tokenPop canvas, #breakShow canvas { display: block; width: 100%; height: 100%; } #tokenPop span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .bUnder { display: flex; gap: 8px; margin: 8px 0 20px; } .bUnder button { flex: 1; min-width: 0; margin: 0; padding-left: 6px; padding-right: 6px; gap: 7px; font-size: 13.5px; white-space: nowrap; } .unlock { padding: 9px 10px; min-height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px; background: #3a2b08; color: #ffe08a; border: 1.5px solid #d9a520; }
   /* A bounty that is still locked: two chains across it and a padlock where they meet. */
   .bCard.locked { min-height: 98px; animation: none; cursor: default; } .bCard.locked > :not(.chains):not(canvas) { opacity: .5; } .chains { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; filter: drop-shadow(0 3px 3px rgba(0,0,0,.6)); }
+  /* How a player gets paid: a menu that opens over the bounties. */
+  #payHead { width: 100%; box-sizing: border-box; margin: 0 0 14px; padding: 11px 14px; min-height: 46px; display: flex; align-items: center; gap: 10px; border-radius: 13px; background: #131c17; border: 1px solid #2c4034; color: #e8f2ec; font-size: 15px; text-align: left; } #payHead em { margin-left: auto; font-style: normal; font-weight: 600; font-size: 13px; color: #8fa39a; } #payHead svg { transition: transform .2s; flex: none; } #payHead.on { margin-bottom: 0; border-radius: 13px 13px 0 0; } #payHead.on svg { transform: rotate(180deg); }
+  #payMenu { display: none; grid-template-columns: repeat(4, 1fr); gap: 9px; padding: 12px; margin: 0 0 16px; background: #131c17; border: 1px solid #2c4034; border-top: 0; border-radius: 0 0 13px 13px; } #payHead.on + #payMenu { display: grid; }
+  .payBtn { position: relative; min-width: 0; margin: 0; padding: 10px 2px 8px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap; } .payBtn > svg:not(.tick), .payBtn > b { transition: none; } .payBtn.linked > :not(.tick):not(canvas) { opacity: .5; } .payBtn .tick { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.55)); }
+  #askBox .card.wide { max-height: calc(100vh - 44px); overflow-y: auto; } #askBox ol { margin: 0 0 14px; padding: 0; list-style: none; text-align: left; font-size: 15px; line-height: 1.35; } #askBox ol li { display: flex; gap: 11px; align-items: center; margin: 0 0 11px; } #askBox ol li > i { flex: none; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-style: normal; font-weight: 800; font-size: 15px; background: #1f2d25; color: #2ee66b; } #askBox a.btn { display: block; margin: 0 0 12px; padding: 12px; border-radius: 13px; border: 1px solid #2ee66b; color: #2ee66b; font-weight: 700; text-decoration: none; }
+  .payLogo { width: 54px; height: 54px; margin: 0 auto 8px; border-radius: 14px; display: flex; align-items: center; justify-content: center; } .payTo { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 16px; } .payTo a, .payTo span { display: flex; align-items: center; gap: 7px; padding: 9px 12px; border-radius: 11px; color: #fff; font-weight: 700; font-size: 14px; text-decoration: none; }
   .breaking .chains { visibility: hidden; }
   .bArt { position: relative; flex: none; width: 52px; height: 52px; border-radius: 12px; overflow: hidden; } .bArt img { width: 100%; height: 100%; object-fit: cover; display: block; }
   #bountyBody { border-radius: 14px; overflow: hidden; } #bountyBody .stat { background: rgba(7,26,14,.82); } #bounty.paid #bountyBody .stat { background: rgba(32,8,8,.82); } #bountyWorth { text-align: center; margin: 18px 0 16px; } #bountyWorth .price { font-size: 46px; padding: 6px 22px; border-radius: 18px; }
@@ -440,7 +448,7 @@
 
 <div id="home" class="screen on">
   <div class="top" style="gap:8px"><!-- The logo is kept but switched off for now: take out display:none to bring it back. --><h1 style="display:none;flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="display:none"></select></label><button id="openFind" title="Search" style="flex:none;width:34px;height:34px;margin:0;padding:0;justify-content:center;border:1px solid #2c4034;background:#131c17;color:#7f9488;border-radius:10px;font-weight:500;font-size:13px;text-align:left;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap"><svg viewBox="0 0 20 20" width="15" height="15" style="flex:none"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#2ee66b" stroke-width="2"/><path d="M13 13l5 5" stroke="#2ee66b" stroke-width="2" stroke-linecap="round"/></svg></button><button id="openDuel" title="1v1"><svg class="fire" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><defs><linearGradient id="fl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#fl)"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg><b>1v1</b><span id="duelBadge"></span></button><button id="openRanks" title="Leaderboards" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #6b5410;background:#1d1806;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 48 48" width="22" height="22"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#f5d547"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#f5d547" stroke-width="2.5"/><path d="M21 27h6v6h-6z M16 34h16v4H16z" fill="#f5d547"/></svg></button><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
-  <div id="homeBar" style="display:none"><button id="openBounty" class="bCard"></button><div id="tokenN" title="Your Cobra Coins"></div></div>
+  <div id="homeBar" style="display:none"><button id="openBounty" class="bCard"></button><button id="walletN" style="display:none" aria-label="Your wallet"></button><div id="tokenN" title="Your Cobra Coins"></div></div>
   <div id="pickBar"><b id="pickSay"></b><button class="line" id="pickStop">Cancel</button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
@@ -541,6 +549,7 @@
 <div id="bounties" class="screen">
   <div class="top"><button class="plain" id="bountiesBack">Back</button><div id="bountiesTok" title="Your Cobra Coins"></div></div>
   <h1>Bounty</h1>
+  <button id="payHead" aria-expanded="false"><span>How you get paid</span><em id="payN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div id="payMenu"></div>
   <div id="bountiesBody"></div>
 </div>
 
@@ -570,7 +579,6 @@
   <button id="bountyAdd" style="margin-top:12px">Add a bounty</button>
   <div class="dim" id="bountyNote" style="margin-top:8px;color:#ffb37a"></div>
   </div>
-  <div id="walletSet"></div>
   <button class="fold" data-fold="lineFold"><span>Perfect line</span><em id="lineN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="lineFold">
   <div class="set">
   <label>Position: <span id="lineV"></span>% of the way down</label>
@@ -927,7 +935,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 263;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 264;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1668,6 +1676,7 @@ async function sync(old = 0) {
     try { await duelsRead(t); } catch (e) {}
     pushKeep(t).catch(() => {});
     try { tokenFlush(t, all); } catch (e) {}
+    try { await paySync(t, all); } catch (e) {}
     try { await flushPlays(t, all); } catch (e) {}
     try { await bountyRaise(t); } catch (e) {}
     try { await ghostFlush(t, all); } catch (e) {}
@@ -2278,9 +2287,12 @@ const ghostPath = (id, who, key) => 'ghosts/' + id + '/' + who + '/' + key.repla
 const ghostRuns = new Map();      // fingerprint of a ghost's file -> the run in it, or null when it is no good
 let ghostOut = stored('ghostOut', {});      // runs still to be sent to the library
 /** A finished run as it is written in the library. */
+/** How this player has their board: where the Perfect line is and how thick, how thick the bars are, and whether they are caught by pressing both ends. Whoever watches sees it that way. */
+const myLook = () => [prefs.line, prefs.thick, prefs.barThick, prefs.sides ? 1 : 0];
+function lookRead(x) { if (!Array.isArray(x) || x.length < 4 || !x.every(Number.isFinite)) return null; const in2 = (v, a, b) => Math.max(a, Math.min(b, v)); return { line: in2(x[0], 50, 90) / 100, thick: in2(x[1], 1, 12), bar: in2(x[2], 1, 24), sides: !!x[3] }; }
 function ghostDoc(p) {
   const r = p.engine.run, run = []; for (let i = 0; i < r.length; i += 2) run.push(r[i] - (i ? r[i - 2] : 0), r[i + 1] - (i ? r[i - 1] : 0));      // written as steps, which is much shorter
-  return { levels: p.song.levelsHash, score: p.engine.score, key: p.scoreKey, stats: duelStats(p), run, at: Date.now(), ...(p.tape ? { fingers: tapeOf(p.tape), gold: p.engine.goldAt == null ? [] : [p.engine.goldAt, p.engine.goldState === 1 ? Math.round(p.engine.goldFrom) : 0, p.engine.goldStands ? 1 : 0] } : {}) };
+  return { levels: p.song.levelsHash, score: p.engine.score, key: p.scoreKey, stats: duelStats(p), run, look: myLook(), at: Date.now(), ...(p.tape ? { fingers: tapeOf(p.tape), gold: p.engine.goldAt == null ? [] : [p.engine.goldAt, p.engine.goldState === 1 ? Math.round(p.engine.goldFrom) : 0, p.engine.goldStands ? 1 : 0] } : {}) };
 }
 /** Puts a finished run in line for the library. */
 function ghostKeep(p) {
@@ -2320,7 +2332,7 @@ function ghostOf(doc) {
   if (doc && doc.at >= WIPED_AT && Array.isArray(doc.run) && doc.run.length >= 4 && doc.run.length % 2 === 0 && doc.run.length < 60000 && doc.run.every(Number.isFinite) && doc.score > 0 && doc.score <= 5e7) {
     const run = [], stats = {}; let at = 0, sc = 0; for (let i = 0; i < doc.run.length; i += 2) { at += doc.run[i]; sc += doc.run[i + 1]; run.push(at, sc); }
     for (const k in doc.stats || {}) if (/^[a-z]{1,12}$/.test(k) && Number.isFinite(doc.stats[k])) stats[k] = doc.stats[k];
-    out = { levels: String(doc.levels), score: +doc.score, stats: { ...stats, score: +doc.score }, run }; if (Array.isArray(doc.fingers) && doc.fingers.length % 5 === 0 && doc.fingers.length < 150000 && doc.fingers.every(Number.isFinite)) out.fingers = doc.fingers; if (Array.isArray(doc.gold)) out.gold = doc.gold.map(Number).filter(Number.isFinite);
+    out = { levels: String(doc.levels), score: +doc.score, stats: { ...stats, score: +doc.score }, run }; if (Array.isArray(doc.fingers) && doc.fingers.length % 5 === 0 && doc.fingers.length < 150000 && doc.fingers.every(Number.isFinite)) out.fingers = doc.fingers; { const l = lookRead(doc.look); if (l) out.look = l; } if (Array.isArray(doc.gold)) out.gold = doc.gold.map(Number).filter(Number.isFinite);
   }
   return out;
 }
@@ -2404,7 +2416,7 @@ function strikeRoom(p, e = p.engine) {
 }
 /** Just before the song starts: room for the gold bar and the purple ones. A purple bar that is not at a tile (from a phone on an older version) goes to the nearest one it may have. */
 function settleBars(p) {
-  const e = p.engine; e.sides = prefs.sides; if (!p.show) goldRoom(p);      // (a run that is shown has the tiles it had)
+  const e = p.engine; e.sides = p.look0 ? p.look0.sides : p.show && p.show.run.gold ? !!p.show.run.gold[2] : prefs.sides; if (!p.show) goldRoom(p);      // (a run that is shown has the tiles it had)
   if (e.strikes.length && e.tiles.length) {
     const all = barSpots(p), done = e.goldAt == null ? [] : [e.goldAt];
     for (const bar of e.strikes) {
@@ -2416,7 +2428,7 @@ function settleBars(p) {
   for (const s of e.strikes) s.thick = barThick(p, s.t, s.over); if (e.goldAt != null) e.goldThick = barThick(p, e.goldAt, standIn(e.tiles, e.goldAt));
 }
 /** As thick as Settings say, or thinner where the keys around it are closer than that. */
-const barThick = (p, t, over) => Math.max(1, Math.min(prefs.barThick, Math.floor(2 * barRoom(p, t, over) - 1)));
+const barThick = (p, t, over) => Math.max(1, Math.min(p.look0 ? p.look0.bar : prefs.barThick, Math.floor(2 * barRoom(p, t, over) - 1)));
 /** The times around a bar where an attack may put no key of its own: [half] is half of that key's height, in pixels. */
 const barAway = (p, half) => { const e = p.engine, px = barPx(p), ms = Math.max((half + (e.sides ? Math.min(H * 0.12, W / LANES * 1.2) * KEY_SIZE.EXPERT / 2 : Math.max(barHalf(), BAR_HALF)) + 2) / px, e.sides ? PAD_REST * (p.rate || 1) : 0), bars = [...(e.goldAt == null ? [] : [e.goldAt]), ...e.strikes.map(s => s.t)];
   return (from, to = from) => bars.some(b => b > from - ms && b < to + ms); };
@@ -2483,7 +2495,7 @@ async function tokenWin(p, old, score) {
   if (!n) return; tokenOut.push({ who: me(), n, at: Date.now(), song: p.song.id, key: p.scoreKey, why }); keep('tokenOut', tokenOut); bountyBar(); sync(); diag('tokens', '+' + n + ' ' + p.scoreKey);
 tokenShows.push({ n, why, to: tokensNow() }); tokenNext();
 }
-// ---- The two shows of the tokens, each drawn on a sheet of its own over the whole screen, whatever is on it. Taps go through them.
+// ---- The two shows of the tokens, each drawn on a sheet of its own over the whole screen, whatever is on it. Taps go through the chains; the coins stay until they are tapped away.
 let tokenShows = [], tokenOn = false;
 function sheetOver(id) { const el = document.createElement('div'), c = document.createElement('canvas'), W = innerWidth, H = innerHeight, k = Math.min(2, devicePixelRatio || 1); el.id = id; c.width = W * k; c.height = H * k; el.appendChild(c); document.body.appendChild(el); const x = c.getContext('2d'); x.scale(k, k); return { el, x, W, H }; }
 const outOf = f => { f = Math.max(0, Math.min(1, f)); return 1 - Math.pow(1 - f, 3); }, popOf = f => { f = Math.max(0, Math.min(1, f)) - 1; return 1 + 2.7 * f * f * f + 1.7 * f * f; };      // popOf goes a little too far and comes back
@@ -2510,18 +2522,19 @@ function tokenNext() {
 function tokenShow(o) {
   const { el, x, W, H } = sheetOver('tokenPop'), n = o.n, from = Math.max(0, o.to - n), cx = W / 2, cy = Math.min(H * 0.42, H - 260), ring = Math.min(W * 0.38, H * 0.26, 170), r = n > 8 ? 14 : 19, font = getComputedStyle(document.body).fontFamily;
   const say = document.createElement('span'); say.setAttribute('role', 'status'); say.textContent = '+' + tokenWord(n) + ' ' + o.why; el.appendChild(say);
-  const gap = Math.min(0.16, 1.3 / n), fly = 0.5, leave = 1.05, last = leave + (n - 1) * gap + fly, end = last + 1.15, coins = [], sparks = []; for (let k = 0; k < n; k++) coins.push({ a: (n === 1 ? Math.PI / 2 : k / n * Math.PI * 2 - Math.PI / 2), in: 0.15 + k * Math.min(0.06, 0.5 / n), at: leave + k * gap, home: false });
-  const began = performance.now(); let was = 0, hit = -9, got = 0; try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
+  const gap = Math.min(0.16, 1.3 / n), fly = 0.5, leave = 1.05,  coins = [], sparks = []; for (let k = 0; k < n; k++) coins.push({ a: (n === 1 ? Math.PI / 2 : k / n * Math.PI * 2 - Math.PI / 2), in: 0.15 + k * Math.min(0.06, 0.5 / n), at: leave + k * gap, home: false });
+  const began = performance.now(); let was = 0, hit = -9, got = 0, end = Infinity;      // it goes away with a tap anywhere, from one second on
+  el.onclick = () => { const t = (performance.now() - began) / 1000; if (t >= 1 && end === Infinity) end = t + 0.25; }; try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
   const text = (t, y, size, color, weight) => { x.font = `${weight || 800} ${size}px ${font}`; const w = x.measureText(t).width; if (w > W - 36) x.font = `${weight || 800} ${size * (W - 36) / w}px ${font}`; x.fillStyle = color; x.fillText(t, cx, y); };
   const draw1 = now => {
-    const t = (now - began) / 1000, dt = Math.min(0.05, t - was); was = t; if (t >= end || play && !play.over) { el.remove(); tokenOn = false; return setTimeout(tokenNext, 200); }
-    x.clearRect(0, 0, W, H); const show = Math.min(1, t / 0.2, (end - t) / 0.3); x.globalAlpha = Math.max(0, show); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = 'rgba(4,7,5,.86)'; x.fillRect(0, 0, W, H);
+    const t = (now - began) / 1000, dt = Math.min(0.05, t - was); was = t; if (t >= end || play && !play.over || !el.isConnected) { el.remove(); tokenOn = false; return setTimeout(tokenNext, 200); }
+    x.clearRect(0, 0, W, H); const show = Math.min(1, t / 0.2, (end - t) / 0.25); x.globalAlpha = Math.max(0, show); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = 'rgba(4,7,5,.86)'; x.fillRect(0, 0, W, H);
     const glow = x.createRadialGradient(cx, cy, 0, cx, cy, ring * 1.7); glow.addColorStop(0, 'rgba(255,196,40,.38)'); glow.addColorStop(1, 'rgba(255,196,40,0)'); x.fillStyle = glow; x.fillRect(0, 0, W, H);
     for (const c of coins) if (!c.home && t >= c.at + fly) { c.home = true; got++; hit = t; clink(880 * Math.pow(2, Math.min(24, got * (n > 8 ? 1 : 3)) / 12), 0, 0.1, 0.28); if (got === n) { clink(1568, 0.06, 0.1, 0.6); clink(2093, 0.14, 0.1, 0.8); try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {} } for (let k = 0; k < (got === n ? 26 : 6); k++) { const a = Math.random() * 7, v = 90 + Math.random() * (got === n ? 330 : 150); sparks.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 0.7 }); } }
     const bump = 1 + 0.22 * Math.max(0, 1 - (t - hit) / 0.18), big = popOf(t / 0.4) * bump; x.save(); x.translate(cx, cy); x.scale(big, big); x.translate(-cx, -cy); coinOn(x, cx, cy - 34, 30, 0); text((from + got).toLocaleString(), cy + 28, 54, '#ffe08a', 900); x.restore();
     for (const c of coins) { if (c.home || t < c.in) continue; const f = Math.max(0, (t - c.at) / fly), pull = f * f, a = c.a + t * 0.5 + pull * 1.6, d = ring * (1 - pull) * (1 + 0.5 * Math.sin(Math.min(1, f) * Math.PI) * (f > 0 ? 0.35 : 0)), sz = r * popOf((t - c.in) / 0.3) * (1 - 0.35 * pull); if (sz > 0) coinOn(x, cx + Math.cos(a) * d, cy + Math.sin(a) * d, sz, t * 5 + c.a * 2 + pull * 9); }
     x.fillStyle = '#ffe9a0'; for (const p of sparks) { p.l -= dt; if (p.l <= 0) continue; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; x.globalAlpha = Math.max(0, show * p.l / 0.7); x.beginPath(); x.arc(p.x, p.y, 2.4, 0, 7); x.fill(); } x.globalAlpha = Math.max(0, show);
-    text('+' + tokenWord(n), cy + ring + 56, 30, '#ffd75a', 900); text(o.why, cy + ring + 90, 17, '#ffffff', 600); requestAnimationFrame(draw1);
+    text('+' + tokenWord(n), cy + ring + 56, 30, '#ffd75a', 900); text(o.why, cy + ring + 90, 17, '#ffffff', 600); if (t > 1) { x.globalAlpha = Math.max(0, show * Math.min(1, (t - 1) / 0.4) * 0.7); text('Tap anywhere', Math.min(H - 26, cy + ring + 134), 14, '#ffffff', 600); } requestAnimationFrame(draw1);
   }; requestAnimationFrame(draw1);
 }
 /** The chains of a bounty that was just unlocked: they strain, the padlock bursts open, and every link flies off on its own. [then] runs the moment they burst. */
@@ -2592,7 +2605,7 @@ const bountiesOf = song => !bountiesOn() ? [] : bounties.filter(b => !b.off && b
 const bountyFor = (song, key) => bountiesOf(song).filter(b => b.key === key).sort((a, b) => !!a.win - !!b.win)[0] || null;
 const walletOf = who => Math.max(0, Math.round(100 * (bounties.reduce((sum, b) => sum + (b.win && b.win.who === who ? b.dollars : 0), 0) - payouts.reduce((sum, p) => sum + (p.who === who ? p.dollars : 0), 0))) / 100);
 /** Everyone has a wallet, but it only shows while there is money in it, and only to the player themselves and Cobra. */
-const walletHtml = who => who !== BOSS && walletOf(who) > 0 && (who === me() || boss()) ? `<div class="wallet">${WALLET(38)}<span>Wallet<small>${who === me() ? 'Only you and ' + esc(shownName(BOSS)) + ' can see this' : 'Bounties won'}</small></span><b>${moneyOf(walletOf(who))}</b></div>` : '';
+const walletHtml = who => who !== BOSS && walletOf(who) > 0 && (who === me() || boss()) ? `<div class="wallet">${WALLET(38)}<span>Wallet<small>${who === me() ? 'Only you and ' + esc(shownName(BOSS)) + ' can see this' : 'Bounties won'}</small></span><b>${moneyOf(walletOf(who))}</b></div>${payToHtml(who)}` : '';
 const WALLET = px => `<svg viewBox="0 0 32 28" width="${px}" height="${px * 0.875}" aria-hidden="true"><path d="M6 7 20 1.500l4 5.500" fill="#9dffbe" stroke="#06401d" stroke-width="1.500"/><rect x="2" y="6" width="27" height="20" rx="4" fill="#1f9a50" stroke="#5cf39a" stroke-width="1.800"/><path d="M20 12h10v8H20a4 4 0 0 1 0-8z" fill="#0b3d20" stroke="#5cf39a" stroke-width="1.800"/><circle cx="21" cy="16" r="1.700" fill="#ffd23c"/></svg>`;
 const bills = (n, far) => `<div class="bills"${far ? ` style="--far:${far}"` : ''}>${Array.from({ length: n }, (_, k) => `<i${k % 2 ? ' class="note"' : ''} style="left:${(k * 61.8 + 4) % 94}%;font-size:${14 + k * 7 % 16}px;animation-duration:${(2.6 + k * 0.37 % 2).toFixed(2)}s;animation-delay:-${(k * 0.83 % 4).toFixed(2)}s">$</i>`).join('')}</div>`;
 const stampHtml = b => `<div class="stamp"><img src="${faceOf(b.win.who)}" alt="" title="${esc(shownName(b.win.who, b.win.name))}"><span>Bounty Complete</span></div>`;
@@ -2697,12 +2710,80 @@ function autoStep(p, now) {
   shade(`<h2>Bounty out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
 }
 /** The second row of the main page: the way to the bounties. */
-function bountyBar() { const b = $('openBounty'), n = TOKEN(22) + `<span>${tokensNow().toLocaleString()}</span>`; for (const id of ['tokenN', 'bountiesTok']) if ($(id).dataset.n !== String(tokensNow())) { $(id).dataset.n = tokensNow(); $(id).innerHTML = n; } $('homeBar').style.display = bountiesOn() ? '' : 'none'; if (bountiesOn() && !b.querySelector('span')) b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10.500" fill="#ffd23c" stroke="#a87608" stroke-width="1.500"/><path d="M15.500 8.500c-.6-1.200-1.800-1.800-3.500-1.800-2 0-3.300.9-3.300 2.500 0 3.600 6.900 1.700 6.900 5.300 0 1.700-1.400 2.700-3.600 2.700-1.900 0-3.200-.7-3.800-2.100M12 4.800v14.400" fill="none" stroke="#6b4700" stroke-width="1.900" stroke-linecap="round"/></svg><span>Bounty</span>' + bills(7, '90px'); }
+function bountyBar() { const b = $('openBounty'), n = TOKEN(22) + `<span>${tokensNow().toLocaleString()}</span>`; for (const id of ['tokenN', 'bountiesTok']) if ($(id).dataset.n !== String(tokensNow())) { $(id).dataset.n = tokensNow(); $(id).innerHTML = n; } $('homeBar').style.display = bountiesOn() ? '' : 'none'; const cash = me() && me() !== BOSS ? walletOf(me()) : 0, w = $('walletN'); w.style.display = cash > 0 ? '' : 'none'; if (w.dataset.n !== String(cash)) { w.dataset.n = cash; w.innerHTML = WALLET(23) + `<span>${moneyOf(cash)}</span>`; } if (bountiesOn() && !b.querySelector('span')) b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10.500" fill="#ffd23c" stroke="#a87608" stroke-width="1.500"/><path d="M15.500 8.500c-.6-1.200-1.800-1.800-3.500-1.800-2 0-3.300.9-3.300 2.500 0 3.600 6.900 1.700 6.900 5.300 0 1.700-1.400 2.700-3.600 2.700-1.900 0-3.200-.7-3.800-2.100M12 4.800v14.400" fill="none" stroke="#6b4700" stroke-width="1.900" stroke-linecap="round"/></svg><span>Bounty</span>' + bills(7, '90px'); }
 const bountyOffers = async () => (await allSongs()).flatMap(song => bountiesOf(song).map(b => ({ b, song }))).sort((x, y) => !!x.b.win - !!y.b.win || y.b.dollars - x.b.dollars || x.b.at - y.b.at);
 const bountyArt = song => { const th = (song.levels || {}).theme || [141, 150]; return `<span class="bArt" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(song)}</span>`; };
 /** Every bounty, a card for each. A song is only found here while there is a bounty on it (see inBounty). */
+// ---- How a player gets paid. What they linked is pay/<player>.json, { cashapp, venmo, paypal: their name there, cash: true, at }; Cobra's phone alone reads those of others.
+// None of these services tells an app whose a name is, so the player looks at their own page there and says that it is theirs.
+const PAY = {
+  cashapp: { name: 'Cash App', color: '#00c244', sign: '$', what: 'Your $Cashtag', open: 'https://cash.app/account', page: n => 'https://cash.app/$' + n, pay: (n, d) => 'https://cash.app/$' + n + '/' + d, ok: /^(?=.*[a-z])[a-z0-9]{1,20}$/i, steps: ['Open Cash App and tap your profile picture.', 'Find your $Cashtag. It has a $ in front.', 'Type it here.'], art: 'M23.59 3.475a5.1 5.1 0 00-3.05-3.05c-1.31-.42-2.5-.42-4.92-.42H8.36c-2.4 0-3.61 0-4.9.4a5.1 5.1 0 00-3.05 3.06C0 4.765 0 5.965 0 8.365v7.27c0 2.41 0 3.6.4 4.9a5.1 5.1 0 003.05 3.05c1.3.41 2.5.41 4.9.41h7.28c2.41 0 3.61 0 4.9-.4a5.1 5.1 0 003.06-3.06c.41-1.3.41-2.5.41-4.9v-7.25c0-2.41 0-3.61-.41-4.91zm-6.17 4.63l-.93.93a.5.5 0 01-.67.01 5 5 0 00-3.22-1.18c-.97 0-1.94.32-1.94 1.21 0 .9 1.04 1.2 2.24 1.65 2.1.7 3.84 1.58 3.84 3.64 0 2.24-1.74 3.78-4.58 3.95l-.26 1.2a.49.49 0 01-.48.39H9.63l-.09-.01a.5.5 0 01-.38-.59l.28-1.27a6.54 6.54 0 01-2.88-1.57v-.01a.48.48 0 010-.68l1-.97a.49.49 0 01.67 0c.91.86 2.13 1.34 3.39 1.32 1.3 0 2.17-.55 2.17-1.42 0-.87-.88-1.1-2.54-1.72-1.76-.63-3.43-1.52-3.43-3.6 0-2.42 2.01-3.6 4.39-3.71l.25-1.23a.48.48 0 01.48-.38h1.78l.1.01c.26.06.43.31.37.57l-.27 1.37c.9.3 1.75.77 2.48 1.39l.02.02c.19.2.19.5 0 .68z' },
+  venmo: { name: 'Venmo', color: '#008cff', sign: '@', what: 'Your Venmo username', open: 'https://venmo.com/', page: n => 'https://venmo.com/u/' + n, pay: (n, d) => 'https://venmo.com/' + n + '?txn=pay&amount=' + d + '&note=Bounty', ok: /^[a-z0-9_-]{5,30}$/i, steps: ['Open Venmo and tap the Me tab.', 'Find your username. It has an @ in front.', 'Type it here.'], art: 'M21.772 13.119c-.267 0-.381-.251-.38-.655 0-.533.121-1.575.712-1.575.267 0 .357.243.357.598 0 .533-.13 1.632-.689 1.632Zm.502-3.377c-1.677 0-2.405 1.285-2.405 2.658 0 1.042.421 1.874 1.693 1.874 1.717 0 2.438-1.406 2.438-2.763 0-1.025-.462-1.769-1.726-1.769Zm-3.833 0c-.558 0-.964.17-1.393.477-.154-.275-.462-.477-.932-.477-.542 0-.947.219-1.247.437l-.04-.364H13.54l-.688 4.354h1.506l.479-3.053c.129-.065.323-.154.518-.154.145 0 .267.049.267.267 0 .056-.016.145-.024.218l-.429 2.722h1.498l.478-3.053c.138-.073.324-.154.51-.154.146 0 .268.049.268.267 0 .056-.017.145-.025.218l-.429 2.722h1.499l.461-2.908c.025-.153.049-.388.049-.549 0-.582-.267-.97-1.037-.97Zm-6.871 0c-.575 0-.98.219-1.287.421l-.017-.348H8.962l-.689 4.354H9.78l.478-3.053c.13-.065.324-.154.518-.154.147 0 .268.049.268.242 0 .081-.024.227-.032.299l-.422 2.666h1.499l.462-2.908c.024-.153.049-.388.049-.549 0-.582-.268-.97-1.03-.97Zm-5.631 1.834c.041-.485.413-.824.697-.824.162 0 .299.097.299.291 0 .404-.713.533-.996.533Zm.843-1.834c-1.604 0-2.382 1.39-2.382 2.698 0 1.01.478 1.817 1.814 1.817.527 0 1.07-.113 1.418-.282l.186-1.26c-.494.25-.874.347-1.271.347-.365 0-.64-.194-.64-.687.826-.008 2.252-.347 2.252-1.453 0-.687-.494-1.18-1.377-1.18Zm-4.239.267c.089.186.146.412.146.743 0 .606-.429 1.494-.777 2.06l-.373-2.989L0 9.969l.705 4.2h1.757c.77-1.01 1.718-2.448 1.718-3.554 0-.347-.073-.622-.235-.889l-1.402.283Z' },
+  paypal: { name: 'PayPal', color: '#0a3a9e', sign: '', what: 'The name in your PayPal.Me link', open: 'https://www.paypal.com/paypalme/', page: n => 'https://www.paypal.com/paypalme/' + n, pay: (n, d) => 'https://www.paypal.com/paypalme/' + n + '/' + d, ok: /^[a-z0-9]{1,20}$/i, steps: ['Open PayPal.Me and sign in.', 'Make your link, if you do not have one yet.', 'Type the name at the end of it here.'], art: 'M15.607 4.653H8.941L6.645 19.251H1.82L4.862 0h7.995c3.754 0 6.375 2.294 6.473 5.513-.648-.478-2.105-.86-3.722-.86m6.57 5.546c0 3.41-3.01 6.853-6.958 6.853h-2.493L11.595 24H6.74l1.845-11.538h3.592c4.208 0 7.346-3.634 7.153-6.949a5.24 5.24 0 0 1 2.848 4.686M9.653 5.546h6.408c.907 0 1.942.222 2.363.541-.195 2.741-2.655 5.483-6.441 5.483H8.714Z' },
+  cash: { name: 'Cash', color: '#1f7a43', art: 'M2 5.500h20a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM5.500 7.500a2.500 2.500 0 0 1-2.500 2.500v4a2.500 2.500 0 0 1 2.500 2.500h13a2.500 2.500 0 0 1 2.500-2.500v-4a2.500 2.500 0 0 1-2.500-2.500zM12 8.600a3.400 3.400 0 1 0 0 6.800 3.400 3.400 0 0 0 0-6.800z' },
+};
+const payArt = (k, px) => `<svg viewBox="${k === 'venmo' ? '0 6 24 12' : '0 0 24 24'}" width="${k === 'venmo' ? px * 1.6 : px}" height="${k === 'venmo' ? px * 0.8 : px}" style="${k === 'venmo' ? `margin:${px * 0.1}px 0` : ''}" fill="#fff" fill-rule="evenodd" aria-hidden="true"><path d="${PAY[k].art}"/></svg>`;
+const TICK = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12.800 5.200 5.200L20 6.500" stroke="#04210f" stroke-width="7"/><path d="m4 12.800 5.200 5.200L20 6.500" stroke="#3dff7e" stroke-width="4"/></svg>';
+let payMine = stored('payMine', {}), payBook = stored('payBook', {});      // payMine: { who, links, sha, wait: not in the library yet }; payBook, on Cobra's phone: player -> { sha, links }
+const payLinks = () => payMine.who === me() && payMine.links || {}, payPath = who => 'pay/' + who + '.json';
+function payClean(d) { const out = {}; if (d && typeof d === 'object') for (const k in PAY) if (k === 'cash' ? d[k] === true : typeof d[k] === 'string' && PAY[k].ok.test(d[k])) out[k] = d[k]; return out; }
+function payDraw() {
+  const mine = payLinks(), n = Object.keys(mine).length; $('payN').textContent = n ? n + ' linked' : 'Nothing linked yet';
+  $('payMenu').innerHTML = Object.keys(PAY).map(k => `<button class="payBtn${mine[k] ? ' linked' : ''}" data-pay="${k}" style="background:${PAY[k].color}" aria-label="${PAY[k].name}${mine[k] ? ', linked' : ''}">${payArt(k, 30)}<b>${PAY[k].name}</b>${mine[k] ? TICK : ''}</button>`).join('');
+}
+function payFold(open) { $('payHead').classList.toggle('on', open); $('payHead').setAttribute('aria-expanded', String(open)); }
+$('payHead').onclick = () => payFold(!$('payHead').classList.contains('on'));
+$('payMenu').onclick = ev => { const b = ev.target.closest('[data-pay]'); if (b) payAsk(b.dataset.pay); };
+function paySet(k, name) { const links = { ...payLinks() }; if (name) links[k] = name; else delete links[k]; payMine = { who: me(), links, sha: payMine.who === me() ? payMine.sha : '', wait: Date.now() }; keep('payMine', payMine); payDraw(); sync(); }
+const CASH_SAYS = () => esc(shownName(BOSS)) + ' can mail you the cash, or meet you in person. This can be arranged outside of the app.';
+/** The instructions for one of them. */
+function payAsk(k, again) {
+  const p = PAY[k], had = payLinks()[k], el = $('askBox'), close = () => { el.classList.remove('on'); el.innerHTML = ''; }, boxOf = html => { el.innerHTML = `<div class="card wide"><div class="payLogo" style="background:${p.color}">${payArt(k, 32)}</div>${html}</div>`; el.classList.add('on'); $('askNo').onclick = close; };
+  if (had && !again) {
+    boxOf(`<h3>${p.name} is linked</h3><div class="dim" style="margin-bottom:14px">${k === 'cash' ? CASH_SAYS() : 'Your winnings go to <b style="color:#fff">' + esc(p.sign + had) + '</b>'}</div><button id="askNo">OK</button>${k === 'cash' ? '' : '<button class="line" id="payNew" style="margin-top:10px">Change it</button>'}<button class="line" id="payOff" style="margin-top:10px">Unlink</button>`);
+    if ($('payNew')) $('payNew').onclick = () => payAsk(k, true); $('payOff').onclick = () => { paySet(k); close(); }; return;
+  }
+  if (k === 'cash') { boxOf(`<h3>Cash</h3><div class="dim" style="margin-bottom:14px">${CASH_SAYS()}</div><button id="payYes">Confirm</button><button class="line" id="askNo" style="margin-top:10px">Back</button>`); $('payYes').onclick = () => { paySet(k, true); close(); }; return; }
+  boxOf(`<h3>Link ${p.name}</h3><ol style="margin-top:12px">${p.steps.map((t, i) => `<li><i>${i + 1}</i><span>${t}</span></li>`).join('')}</ol><a class="btn" href="${p.open}" target="_blank" rel="noopener noreferrer">Open ${k === 'paypal' ? 'PayPal.Me' : p.name}</a><input id="payIn" type="text" aria-label="${esc(p.what)}" placeholder="${esc(p.sign)}yourname" maxlength="80" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" value="${had ? esc(p.sign + had) : ''}"><div class="dim" id="paySay" style="margin:-2px 0 10px"></div><div id="payGo"><button id="payCheck">Check it</button></div><button class="line" id="askNo" style="margin-top:10px">Not now</button>`);
+  const first = $('payGo').innerHTML, read = () => { let v = $('payIn').value.trim().replace(/[?#].*$/, '').replace(/\/+$/, ''); if (/[./]/.test(v)) v = v.replace(/^https?:\/\//i, '').replace(/^(www\.)?(cash\.app|venmo\.com|paypal\.me|paypal\.com)\/+(u\/|paypalme\/)?/i, '').split('/')[0]; return v.replace(/^[$@]/, ''); };      // a whole link that was pasted is fine too
+  const start = () => { $('payGo').innerHTML = first; $('payCheck').onclick = check; }, check = () => {
+    const name = read(); if (!p.ok.test(name)) { $('paySay').textContent = 'That does not look like a ' + p.name + ' name. Check it and try again.'; return; }
+    open(p.page(name), '_blank', 'noopener'); $('paySay').textContent = 'The page of ' + p.sign + name + ' just opened. Is it yours?';
+    $('payGo').innerHTML = '<button id="payYes">Yes, that is me</button><button class="line" id="payNo" style="margin-top:10px">No, let me fix it</button>'; $('payYes').onclick = () => { paySet(k, name); close(); try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {} }; $('payNo').onclick = () => { $('paySay').textContent = ''; start(); $('payIn').focus(); }; };
+  $('payIn').oninput = () => { $('paySay').textContent = ''; if (!$('payCheck')) start(); }; $('payIn').onkeydown = ev => { if (ev.key === 'Enter' && $('payCheck')) check(); }; start();
+}
+/** At a sync: what this player linked goes to the library or comes from it, and Cobra gets everyone's. */
+async function paySync(t, all) {
+  if (!bountiesOn() || !me()) return; const who = me(), path = payPath(who), read = async p => payClean(await (await gh('/contents/' + p, { raw: true })).json());
+  if (payMine.who === who && payMine.wait) { const was = payMine.wait; if (mySave()) all.push({ path, bytes: textBytes(JSON.stringify({ ...payMine.links, at: was })), was: t[path], done: sha => { t[path] = sha; if (payMine.who === who && payMine.wait === was) { payMine = { who, links: payMine.links, sha }; keep('payMine', payMine); } } }); }
+  else if (t[path] && (payMine.who !== who || payMine.sha !== t[path])) { const links = await read(path); if (me() === who && !(payMine.who === who && payMine.wait)) { payMine = { who, links, sha: t[path] }; keep('payMine', payMine); payDraw(); } }
+  if (boss()) { let news = false; for (const p in t) { const m = /^pay\/([a-z0-9-]{1,24})\.json$/.exec(p); if (!m || m[1] === who || (payBook[m[1]] || {}).sha === t[p]) continue; payBook[m[1]] = { sha: t[p], links: await read(p) }; news = true; } if (news) keep('payBook', payBook); }
+}
+/** A player taps their wallet: they can ask for the money (asks/<player>.json, which the PC helper turns into a notification for Cobra) or leave it. */
+$('walletN').onclick = () => walletAsk();
+/** [sure]: they said so already, on the screen of the bounty they just won. */
+async function walletAsk(sure) {
+  const who = me(), d = walletOf(who), boss1 = shownName(BOSS), asked = stored('payAsked', {}); if (!(d > 0)) return;
+  if (asked.who === who && asked.dollars === d && Date.now() - asked.at < 86400000) return askBox('You have ' + moneyOf(d), 'You already asked for it. ' + boss1 + ' has been told. You can ask again tomorrow.', 'OK');
+  if (!sure && !(await askBox('You have ' + moneyOf(d), 'Ask ' + boss1 + ' for it now, or let it grow with your next bounty.', 'Ask for money', 'Nevermind, save up my balance'))) return;
+  if (!Object.keys(payLinks()).length) { if (await askBox('Pick how you get paid', boss1 + ' needs to know where to send it. Link one first, then ask again.', 'OK')) { if (play && play.over && $('quit')) { play.from = null; $('quit').click(); } await showBounties(); payFold(true); } return; }
+  let ok = false; try { const t = await tree(), path = 'asks/' + who + '.json'; ok = !!(await putFile(path, textBytes(JSON.stringify({ dollars: d, at: Date.now() })), t[path])); } catch (e) {}
+  if (ok) { keep('payAsked', { who, dollars: d, at: Date.now() }); sync(); } askBox(ok ? 'Asked' : 'Not sent', ok ? boss1 + ' gets a notification that you want your ' + moneyOf(d) + '.' : 'The library could not be reached. Check your connection and try again.', 'OK');
+}
+/** On Cobra's phone, under the wallet of a player with winnings to come: a button for each way they linked, with the amount filled in. */
+function payToHtml(who) {
+  const links = (payBook[who] || {}).links || {}, d = walletOf(who), on = Object.keys(PAY).filter(k => links[k]); if (!boss() || who === me()) return '';
+  return `<div class="payTo">${on.length ? on.map(k => k === 'cash' ? `<span style="background:${PAY[k].color}">${payArt(k, 18)}Cash is fine</span>` : `<a href="${esc(PAY[k].pay(links[k], d))}" target="_blank" rel="noopener noreferrer" style="background:${PAY[k].color}">${payArt(k, 18)}${esc(PAY[k].sign + links[k])}</a>`).join('') : '<div class="dim">They have not linked a way to get paid yet.</div>'}</div>`;
+}
+/** The first time a player comes to the bounties. */
+function bountyHow() {
+  const seen = stored('bountyHow', []), who = me(), el = $('askBox'); if (!who || seen.includes(who) || el.classList.contains('on')) return; const boss1 = esc(shownName(BOSS));
+  el.innerHTML = `<div class="card wide"><h3 style="margin-bottom:14px">How bounties work</h3><ol><li><i style="font-size:19px">$</i><span>${boss1} sets a score and puts real money on it.</span></li><li><i style="background:none">${TOKEN(34)}</i><span>Unlock it with Cobra Coins. You earn them by setting records and passing people.</span></li><li><i style="font-size:19px">1</i><span>Be the first to beat the score, and the money is yours.</span></li></ol><div class="dim" style="margin-bottom:14px">Link how you want to get paid at the top.</div><button id="askYes">Got it</button></div>`; el.classList.add('on');
+  $('askYes').onclick = () => { el.classList.remove('on'); el.innerHTML = ''; keep('bountyHow', [...stored('bountyHow', []), who]); };
+}
 async function showBounties() {
-  bountyAt = ''; show('bounties'); const all = await bountyOffers(); if (!$('bounties').classList.contains('on')) return;
+  if (!$('bounties').classList.contains('on')) payFold(false); payDraw();      // folded again at every visit, but not when the list is only drawn anew
+  bountyAt = ''; show('bounties'); bountyHow(); const all = await bountyOffers(); if (!$('bounties').classList.contains('on')) return;
   bountyBar(); const body = $('bountiesBody'); body.innerHTML = all.length ? '' : '<div class="dim">No bounties right now.</div>';
   for (const { b, song } of all) {      // a card, and under it the run to watch and, while it is locked, the way to open it
     const open = bountyIsOpen(b), card = document.createElement(open ? 'button' : 'div'), under = document.createElement('div'); card.className = 'bCard' + (b.win ? ' paid' : open ? '' : ' locked'); card.dataset.id = b.id; if (open) card.dataset.bounty = b.id; else card.setAttribute('aria-label', song.title + ', locked');
@@ -2728,7 +2809,7 @@ $('openBounty').onclick = () => showBounties(); $('bountiesBack').onclick = () =
 $('bountiesBody').onclick = ev => { const c = ev.target.closest('[data-bounty]'); if (c) showBounty(c.dataset.bounty); };
 /** Cobra's own list, in Settings. */
 function bountyShow() {
-  $('bountySet').style.display = bountiesOn() && boss() ? '' : 'none'; $('walletSet').innerHTML = walletHtml(me()); if (!bountiesOn() || !boss()) return;
+  $('bountySet').style.display = bountiesOn() && boss() ? '' : 'none'; if (!bountiesOn() || !boss()) return;
   const mine = bounties.filter(b => !b.off);
   $('bountyList').innerHTML = mine.length ? mine.map(b => `<div class="bCard${b.win ? ' paid' : ''}"><div><b>${esc(b.title)}</b><span class="dim">${esc(keyName(b.key))} · ${b.score.toLocaleString()}</span><span class="dim" style="display:block">${b.tokens ? 'Unlocks for ' + tokenWord(b.tokens) : 'No lock'}</span></div><span class="price">${moneyOf(b.dollars)}</span>${bills(5, '110px')}${b.win ? stampHtml(b) : ''}</div>${b.win ? `<div class="dim" style="margin-top:6px">${esc(shownName(b.win.who, b.win.name))} beat it with ${b.win.score.toLocaleString()}. Taking it off this list leaves the money in their wallet.</div>` : ''}<div style="display:flex;gap:10px;margin:8px 0 14px">${b.win ? '' : `<button class="line" data-cash="${b.id}" style="flex:1;margin:0;padding-left:4px;padding-right:4px">Money</button><button class="line" data-lock="${b.id}" style="flex:1;margin:0;padding-left:4px;padding-right:4px">Coins</button>`}<button class="line" data-off="${b.id}" style="flex:1;margin:0;padding-left:4px;padding-right:4px">Remove</button></div>`).join('')
     : '<div class="dim">Pick a song and difficulty where you hold the crown and put money on it. The first player to beat it wins the money. If you beat it yourself first, your new score is the one to beat. While a song has a bounty it is only on the Bounty screen.</div>';
@@ -2836,7 +2917,7 @@ function showAct(e, kind, a, b, t) {
 }
 /** Works out the whole run before it is shown, and the fingers: the real ones if they were kept, otherwise one on every tile that was hit. */
 function showReady(p) {
-  const w = p.show, e = p.engine, g = w.run.gold, at = g ? g.length ? g[0] : null : e.goldAt; e.goldStands = !!(g && g[2]); e.goldAt = at; if (g && g.length > 2) goldRoom(p);      // (a run from before that was kept has every tile)
+  const w = p.show, e = p.engine, g = w.run.gold, at = g ? g.length ? g[0] : null : e.goldAt; e.goldStands = !!(g && g[2]); e.goldAt = at; if (g && g.length > 2) goldRoom(p); if (e.goldAt != null) e.goldThick = barThick(p, e.goldAt, standIn(e.tiles, e.goldAt));      // (a run from before that was kept has every tile)
   const plan = new Engine([...e.tiles, ...(e.goldTile ? [e.goldTile] : [])].map(t => [t.t, t.lane, t.hold, t.to]), p.keySize, p.rate, p.diff === 'EXTREME'); plan.goldStands = e.goldStands; plan.goldAt = e.goldAt;
   w.steps = showSteps(plan, w.run.run, g); w.at = 0; w.ghost = 0; w.fingers = []; w.wait = []; w.hits = plan.perfect + plan.great + plan.good;
   if (w.run.fingers && w.run.fingers.length) { const F = w.run.fingers, down = new Map(); let t = 0; for (let i = 0; i < F.length; i += 5) { const [how, id] = [F[i], F[i + 1]], x = F[i + 2] / 1000, y = F[i + 3] / 1000; t += F[i + 4]; let f = down.get(id); if (how === 0) { f = { pts: [], up: null }; w.wait.push(f); down.set(id, f); } if (!f) continue; f.pts.push([t, x, y]); if (how === 2) { f.up = t; down.delete(id); } } }
@@ -2918,9 +2999,9 @@ function lootShow() {
   el.innerHTML = back + `<div class="in"><img class="me" src="${faceOf(me())}" alt=""><h2>Bounty claimed!</h2><div class="sum" id="lootSum" style="${big(b.dollars)}">$0</div><div class="txt">You beat ${owner} on<br>${esc(b.title)} · ${esc(keyName(b.key))}</div><button id="lootOk">Take the money</button></div>`; el.classList.add('on'); count('lootSum', 0, b.dollars);
   try { if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 60, 40, 220]); } catch (e) {} lootSound(); const ok = $('lootOk'); ok.disabled = true; setTimeout(() => { ok.disabled = false; }, 1200);
   ok.onclick = () => {
-    el.innerHTML = `<div class="sun"></div>${bills(16)}<div class="in">${WALLET(96)}<h2 style="font-size:27px">Your wallet</h2><div class="sum" id="lootAll" style="${big(all)}">${moneyOf(all - b.dollars)}</div><div class="txt" id="lootSay">Let ${owner} know when you want to cash out your bounty, or save it up. Your wallet is in your profile and in Settings, and only you and ${owner} can see it.</div><button id="lootSave">Save it up</button><button class="line" id="lootCash">Cash out</button></div>`; count('lootAll', all - b.dollars, all);
+    el.innerHTML = `<div class="sun"></div>${bills(16)}<div class="in">${WALLET(96)}<h2 style="font-size:27px">Your wallet</h2><div class="sum" id="lootAll" style="${big(all)}">${moneyOf(all - b.dollars)}</div><div class="txt" id="lootSay">Ask ${owner} for it now, or save it up. Your wallet is at the top of the main screen, and only you and ${owner} can see it.</div><button id="lootSave">Save it up</button><button class="line" id="lootCash">Ask for money</button></div>`; count('lootAll', all - b.dollars, all);
     const shut = () => { el.classList.remove('on'); el.innerHTML = ''; if (lootNext.length) lootShow(); }; $('lootSave').onclick = shut;
-    $('lootCash').onclick = () => { $('lootSay').textContent = 'Tell ' + shownName(BOSS) + ' that you want your ' + moneyOf(all) + '. Your wallet is the proof.'; $('lootCash').remove(); $('lootSave').textContent = 'Done'; };
+    $('lootCash').onclick = () => { shut(); walletAsk(true); };
   };
 }
 /** Cobra beat his own score on a bounty: the same party, but no money and no wallet. The new score reaches the bounty through bountyRaise. */
@@ -2997,7 +3078,7 @@ async function startPlay(song, diff, plain, watch) {
   play = {
     song, diff, rate, climb, scoreKey: climb ? diff + '@climb' : diff + (rate === 1 ? '' : '@1.5'), engine: new Engine(notes, KEY_SIZE[diff], rate, diff === 'EXTREME'), keySize: KEY_SIZE[diff],
     beats: climb ? climb.beats : doc.beats || [], bar: doc.bar || [4, 0], theme,
-    approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset,
+    approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset, ...(watch && watch.run.look ? { line: watch.run.look.line, look0: watch.run.look } : {}),
     hint: song.hint || '', totalMs: Math.round((climb ? climbSound.sound : buffer).duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
   };
   if (boss() && song.lesson == null && !duel && !chal && !watch && !climb) {      // Cobra on his own bounty: nothing to win, only a higher score for the others to beat
@@ -3663,7 +3744,7 @@ function draw(p, now) {
   const keyHue = p.theme[0], bgHue = p.theme[1];
   // Colours and the background that stay the same for the whole song are worked out once (and again if the screen changes).
   let k = p.look; if (!k || k.h !== H || k.dpr !== DPR) { const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, hsv(bgHue, 0.6, 0.2)); bg.addColorStop(1, hsv(bgHue, 0.65, 0.05));
-    k = p.look = { h: H, dpr: DPR, bg, key: hsv(keyHue, 0.78, 0.92), keyDeep: hsv(keyHue, 0.82, 0.68), line: hsv(keyHue, 0.78, 0.92, 0.55), thick: prefs.thick,
+    k = p.look = { h: H, dpr: DPR, bg, key: hsv(keyHue, 0.78, 0.92), keyDeep: hsv(keyHue, 0.82, 0.68), line: hsv(keyHue, 0.78, 0.92, 0.55), thick: p.look0 ? p.look0.thick : prefs.thick,
       slideHue: [165, 120, 210, 90, 250].map(d => (keyHue + d) % 360).find(h => h >= 95 && h <= 335) }; }
   const key = k.key, keyDeep = k.keyDeep, slideHue = k.slideHue;
   const boost = e.boosted(now);
@@ -5007,8 +5088,10 @@ function hushStep(last) {
 }
 setInterval(hushStep, 1000); document.addEventListener('visibilitychange', () => hushStep(true));
 // Tapping a notification opens the 1v1 screen.
+/** Cobra tapped a notification about a player who wants their money: their profile, where the ways to pay them are. */
+const fromMoney = open => { const m = /^money-([a-z0-9-]{1,24})$/.exec(open || ''); if (!m) return false; if (boss() && signedIn() && !play && !duelLoading) Promise.resolve(showProfile(m[1])).catch(() => {}); return true; };
 const fromNote = () => { if (signedIn() && !play && !duelLoading && !$('room').classList.contains('on')) enterDuels(); };
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.open === '1v1') fromNote(); if (ev.data && ev.data.news) duelWatch(true); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.open === '1v1') fromNote(); else if (ev.data) fromMoney(ev.data.open); if (ev.data && ev.data.news) duelWatch(true); });
 $('openDuel').onclick = enterDuels;
 $('duelsBack').onclick = showHome;
 for (const id of ['duelIn', 'duelOut']) $(id).onclick = ev => { const at = ev.target.closest('.rank[data-dir]'), d = at && duels.find(x => x.dir === at.dataset.dir); if (d) showRoom(d); };
@@ -6479,7 +6562,7 @@ function partyMark(d, s, lead) { const on = d.seats.filter(o => o !== s && o.sta
 function partyBot(p, d, s, notes, late) {
   const bot = botMake(s.bot, notes, p.keySize, p.engine.goldAt, (late ? ((d.bars || [])[s.i] || []).map(k => ({ t: k[0], kind: armsOf([k[1]])[0] || spun(), state: 0, at: 0 })) : d.hands ? d.hands[s.i] : []), p.rate, p.diff === 'EXTREME'), stats = () => duelStats({ engine: bot.e }), line = [];
   bot.waits = {}; bot.aims = now => { if (bot.mark == null) bot.mark = Math.random() < BOT_LEAD; const o = partyMark(d, s, bot.mark); if (!o || now < (bot.waits[o.i] || -1e9)) return null; bot.mark = null; return o.i; };
-  goldRoom(p, bot.e); strikeRoom(p, bot.e); bot.climb = p.climb; bot.e.heal = p.engine.heal; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0, near = { seat: s.i, clock: () => matchNow(p), engine: bot.e, song: p.song, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }; let done = false, told = 0;
+  goldRoom(p, bot.e); strikeRoom(p, bot.e); bot.climb = p.climb; bot.e.heal = p.engine.heal; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0, near = { seat: s.i, clock: () => matchNow(p), engine: bot.e, song: p.song, keySize: p.keySize, line: 0.8, look1: [80, 2, 12, 0], approach: p.approach, beats: p.beats, rate: p.rate }; let done = false, told = 0;      // (its board is set as a new player's is)
   if (late) {      // taken over in the middle of the song: it goes on from what it had
     const e = bot.e, now = matchNow(p), q = s.quick || {}; for (const t of e.tiles) if (t.t < now + 60) { t.state = MISSED; t.at = -1e6; e.resolved++; } e.first = e.tiles.findIndex(t => t.state === PENDING); if (e.first < 0) e.first = e.tiles.length;
     Object.assign(e, { score: s.score, perfect: q.perfect || 0, great: q.great || 0, good: q.good || 0, missedTiles: q.missed || 0, wrongTaps: q.wrong || 0, maxCombo: q.streak || 0, life: q.life > 0 ? q.life : 60 });
@@ -6585,7 +6668,7 @@ const eyeWay = (d, who) => { const s = who !== d.hub && d.side && d.side.ch, a =
 function eyePack(p, q) {
   const e = p.engine, trim = q.side.size >= q.who.size, now = p.clock ? p.clock() : songNow(), clock = performance.now(), rate = p.rate || 1, v = { t: Math.round(now) }, R = n => n == null ? null : Math.round(n), set = (k, x) => { const s = JSON.stringify(x); if (q.sent[k] !== s) { q.sent[k] = s; v[k] = x; } };
   const T = c => { if (c == null || !Number.isFinite(c)) return null; if (!q.times.has(c)) { if (q.times.size > 300) q.times.clear(); q.times.set(c, Math.round(now + (c - clock) * rate)); } return q.times.get(c); };      // a moment of this phone's clock, in the song's time
-  set('e', [e.score, e.combo, e.mult, Math.round(e.life), e.lastJudge, R(e.lastJudgeAt)]); set('b', [e.boostUntil, e.boostFrom, e.goldAt, e.goldState, e.goldUntil, e.goldFrom, e.tinyFrom, e.tinyUntil, e.goldThick || 12, e.sides ? 1 : 0].map(R));
+  set('e', [e.score, e.combo, e.mult, Math.round(e.life), e.lastJudge, R(e.lastJudgeAt)]); set('b', [e.boostUntil, e.boostFrom, e.goldAt, e.goldState, e.goldUntil, e.goldFrom, e.tinyFrom, e.tinyUntil, e.goldThick || 12, e.sides ? 1 : 0].map(R)); set('l', p.look1 || myLook());
   set('f', FIVE.map(l => [R(e.flashAt[l]), e.flashBad[l] ? 1 : 0])); set('k', e.strikes.map(s => [R(s.t), s.kind, s.state, R(s.at), s.thick || 12]));
   set('h', (p.hexes || []).filter(x => x.until > now - 1000).map(x => [x.kind, R(x.from), R(x.until), x.way || 1, ...(x.taps ? [x.taps] : [])])); set('o', p.wide ? [R(p.wide.from), R(p.wide.until)] : 0); set('w', p.wheel ? [p.wheel.pick, R(p.wheel.from), R(p.wheel.stop), R(p.wheel.until)] : 0);
   set('s', (p.stock || []).map(a => a.kind)); set('c', ['l', 'r'].map(k => (p.cools || {})[k]).map(c => c ? [R(c.from), R(c.until)] : 0)); set('a', p.earned ? [p.earned.kind, T(p.earned.at)] : 0); set('x', T(p.extremeAt));
@@ -6665,6 +6748,7 @@ function eyeFingers(p, v, w, now) {
 function eyeTake(v, m, now, clock) {
   const e = v.engine, C = t => t == null ? null : clock + (t - now) / v.rate, big = t => t == null ? -1e9 : t, own = (k, x) => typeof x === 'string' && Object.prototype.hasOwnProperty.call(k, x);
   if (m.e) { [e.score, e.combo, e.mult, e.life, e.lastJudge, e.lastJudgeAt] = m.e; } if (m.b) { [e.boostUntil, e.boostFrom, e.goldAt, e.goldState, e.goldUntil, e.goldFrom, e.tinyFrom, e.tinyUntil, e.goldThick, e.sides] = m.b; }
+  if (m.l) { const l = lookRead(m.l); if (l) { v.look0 = l; v.line = l.line; v.look = null; } }
   if (m.f) FIVE.forEach((l, i) => { const f = m.f[i] || []; e.flashAt[l] = big(f[0]); e.flashBad[l] = !!f[1]; }); if (m.k) e.strikes = m.k.filter(s => own(ATTACKS, s[1])).map(([t, kind, state, at, thick]) => ({ t, kind, state, at, thick }));
   if (m.h != null) { const had = v.hexes || [], list = !m.h ? [] : typeof m.h[0] === 'string' ? [m.h] : m.h;      // (a phone on an older version has one at a time)
     v.hexes = list.filter(x => Array.isArray(x) && own(ATTACKS, x[0])).map(([kind, from, until, way, taps]) => ({ kind, from, until, way, taps: +taps || 0, tapAt: taps ? clock : 0, decoys: [], snap: (had.find(o => o.kind === kind && o.from === from) || {}).snap }));
@@ -7340,6 +7424,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if (!inside) { ask(at < 1 ? 1 : 2); if (at > 1) walk(1); return; }      // the main page: one step is left, so the second press from here on leaves the app
     walk(high);                                    // stay inside the app
     if ($('zoom').classList.contains('on')) { $('zoom').className = ''; $('zoom').innerHTML = ''; return; }
+    if ($('tokenPop')) { $('tokenPop').click(); return; }
     if ($('cheer').classList.contains('on')) { $('cheerOk').click(); return; }
     if ($('loot').classList.contains('on')) { const b = $('lootOk') || $('lootSave'); if (b) b.click(); return; }
     if (open('adder')) { $('addClose').click(); return; }
@@ -7513,6 +7598,7 @@ async function boot() {
   if (!(q0.get('url') || q0.get('text') || q0.get('title')) && firstTest()) return;     // every fresh open starts with the tap test
   await showHome();
   setTimeout(splitSongs, 3000);      // songs saved before the sound was kept apart are moved over, quietly
+  { const m = /[?&]open=(money-[a-z0-9-]+)/.exec(location.search); if (m) { history.replaceState(history.state, '', location.pathname); fromMoney(m[1]); } }
   if (/[?&]open=1v1/.test(location.search)) { history.replaceState(history.state, '', location.pathname); enterDuels(); }      // opened from a notification
   // Shared to Cobra Keys from Spotify or YouTube (Android, once the app is on the home screen).
   const q = new URLSearchParams(location.search), shared = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');

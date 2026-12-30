@@ -1908,7 +1908,7 @@ def push_to(who: str, title: str, body: str, tag: str, only: str | None = None) 
             log('notification for', who, 'waits until their song is over')
             continue
         try:
-            code = deliver(sub, {'title': title, 'body': body, 'tag': tag, 'open': '1v1'}, keys[0])
+            code = deliver(sub, {'title': title, 'body': body, 'tag': tag, 'open': tag if tag.startswith('money-') else '1v1'}, keys[0])
         except Exception as e:  # noqa: BLE001
             log('a notification could not be sent:', type(e).__name__)
             continue
@@ -2073,6 +2073,7 @@ def check_push(top: list):
         _PUSH.update(subs=subs, sub_docs=docs, subs_tree=folders['push'])
     read_names(folders.get('mod'))
     check_challenges(folders)
+    check_asks(folders.get('asks'))
     # The 1v1s. The first look after starting only notes what is there: nothing from before is announced.
     first = _PUSH['state'] is None
     trees = (folders.get('duels'), folders.get('parties'))
@@ -2109,6 +2110,45 @@ def check_push(top: list):
     _PUSH.update(state=new, duels_tree=trees if clean else None)
     if not clean:
         _BOX['etag'] = None                     # looked at again on the next round, changed or not
+
+
+ASK_NAME = re.compile(r'([a-z0-9-]{1,24})\.json')
+
+
+def check_asks(tree):
+    """Players who ask for the money they won (asks/<player>.json: {"dollars", "at"}): Cobra is told, once for each time they ask. What was
+    told is kept in a file on this PC, so that a request made while it was off still arrives, and none arrives twice."""
+    if tree == _PUSH.get('asks_tree'):
+        return
+    book = home() / 'asked.json'
+    try:
+        told = json.loads(book.read_text(encoding='utf-8'))
+        told = told if isinstance(told, dict) else {}
+    except (OSError, ValueError):
+        told = {}
+    whole = True
+    for name in gh_dir('asks')[0] if tree else {}:
+        m = ASK_NAME.fullmatch(name)
+        if not m or m.group(1) == 'cobra':
+            continue
+        try:
+            doc = gh_read('asks/' + name)[0]
+        except GitHubError:
+            whole = False                       # looked at again on the next round
+            continue
+        at, dollars = (doc.get('at'), doc.get('dollars')) if isinstance(doc, dict) else (None, None)
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < 1e15 for v in (at, dollars)) or dollars > 100000:
+            continue
+        who = m.group(1)
+        if told.get(who) == at or at < (time.time() - 3 * 86400) * 1000:
+            continue
+        told[who] = at                          # remembered before it is sent, so it is never sent twice
+        book.write_text(json.dumps(told), encoding='utf-8')
+        push_to('cobra', f"{shown_name(who, 'cobra', who.capitalize())} wants their money",
+                '$' + (f'{dollars:,.0f}' if dollars == int(dollars) else f'{dollars:,.2f}') + ' won from bounties', 'money-' + who)
+    _PUSH['asks_tree'] = tree if whole else '?'
+    if not whole:
+        _BOX['etag'] = None
 
 
 def check_challenges(folders: dict):

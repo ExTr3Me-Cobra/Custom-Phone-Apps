@@ -1999,6 +1999,25 @@ def test_a_full_challenge_inbox_is_told(pc, fakes, hub, pushes):
     assert [p[1:3] for p in pushes] == [('Your challenge inbox is full', 'Theron tried to challenge you')]
 
 
+def test_cobra_is_told_who_wants_their_money(pc, fakes, hub, pushes):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/cobra/phone1.json', SUB)
+    now = int(time.time() * 1000)
+    hub.put('asks/puffy.json', {'dollars': 25, 'at': now})          # asked while this PC was off: still told
+    hub.put('asks/old.json', {'dollars': 5, 'at': now - 9 * 86400000})
+    hub.put('asks/cobra.json', {'dollars': 5, 'at': now})
+    hub.put('asks/odd.json', {'dollars': 'a lot', 'at': now})
+    forge.check_mailbox(threads=False)
+    forge.check_mailbox(threads=False)
+    assert [p[1:3] for p in pushes] == [('Puffy wants their money', '$25 won from bounties')]
+    forge._PUSH.pop('asks_tree')                                    # the helper starts again: not told twice
+    hub.put('asks/puffy.json', {'dollars': 40.5, 'at': now + 5})
+    forge.check_mailbox(threads=False)
+    forge._PUSH.pop('asks_tree')
+    forge.check_mailbox(threads=False)
+    assert [p[2] for p in pushes] == ['$25 won from bounties', '$40.50 won from bounties']
+
+
 def test_a_player_challenge_is_told_once(pc, fakes, hub, pushes):
     pytest.importorskip('py_vapid')
     hub.put('push/subs/puffy/phone1.json', SUB)
