@@ -899,7 +899,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 256;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 257;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2421,7 +2421,7 @@ async function soundMend(p) {
 }
 // THE SWITCH FOR BOUNTIES: false takes everything about them out of the game (colours, prices, stamps, forced ghost, winning, Cobra's list). What players already won
 // stays in their wallets, which go on showing while there is money in them. Nothing is deleted: true brings it all back as it was.
-const BOUNTIES_ON = true;
+const BOUNTIES_ON = false;
 // ---- Bounties: Cobra puts money on one of his scores. Whoever beats it first, playing alone against its ghost, has won it. Each is a folder in the library, bounties/<id>/:
 // run.json (the run to beat, as ghosts are written), bounty.json (song, difficulty, score, dollars; [off] once Cobra took it from his list) won-run.json (the run that beat it) and won.json (who beat it, written once
 // and never over another's, so only the first one can win it). What a player has won stays in their wallet, whatever becomes of the song or of the list.
