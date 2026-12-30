@@ -201,7 +201,7 @@
   #slots .yay { position: fixed; width: 0; height: 0; pointer-events: none; z-index: 5; }
   #slots .yay b { position: absolute; display: block; opacity: 0; background-size: cover; will-change: transform, opacity; }
   #game > #slots { position: absolute; left: 50%; bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 5vh); margin-left: -132px; z-index: 4; }
-  #room #slots { margin-top: 18px; }
+  #room #slots, #rmSlots #slots { margin-top: 18px; }
   /* a power up won while out of a 1v1v1 */
   #won { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; min-height: 56px; align-items: center; } #won button { position: relative; width: 52px; height: 52px; margin: 0; padding: 0; border-radius: 50%; background: #16062a; border: 3px solid #4a3a5c; display: flex; align-items: center; justify-content: center; } #won button.on { border-color: #ffd23c; box-shadow: 0 0 14px rgba(255,210,60,.6); }
   #won img { width: 34px; height: 34px; display: block; } #won em { position: absolute; right: -6px; top: -6px; min-width: 21px; height: 21px; border-radius: 11px; background: #ff3b5c; color: #fff; font: 800 13px/21px sans-serif; }
@@ -792,7 +792,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 220;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 221;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2213,7 +2213,7 @@ async function startPlay(song, diff) {
 // game asks (the tap on "Sign in" for a new player). Once answered, the iPhone does not show its question again.
 let motionNow = 0, motionTry = null;      // for the meter in Settings: the strongest reading since it was last drawn, and the last jerk: { max, at, counted }
 let motionOk = false, motionAsked = false, calm = [0, 0, 0], lastJerk = 0;
-const JERK = 8.8;      // metres per second squared, with gravity left out: far more than a tap on the glass gives
+const JERK = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 7.48 : 8.8;      // metres per second squared, with gravity left out: far more than a tap on the glass gives. 15% less is enough on an iPhone
 function onMotion(ev) {
   let a = ev.acceleration, v = null;
   if (a && a.x != null) v = [a.x, a.y, a.z];
@@ -2514,6 +2514,7 @@ const slots = (() => {
   } };
 })();
 /** On the ready up screen it is there all the time. */
+function rmSlots(on) { const at = $('rmSlots'); if (!at) return; const fresh = on && !(at.firstChild && !at.firstChild.hidden); slots.show(on ? at : null, slots.FUN, 0); if (fresh) setTimeout(() => at.scrollIntoView({ block: 'end', behavior: 'smooth' }), 30); }      // under a result, while another player picks the next song
 function roomSlots(r) { slots.show(r.started ? null : $('room'), slots.FUN, 0); }
 
 /** The same song once more, against the same challenge if it was one. */
@@ -4922,9 +4923,9 @@ function duelEnd() {
   if (!d.bot && d.me.state === 'won' && d.begun && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }      // won before the song was over: what was played counts too
   if (!d.bot) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); }
   if (!d.bot) { doneAt[d.dir] = Date.now(); matchSaved(d.host ? 0 : 1); setTimeout(() => duelDrop(d.dir), d.live && d.host ? 500 : 31000); }      // the 1v1 leaves both queues
-  shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${isClimb(d.key) ? 'Speed Climb' : esc(keyName(d.key))}</div>${d.bot ? '<div style="color:#ffd23c;font-weight:700;font-size:14px">Practice match: nothing was saved</div>' : ''}
+  shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2>${won === null || d.me.state === 'left' || d.them.state === 'left' ? `<div class="dim">${why}</div>` : ''}${d.bot ? '<div style="color:#ffd23c;font-weight:700;font-size:14px">Practice match: nothing was saved</div>' : ''}
     ${versus(a, b, won, d)}
-    <div id="rematch" style="width:100%;margin-top:10px;text-align:center"></div><button class="line" id="quit">Back to 1v1</button></div>`);
+    <div id="rematch" style="width:100%;margin-top:10px;text-align:center"></div><div id="rmSlots" style="width:100%"></div><button class="line" id="quit">Back to 1v1</button></div>`);
   $('shade').scrollTop = 0;
   const btn = $('quit'); btn.disabled = true; btn.style.opacity = '.4'; setTimeout(() => { btn.disabled = false; btn.style.opacity = ''; }, 1000);
   btn.onclick = () => { if (d.again) d.again.leave(); shade(null); play = null; showDuels(); sync(); };
@@ -4993,7 +4994,7 @@ function rematch(p, d) {
     on('rmKeep', d.bot ? () => { soundOn(); play = null; botMatch(d.opp, p.song, d.key, d.battle, d.arms, d.count, d.potato); } : () => r.gone ? invite() : pick(p.song, d.key, d.arms || [], d.count || 0, d.potato), shown);
     on('rmSong', () => { if (d.bot || r.gone) { shade(null); play = null; } picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, potato: d.potato, climb: isClimb(d.key), ...(d.bot || r.gone ? {} : { again: r }) }; showHome(); }, shown);
     on('rmInvite', () => { r.ask = true; draw(); });
-    if (r.choose || r.ask || (r.theirs && !r.mine)) at.scrollIntoView({ block: 'nearest' }); };
+    rmSlots(!d.bot && r.choose && !myPick && !r.gone); if (r.choose || r.ask || (r.theirs && !r.mine)) at.scrollIntoView({ block: 'nearest' }); };
   r.back = home; r.chosen = (song, key, arms, count, potato) => { show('game'); pick(song, key, arms, count, potato); };
   // The app went to the back. Once agreed that is fine for a while: picking a music file or copying a link does it. Before that, this player's wish for a rematch goes.
   r.off = () => { if (r.gone || moved) return; if (r.choose && !r.sent) send({ rm: 'away' }); else if (r.mine) no(''); };
@@ -5349,11 +5350,11 @@ function partyEnd(p, d, places, why, home) {
   if (home) { d.again = { hear() {}, lost() {}, slow: () => false }; shade(null); play = null; partyClose(d); showDuels(); sync(); return; }
   const list = d.seats.slice().sort((x, y) => places[x.i] - places[y.i] || x.i - y.i), N = (v, unit) => v == null ? '·' : v.toLocaleString() + (unit || '');
   const rows = [['Score', 'score'], ['Accuracy', 'accuracy', '%'], ['Stars', 'stars'], ['Streak', 'streak'], ['Perfect', 'perfect'], ['Great', 'great'], ['Good', 'good'], ['Missed', 'missed', '', 1], ['Wrong taps', 'wrong', '', 1], ['Life left', 'life', '%'], ['Song played', 'far', '%']];
-  const cells = list.map(s => s.stats || { score: s.score }), who = st => { const n = list.filter(s => s.state === st).sort((x, y) => (y === d.me) - (x === d.me)).map(s => s === d.me ? 'you' : s.name); return n.length ? andList(n) + (st === 'dead' ? ' ran out of life' : ' left') : ''; };
-  const gone = [who('dead'), who('left')].filter(Boolean).join(', '), said = why || (gone ? gone[0].toUpperCase() + gone.slice(1) : 'Highest score wins');
-  shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${left ? '#ff6b6b' : mine === 1 ? '#f5d547' : '#d7e2dc'}">${left ? 'You left' : won ? 'You win' : shared ? 'You tied for ' + placeWord(mine) : 'You came ' + placeWord(mine)}</h2><div class="dim" style="line-height:1.4">${esc(said)} · ${esc(d.title)} · ${isClimb(d.key) ? 'Speed Climb' : esc(keyName(d.key))}</div>${d.bot ? '<div style="color:#ffd23c;font-weight:700;font-size:14px">Practice match: nothing was saved</div>' : ''}
+  const cells = list.map(s => s.stats || { score: s.score }), who = st => { const n = list.filter(s => s.state === st).sort((x, y) => (y === d.me) - (x === d.me)).map(s => s === d.me ? 'you' : s.name); return n.length ? andList(n) + ' left' : ''; };
+  const gone = who('left'), said = why || (left || !gone ? '' : gone[0].toUpperCase() + gone.slice(1));
+  shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${left ? '#ff6b6b' : mine === 1 ? '#f5d547' : '#d7e2dc'}">${left ? 'You left' : shared ? 'You tied for ' + placeWord(mine) : 'You finished ' + placeWord(mine)}</h2>${said ? `<div class="dim" style="line-height:1.4">${esc(said)}</div>` : ''}${d.bot ? '<div style="color:#ffd23c;font-weight:700;font-size:14px">Practice match: nothing was saved</div>' : ''}
     <div class="trio"><div class="heads"><span></span>${list.map(s => `<div>${medalOf(places[s.i])}<img src="${faceOf(s.who)}" alt="">${esc(s === d.me ? 'You' : s.name.replace(/ Bot$/, ''))}</div>`).join('')}</div>${rows.map(([label, k, unit, low]) => { const v = cells.map(c => c[k]), known = v.filter(n => n != null), top = low ? Math.min(...known) : Math.max(...known), same = known.every(n => n === top); return `<div class="line"><span>${label}</span>${v.map(n => `<b class="${n === top && !same ? 'up' : ''}">${N(n, unit)}</b>`).join('')}</div>`; }).join('')}</div>
-    <div id="rematch" style="width:100%;margin-top:10px;text-align:center"></div><button class="line" id="quit">Back to 1v1</button></div>`);
+    <div id="rematch" style="width:100%;margin-top:10px;text-align:center"></div><div id="rmSlots" style="width:100%"></div><button class="line" id="quit">Back to 1v1</button></div>`);
   $('shade').scrollTop = 0; const btn = $('quit'); btn.disabled = true; btn.style.opacity = '.4'; setTimeout(() => { btn.disabled = false; btn.style.opacity = ''; }, 1000);
   btn.onclick = () => { if (d.again) d.again.leave(); shade(null); play = null; showDuels(); sync(); };
   partyAgain(p, d);
@@ -5405,7 +5406,7 @@ function partyAgain(p, d) {
     on('rmKeep', () => { if (r.gone) { shade(null); play = null; picking = set(); partySong(p.song, d.key, d.arms || [], d.count || 0, d.potato); } else pick(p.song, d.key, d.arms, d.count, d.potato); }, shown);
     const two = [...d.seats.filter(s => s !== d.me && !s.bot), ...d.seats.filter(s => s.bot)].map(s => ({ who: s.who, name: s.name })), set = () => ({ party: two, them: { who: two[0].who, name: andList(two.map(o => o.name)) }, battle: d.battle, potato: d.potato, climb: isClimb(d.key) });
     on('rmSong', () => { if (alone || r.gone) { shade(null); play = null; } picking = { ...set(), ...(alone || r.gone ? {} : { again: r }) }; showHome(); }, shown);
-    on('rmInvite', () => { r.ask = true; draw(); }); if (r.ask) at.scrollIntoView({ block: 'nearest' }); };
+    on('rmInvite', () => { r.ask = true; draw(); }); rmSlots(!alone && r.choose && !myPick && !r.gone); if (r.ask) at.scrollIntoView({ block: 'nearest' }); };
   if (r.gone) partyClose(d); else if (alone) { clearInterval(d.beat); d.closed = true; }
   else { page = setInterval(() => { if (!$('game').classList.contains('on') && !(picking && picking.again === r)) { r.leave(); shade(null); if (play === p) play = null; } }, 1000); for (const m of d.asked.splice(0)) r.hear(m); }
   draw();
