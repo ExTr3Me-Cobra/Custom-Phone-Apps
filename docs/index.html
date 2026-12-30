@@ -519,6 +519,7 @@
   <label style="margin-top:18px">Tutorial</label>
   <button class="line" id="tutorial" style="margin-top:6px">Play the tutorial again</button>
   </div>
+  <div class="dim" style="margin-top:18px">The game keeps a diagnostic log (screens, buttons, touches and errors) in the private song library, so problems can be found and fixed.</div>
 </div>
 
 <div id="face" class="screen">
@@ -581,7 +582,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, or for a Profile Highlight { proud, slot, other }
-const show = id => { if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
+const show = id => { if (!$(id).classList.contains('on')) diag('screen', id); if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
   document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud));
   for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + (picking.party ? picking.climb ? ' 1v1v1' : 'v1' : '') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT', 'EXTREME'];      // Easy is only used by the tutorial
@@ -771,16 +772,17 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 208;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 209;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
-  let r;
+  let r, from = 0; const note = (s, bad) => diag('library', (opt.method || 'GET') + ' ' + path.slice(0, 90) + ' ' + s + ' in ' + (Date.now() - from) + ' ms', bad);
   try {
-    r = await fetch('https://api.github.com/repos/' + repo() + path, { method: opt.method, body: opt.body, cache: 'no-store', keepalive: !!opt.keepalive,
+    from = Date.now(); r = await fetch('https://api.github.com/repos/' + repo() + path, { method: opt.method, body: opt.body, cache: 'no-store', keepalive: !!opt.keepalive,
       signal: !opt.keepalive && window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(opt.raw || opt.body ? 180000 : 30000) : undefined,
       headers: { Authorization: 'Bearer ' + (opt.key || localStorage.libKey), Accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json' } });
-  } catch (e) { throw new Error('there is no connection'); }
+  } catch (e) { note('no answer (' + (e && e.name) + ')'); throw new Error('there is no connection'); }
+  if (Date.now() - from > 5000 || (!r.ok && r.status !== 404)) note(r.status);
   if (!r.ok && !(opt.ok || []).includes(r.status)) {
     const e = new Error(r.status === 401 ? 'the key is wrong or was cancelled' : r.status === 404 ? 'it is not in the library' :
       r.status === 403 || r.status === 429 ? 'the library is busy, try again in a few minutes' : 'the library said no (' + r.status + ')');
@@ -1958,7 +1960,7 @@ class Engine {
     this.add(Math.floor(heldMs / 8));
     if (heldMs >= tile.hold - 150) this.add(50);
   }
-  miss(lane, now, cost, hurt = cost === MISS_COST ? 16 : 10) {
+  miss(lane, now, cost, hurt = cost === MISS_COST ? 16 : 10) { if (this.notes) this.notes.push([Math.round(now), lane, cost]);
     this.misses++; this.score = Math.max(0, this.score - cost); this.note(now); this.combo = 0; this.cleanHits = 0;
     this.life = Math.max(0, this.life - hurt);      // a missed tile costs 16, a wrong tap 10, a tile a bomb killed 5 (they come in fours), one of an Extreme 2 (there are dozens)
     if (now < this.boostUntil) this.boostUntil = now;
@@ -2569,7 +2571,7 @@ function frame() {
   const beat = performance.now(), own = ctx.currentTime; if (!p.stood || p.stood.own !== own || beat - p.stood.seen > 300) p.stood = { own, at: p.stood && p.stood.own === own ? p.stood.at + (beat - p.stood.seen) : beat, seen: beat }; else p.stood.seen = beat;
   if (beat - p.stood.at > 800) { soundMend(p); return; }
   const now = songNow(), e = p.engine;
-  keepPace(p, performance.now());
+  keepPace(p, performance.now()); if (!p.eye) diagFrame(p, beat, now);
   e.update(now); if (p.ghost) ghostStep(p, now);
   if (p.duel && p.duel.battle) { wheelStep(p, now); potStep(p, now); callTick(p, p, now); }
   // A short buzz on a mistake: a tile that slipped past, or a wrong tap.
@@ -3000,6 +3002,83 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
   g.globalAlpha = 1;
 }
 
+// ---------------------------------------------------------------- the diagnostic log
+// What this phone did and showed, so a problem can be looked into afterwards: screens, buttons, messages, errors, links between phones,
+// and every touch of the last few songs. It is kept on the phone and goes to the private library, logs/<player>/<phone>.json(.gz), one
+// file a phone, only while no song or match is going. Never in it: the library key, what is typed, and anyone's internet address.
+const DIAG_LINES = 1500, DIAG_RUNS = 5, DIAG_TOUCH = 12000, DIAG_REST = 4 * 60000, DIAG_SOON = 30000;
+let diagLines = stored('diag', []), diagRuns = stored('diagRuns', []), diagRun = null, diagSame = '', diagKept = 0, diagFresh = false, diagNew = false, diagUrgent = false, diagSent = 0, diagSending = false;
+const diagClean = v => String(v == null ? '' : v).replace(/<[^>]*>/g, ' ').replace(/(key=|bearer\s+)[^\s&"']+/gi, '$1(hidden)').replace(/gh[a-z]_\w+|github_pat_\w+/g, '(hidden)').replace(/\s+/g, ' ').trim();
+/** One line of the log. urgent: something went wrong, so it is sent sooner. The same line again and again is only counted. */
+function diag(kind, what, urgent) {
+  try {
+    const text = diagClean(what && typeof what === 'object' ? JSON.stringify(what) : what).slice(0, 400), last = diagLines[diagLines.length - 1];
+    if (diagSame === kind + text && last) { last[3] = (last[3] || 1) + 1; last[4] = Date.now(); } else { diagLines.push([Date.now(), kind, text]); diagSame = kind + text; if (diagLines.length > DIAG_LINES + 200) diagLines = diagLines.slice(-DIAG_LINES); }
+    diagFresh = true; if (urgent) diagUrgent = true;
+  } catch (e) {}
+}
+function diagKeep() { if (!diagFresh) return; diagKept = Date.now(); keep('diag', diagLines.slice(-DIAG_LINES)); if (diagNew) { diagNew = false; keep('diagRuns', diagRuns); } }
+/** The ways a phone said it can be reached, by kind only: never the addresses themselves. */
+function linkKinds(desc) {
+  const n = {}; for (const c of ((desc && desc.sdp) || '').match(/a=candidate:.*/g) || []) { const w = c.split(' '), ip = w[4] || '', k = w[7] + (/\.local$/.test(ip) ? ' hidden' : ip.includes(':') ? ' v6' : ' v4'); n[k] = (n[k] || 0) + 1; }
+  return Object.entries(n).map(([k, v]) => k + ' x' + v).join(', ') || 'none';
+}
+/** A link to another phone, watched for the log. */
+function newLink(name) {
+  const pc = new RTCPeerConnection(ICE), from = Date.now();
+  pc.addEventListener('iceconnectionstatechange', () => { const s = pc.iceConnectionState; diag('link', name + ' ' + s + ' after ' + (Date.now() - from) + ' ms' + (s === 'checking' || s === 'failed' ? ' · here: ' + linkKinds(pc.localDescription) + ' · there: ' + linkKinds(pc.remoteDescription) : ''), s === 'failed');
+    if (s === 'connected') setTimeout(() => pc.getStats().then(all => all.forEach(r => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') { const a = all.get(r.localCandidateId) || {}, b = all.get(r.remoteCandidateId) || {}; diag('link', name + ' goes ' + a.candidateType + ' to ' + b.candidateType + ', there and back ' + Math.round((r.currentRoundTripTime || 0) * 1000) + ' ms'); } })).catch(() => {}), 1500); });
+  return pc;
+}
+/** What is noted of the song being played. t: touches, [song ms, 1 down / 0 up / 2 taken away by the phone, finger, how many fingers were down, x and y in % of the screen, ms late, what it did
+ *  (1 hit, 0 wrong, 2 something else)], one after the other. m: mistakes [song ms, column, cost]. gaps: stutters [song ms, ms]. lost: touches the phone reported but never passed on as a tap. */
+const diagOf = p => p.log || (p.log = { t: [], m: [], gaps: [], hex: [], lost: [], frames: 0, from: performance.now(), last: 0, downs: 0, starts: 0, on: new Set(), was: 2 });
+function diagFrame(p, beat, now) { const L = diagOf(p); L.frames++; if (L.last && beat - L.last > 50 && L.gaps.length < 300) L.gaps.push([Math.round(now), Math.round(beat - L.last)]); L.last = beat; diagRun = p; if (!p.engine.notes) p.engine.notes = L.m; }
+function diagTouch(p, ev, kind) {
+  const L = diagOf(p); if (kind === 1) { L.on.add(ev.pointerId); L.downs++; } else if (!L.on.delete(ev.pointerId)) return;
+  if (L.t.length < DIAG_TOUCH) { const late = Math.round(performance.now() - ev.timeStamp); L.t.push(Math.round(songNow()), kind, ev.pointerId % 1000, L.on.size, Math.round(100 * ev.clientX / W), Math.round(100 * ev.clientY / H), Math.max(-1, Math.min(9999, late)), L.was); } L.was = 2;
+}
+for (const [type, kind] of [['pointerdown', 1], ['pointerup', 0], ['pointercancel', 2]]) addEventListener(type, ev => { const p = play; if (p && p.source && !p.over && !p.eye && ev.target === canvas) try { diagTouch(p, ev, kind); } catch (e) {} });
+// A finger the phone reports as a touch, but not as a tap: that is one the game never hears of.
+canvas.addEventListener('touchstart', ev => { const p = play; if (!p || !p.source || p.over || p.eye) return; const L = diagOf(p), n = ev.changedTouches.length; L.starts += n; setTimeout(() => { if (L.starts > L.downs) { if (L.lost.length < 100) L.lost.push([Math.round(songNow()), L.starts - L.downs]); L.downs = L.starts; } }, 60); }, { passive: true });
+/** The song is over, or was left: what was noted of it joins the log. */
+function diagDone() {
+  const p = diagRun; if (!p || (play === p && !p.over)) return; diagRun = null;
+  try {
+    const L = diagOf(p), s = duelStats(p), d = p.duel, ran = Math.max(1, L.last - L.from);
+    diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.diff, rate: p.rate, how: p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
+      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), w: W, h: H, line: p.line, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost });
+    diagNew = true; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
+    diag('song', p.song.title + ' ' + p.diff + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches', d && !d.bot);
+  } catch (e) { diag('error', 'the log of a song: ' + e); }
+}
+async function diagSend() {
+  if (diagSending || !diagFresh || play || room || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() - diagSent < (diagUrgent ? DIAG_SOON : DIAG_REST)) return;
+  diagSending = true; diagSent = Date.now(); const hurry = diagUrgent; diagFresh = diagUrgent = false;
+  try {
+    if (!localStorage.diagPhone) localStorage.diagPhone = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    let bytes = textBytes(JSON.stringify({ who: localStorage.who, v: VERSION, at: Date.now(), phone, app: matchMedia('(display-mode: standalone)').matches || !!navigator.standalone, agent: navigator.userAgent, set: prefs, lines: diagLines.slice(-DIAG_LINES), runs: diagRuns })), end = '.json';
+    if (window.CompressionStream) { bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); end += '.gz'; }
+    const path = 'logs/' + me() + '/' + localStorage.diagPhone + end, had = stored('diagSha', {});
+    let sha = await putFile(path, bytes, had.path === path ? had.sha : undefined);
+    if (!sha) { const now = (await tree())[path]; sha = await putFile(path, bytes, now); }
+    keep('diagSha', { path, sha });
+  } catch (e) { diagFresh = true; diagUrgent = diagUrgent || hurry; } finally { diagSending = false; }
+}
+/** The log listens: buttons, errors, coming and going. */
+function diagStart() {
+  const old = diagLines[diagLines.length - 1]; if (old && old[1] !== 'away' && Date.now() - (old[4] || old[0]) < 86400000) diag('note', 'the last time ended without a goodbye (closed at once, crashed or reloaded)');
+  diag('open', { version: VERSION, app: matchMedia('(display-mode: standalone)').matches || !!navigator.standalone, screen: innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio, net: navigator.connection ? (navigator.connection.type || '') + ' ' + (navigator.connection.effectiveType || '') : '', online: navigator.onLine });
+  document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('button,a,input,select,label,[role=button],[data-id]'); if (b) diag('button', (b.id ? '#' + b.id + ' ' : '') + (/^(INPUT|SELECT)$/.test(b.tagName) ? '' : (b.getAttribute('aria-label') || b.textContent || '').slice(0, 60))); }, true);
+  addEventListener('error', ev => diag('error', ev.message ? ev.message + ' at line ' + ev.lineno + ':' + ev.colno + ' ' + ((ev.error && ev.error.stack) || '').split('\n').slice(1, 4).join(' < ') : 'something did not load', true));
+  addEventListener('unhandledrejection', ev => { const r = ev.reason || {}; diag('error', 'promise: ' + (r.message || r) + ' ' + (r.stack || '').split('\n').slice(1, 4).join(' < '), true); });
+  document.addEventListener('visibilitychange', () => { diag(document.hidden ? 'away' : 'back', play ? 'during a song' : ''); if (document.hidden) diagKeep(); });
+  addEventListener('pagehide', () => { diag('away', 'closed'); diagKeep(); });
+  for (const type of ['online', 'offline']) addEventListener(type, () => diag('net', type)); if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', () => diag('net', 'now ' + (navigator.connection.type || '') + ' ' + (navigator.connection.effectiveType || '')));
+  for (const id of ['homeNote', 'linkNote', 'pushNote', 'roomBody', 'shade']) { const at = $(id); if (at) new MutationObserver(() => { if (play && play.source && !play.over && !play.paused) return; const text = at.innerText || ''; if (text.trim()) diag('sees', text.slice(0, 300)); }).observe(at, { childList: true, characterData: true, subtree: id !== 'shade' }); }
+  setInterval(() => { diagDone(); if (play && play.source && !play.over) return; if (Date.now() - diagKept > 10000) diagKeep(); diagSend(); }, 2000);
+}
+
 // ---------------------------------------------------------------- touch
 let safeTop = 0, safeBot = 0;
 const laneOf = x => laneAt(x, openOf(play, songNow()))[0];
@@ -3026,7 +3105,7 @@ canvas.addEventListener('pointerdown', ev => {
   const now = touchTime(ev), e = p.engine;      // judged by when the finger landed
   const flip = flipOf(p, songNow()), at = ev.clientX - swayOf(p, songNow()), x = flip < 0 ? W - at : at, lane = laneOf(x);
   const hit = tapAt(p, ev.pointerId, x, now) || (Math.abs(flip) < 0.96 && tapAt(p, ev.pointerId, W - x, now));      // while a mirror is turning the board over, a tap counts for either side
-  if (!hit && now > -600) e.wrongTap(lane, now);
+  if (!hit && now > -600) e.wrongTap(lane, now); diagOf(p).was = hit ? 1 : 0;
 });
 canvas.addEventListener('pointermove', ev => {
   const p = play; if (!p || p.paused || p.over) return;
@@ -3737,6 +3816,23 @@ function showPerm() {
     else $('permMoveNote').textContent = iPhone() ? 'The iPhone said no, and Cobra Keys cannot be used without it. Close Cobra Keys completely, open it again and choose Allow.' : 'Motion is blocked for Cobra Keys on this phone, and Cobra Keys cannot be used without it. Open the site settings (the icon next to the address), turn on Motion sensors there, and tap Allow motion again.';
     paint(); };
 }
+// An iPhone puts every notification it is sent on the screen, even over the game, and a page cannot stop that. So it says when a song
+// is going, push/busy/<player>/<phone>.json with how long is left, and the helper holds that phone's notifications until then.
+// (Other phones show none while the game is in front, and the popups of the game itself wait for the end of the song too.)
+const hushed = { p: null, since: 0, until: 0, sha: null, path: '', busy: false };
+async function hushSay(ms, last) {
+  if (hushed.busy) return; hushed.busy = true; const path = localStorage.pushOn ? localStorage.pushOn.replace('push/subs/', 'push/busy/') : ''; if (path !== hushed.path) { hushed.path = path; hushed.sha = null; }
+  try {
+    if (!path) return; hushed.until = ms ? Date.now() + ms : 0; const body = sha => JSON.stringify({ message: 'Cobra Keys: ' + path, branch: 'main', content: b64(textBytes(JSON.stringify({ for: Math.round(ms), at: Date.now() }))), sha: sha || undefined });
+    for (let turn = 0; turn < 4; turn++) { const r = await gh('/contents/' + path, { method: 'PUT', keepalive: !!last, ok: [409, 422], body: body(hushed.sha) }); if (r.ok) { hushed.sha = (await r.json()).content.sha; return; } await new Promise(ok => setTimeout(ok, 300 + 400 * turn)); hushed.sha = (await tree())[path] || null; }
+  } catch (e) {} finally { hushed.busy = false; }
+}
+function hushStep(last) {
+  const p = play, on = p && p.source && !p.over && !p.paused && !document.hidden && p.totalMs > 0 && iPhone() && pushIsOn() && !!localStorage.pushOn && !!signedIn();
+  if (on) { if (hushed.p !== p) { hushed.p = p; hushed.since = Date.now(); } if (hushed.until < Date.now() && Date.now() - hushed.since > 3000) { const ms = (p.totalMs - songNow()) / (p.rate || 1); if (ms > 5000) hushSay(ms + 4000); } }      // not for one started and dropped at once
+  else { hushed.p = null; if (hushed.until > Date.now() + 6000) hushSay(0, last === true); }      // left early: the phone can be told things again
+}
+setInterval(hushStep, 1000); document.addEventListener('visibilitychange', () => hushStep(true));
 // Tapping a notification opens the 1v1 screen.
 const fromNote = () => { if (signedIn() && !play && !duelLoading && !$('room').classList.contains('on')) enterDuels(); };
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.open === '1v1') fromNote(); if (ev.data && ev.data.news) duelWatch(true); });
@@ -3912,13 +4008,13 @@ async function roomTick() {
     else {
       r.note = ''; if (!r.bothAt) r.bothAt = now;
       if (r.host) {
-        if (!r.pc) { r.pc = new RTCPeerConnection(ICE); roomWire(r, r.pc.createDataChannel('duel')); r.n = now.toString(36);
+        if (!r.pc) { r.pc = newLink('match'); roomWire(r, r.pc.createDataChannel('duel')); r.n = now.toString(36);
           await r.pc.setLocalDescription(await r.pc.createOffer()); await gathered(r.pc); r.offerAt = Date.now(); await roomWrite(r, { ready: r.mine.ready, here: r.mine.here, offer: r.pc.localDescription.sdp, n: r.n }); }
         else if (!r.answered && r.theirs.answer && r.theirs.n === r.n) { r.answered = true; r.answerAt = now; await r.pc.setRemoteDescription({ type: 'answer', sdp: r.theirs.answer }); }
         else if (!r.answered && now - r.offerAt > 25000) await away();
         else if (r.answered && now - r.answerAt > 15000) { await roomWrite(r, { ...r.mine, go: r.n }); roomStart(r, false); }      // both are here, but the phones cannot reach each other directly
       } else {
-        if (r.theirs.offer && r.theirs.n !== r.n) { roomClose(r); r.bothAt = now; r.n = r.theirs.n; r.pc = new RTCPeerConnection(ICE); r.pc.ondatachannel = ev => roomWire(r, ev.channel);
+        if (r.theirs.offer && r.theirs.n !== r.n) { roomClose(r); r.bothAt = now; r.n = r.theirs.n; r.pc = newLink('match'); r.pc.ondatachannel = ev => roomWire(r, ev.channel);
           await r.pc.setRemoteDescription({ type: 'offer', sdp: r.theirs.offer }); await r.pc.setLocalDescription(await r.pc.createAnswer()); await gathered(r.pc);
           await roomWrite(r, { ready: r.mine.ready, here: r.mine.here, answer: r.pc.localDescription.sdp, n: r.n }); }
         else if (r.theirs.go && r.theirs.go === r.n) roomStart(r, false);
@@ -3937,7 +4033,7 @@ function duelWire(d, early) {
 }
 /** Both are ready and here: the match begins. [live]: the phones are linked directly. */
 async function roomStart(r, live) {
-  if (r.started) return; r.started = true; clearInterval(r.timer); room = null; readyOn.delete(r.d.dir);
+  if (r.started) return; r.started = true; diag('match', { against: r.oppName, song: r.d.invite.title, key: r.d.invite.key, mode: r.d.invite.mode, live, waited: Date.now() - (r.bothAt || Date.now()) }, !live); if (!live && r.pc) diag('link', 'no live link · here: ' + linkKinds(r.pc.localDescription) + ' · there: ' + linkKinds(r.pc.remoteDescription) + ' · ' + r.pc.iceConnectionState, true); clearInterval(r.timer); room = null; readyOn.delete(r.d.dir);
   const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
   const d = duelLoading = { dir: r.d.dir, opp: r.opp, oppName: r.oppName, host: r.host, live, ch: r.ch, pc: r.pc, mineSha: r.mineSha, theirsSha: r.theirsSha, song: r.d.invite.song, title: r.d.invite.title, key: r.d.invite.key, battle: isBattle(r.d), arms: armsOf(r.d.invite.attacks), count: r.d.invite.count, potato: isBattle(r.d) && r.d.invite.potato === true,
     me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(r.opp) };
@@ -3959,7 +4055,7 @@ setInterval(() => {
 /** A match that ends before its song began is called off: nothing is won, lost or written down, and the invite stays. [mine]: it was this phone that dropped out. */
 function duelOff(d, mine, why) {
   if (d.party) return partyOff(d, mine, why);
-  if (d.off || d.ended || d.bot) return; d.off = d.ended = true; if (duelLoading === d) duelLoading = null;
+  if (d.off || d.ended || d.bot) return; diag('match', 'called off: ' + (why || (mine ? 'left here' : 'left there')), true); d.off = d.ended = true; if (duelLoading === d) duelLoading = null;
   clearInterval(d.beat); clearInterval(d.alive); clearTimeout(d.wait);
   const m = { left: 1, early: 1 }; if (mine && d.live) { try { d.ch.send(JSON.stringify(m)); } catch (e) {} }
   if (!d.re) gh('/contents/' + duelPath(d, me()), { method: 'PUT', keepalive: true, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify(mine && !d.live ? { result: m } : {}))), sha: d.mineSha || undefined }) }).catch(() => {});      // this player's ready goes too
@@ -4213,6 +4309,7 @@ function stockTap(p, x, y, now) {
 }
 /** An attack came in: it runs at once, with nothing said about it. */
 function battleHit(p, kind, n, pick, from = 0) {
+  if (p.source) diagOf(p).hex.push([Math.round(songNow()), String(kind).slice(0, 14) + (pick ? ' ' + String(pick).slice(0, 14) : '')]);
   const d = p.duel, A = Object.prototype.hasOwnProperty.call(ATTACKS, kind) && ATTACKS[kind];
   if (A && !p.source) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from); }, 500); return; }      // this phone's song has not started yet
   // Should the one before still be running (it can start a little late), this one waits for its end.
@@ -4585,7 +4682,7 @@ function duelSend(m) {
  *  that could itself reach the library. */
 function duelCut() {
   const p = play, d = p && p.duel; if (!d || d.ended || !d.live) return;
-  d.live = false; d.cut = true; d.lastAt = Date.now();
+  diag('match', 'the link was lost in the middle of the match; last heard ' + (Date.now() - d.lastAt) + ' ms ago', true); d.live = false; d.cut = true; d.lastAt = Date.now();
   if (d.me.state !== 'playing') { duelSend({ [d.me.state]: 1, r: d.me.stats }); clearTimeout(d.wait); d.wait = setTimeout(duelEnd, 25000); }
 }
 /** Before the song starts: each phone says when it has the song ready, and they start together. Says whether the match is still on. */
@@ -4853,7 +4950,7 @@ async function partyTick(r) {
     if (r.host) {
       if (!r.n) {
         const n = r.n = now.toString(36), offers = {};
-        await Promise.all(r.others.map(async o => { const pc = o.pc = new RTCPeerConnection(ICE); o.open = o.answered = false; partyWire(r, o, pc.createDataChannel('party')); await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); offers[o.who] = pc.localDescription.sdp; }));
+        await Promise.all(r.others.map(async o => { const pc = o.pc = newLink('match'); o.open = o.answered = false; partyWire(r, o, pc.createDataChannel('party')); await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); offers[o.who] = pc.localDescription.sdp; }));
         if (on() && r.n === n && r.ready) { r.offerAt = Date.now(); await roomWrite(r, { ready: r.mine.ready, here: r.mine.here, offers, n }); }
       } else for (const o of r.others) {
         if (!o.answered && o.doc.answer && o.doc.n === r.n) { o.answered = true; o.answerAt = now; await o.pc.setRemoteDescription({ type: 'answer', sdp: o.doc.answer }); }
@@ -4862,14 +4959,14 @@ async function partyTick(r) {
           r.ready = false; readyOn.delete(r.d.dir); roomClose(r); r.note = 'Your phone and the phone of ' + o.name + ' could not link up, and a 1v1v1 needs that. Try again with all of you on Wi-Fi, or let someone else send the invite.'; await roomWrite(r, { nolink: o.who }).catch(() => {}); break; }
       }
     } else if (h.doc.offers && h.doc.offers[me()] && h.doc.n !== r.n) {
-      roomClose(r); r.bothAt = now; r.n = h.doc.n; const pc = h.pc = new RTCPeerConnection(ICE); pc.ondatachannel = ev => partyWire(r, h, ev.channel);
+      roomClose(r); r.bothAt = now; r.n = h.doc.n; const pc = h.pc = newLink('match'); pc.ondatachannel = ev => partyWire(r, h, ev.channel);
       await pc.setRemoteDescription({ type: 'offer', sdp: h.doc.offers[me()] }); await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc);
       if (on() && r.ready) await roomWrite(r, { ready: r.mine.ready, here: r.mine.here, answer: pc.localDescription.sdp, n: r.n });
     } else if (!h.doc.offers && now - r.bothAt > 25000) await away(h);
   } catch (e) {} finally { r.busy = false; if (room === r) { roomSay(); roomSoon(r); } }
 }
 async function partyStart(r) {
-  if (r.started) return; r.started = true; clearInterval(r.timer); room = null; readyOn.delete(r.d.dir);
+  if (r.started) return; r.started = true; diag('match', { '1v1v1': (r.others || []).map(o => o.name || o.who), song: r.d.invite.title, key: r.d.invite.key, mode: r.d.invite.mode }); clearInterval(r.timer); room = null; readyOn.delete(r.d.dir);
   const v = r.d.invite, who = partySeats(r.d), links = {}; for (const o of r.others) if (o.ch) links[who.indexOf(o.who)] = { ch: o.ch, pc: o.pc, early: o.early };
   const d = duelLoading = partyMatch({ dir: r.d.dir, who, names: who.map(w => partyName(r.d, w)), seat: who.indexOf(me()), links, mineSha: r.mineSha, song: v.song, title: v.title, key: v.key, battle: isBattle(r.d), arms: armsOf(v.attacks), count: v.count, potato: isBattle(r.d) && v.potato === true });
   if (d.off) { duelLoading = null; return; } const song = (await allSongs()).find(x => x.id === v.song); if (d.off) return;
@@ -5025,12 +5122,12 @@ function partyRelayed(d, over) { if (d.relay && (over || !d.seats.some(s => s.li
 function partyHide(leaving) { const p = play, d = p && p.duel; if (d && d.party && !d.ended && d.begun && d.me.state === 'dead' && (d.host || leaving) && d.seats.some(s => s.link)) partyQuit(p, d, true); }
 // The two guests also link their phones to each other, before the match begins and by way of the host: so the match goes on when the host leaves.
 function sideWire(d, side, ch) { side.ch = ch; side.early = []; ch.onmessage = ev => { let x = null; if (String(ev.data).startsWith('{"v"')) try { x = JSON.parse(ev.data); } catch (e) { return; } if (x) partyHear(d, x); else side.early.push(ev.data); }; }
-async function sideAsk(d) { try { const pc = new RTCPeerConnection(ICE), side = d.side = { pc }; sideWire(d, side, pc.createDataChannel('side')); await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); if (!d.closed) partySend(d, { sig: { offer: pc.localDescription.sdp } }, 2); } catch (e) {} }
+async function sideAsk(d) { try { const pc = newLink('match'), side = d.side = { pc }; sideWire(d, side, pc.createDataChannel('side')); await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); if (!d.closed) partySend(d, { sig: { offer: pc.localDescription.sdp } }, 2); } catch (e) {} }
 async function sideHear(d, m) {
   try {
     if (m.answer && d.side) return await d.side.pc.setRemoteDescription({ type: 'answer', sdp: m.answer });
     if (!m.offer) return; if (d.side) try { d.side.pc.close(); } catch (e) {}
-    const pc = new RTCPeerConnection(ICE), side = d.side = { pc }; pc.ondatachannel = ev => sideWire(d, side, ev.channel);
+    const pc = newLink('match'), side = d.side = { pc }; pc.ondatachannel = ev => sideWire(d, side, ev.channel);
     await pc.setRemoteDescription({ type: 'offer', sdp: m.offer }); await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc); if (!d.closed) partySend(d, { sig: { answer: pc.localDescription.sdp } }, 1);
   } catch (e) {}
 }
@@ -5980,6 +6077,7 @@ async function learnPhone() {
   phone = out; keep('phone', phone);
 }
 setTimeout(() => { if (!play && !document.hidden) learnPhone(); }, 2500);
+diagStart();
 for (const id of ['home', 'settings', 'signin', 'sheet']) { const v = document.createElement('div'); v.className = 'ver'; v.textContent = 'Version ' + VERSION; $(id).appendChild(v); }
 boot();
 lookForUpdate();

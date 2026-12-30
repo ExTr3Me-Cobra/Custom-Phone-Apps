@@ -795,6 +795,7 @@ class Job:
         self.result = None
         self.folder = home() / 'songs' / key
         self.started = time.time()
+        self.detail = ''            # what really went wrong, for the diagnostic log
 
     def say(self, message, progress=None):
         self.message, self.progress = message, progress
@@ -875,6 +876,7 @@ def run(job: Job):
                 raise
             except Exception as e:  # noqa: BLE001 - the details are for this PC's log, not for the phone
                 log('clip failed:', job.clip, '|', str(e)[:300])
+                job.detail = str(e)
                 raise RuntimeError('That link could not be fetched. It may be private, removed or blocked right now')
         elif job.video:
             job.say('Looking at the YouTube link')
@@ -923,6 +925,7 @@ def worker():
             traceback.print_exc()
             text = str(e) or type(e).__name__
             text = re.sub(r'^ERROR: (\[[^\]]+\] )?[\w-]+: ', '', text)
+            job.detail = job.detail or str(e) or type(e).__name__
             job.state, job.error, job.message = 'error', text[:300], text[:300]
             log('failed:', job.title, '|', text[:300])
             shutil.rmtree(job.folder, ignore_errors=True)
@@ -1391,6 +1394,14 @@ def handle_stems(reqid: str, doc: dict, tell, finish):
     finish('done', 'The instruments are in your library.')
 
 
+def plain_detail(text: str) -> str:
+    """What went wrong, without this PC's folders, internet addresses or keys."""
+    text = str(text).replace(str(home()), '~').replace(str(Path.home()), '~')
+    text = re.sub(r'gh[a-z]_\w+|github_pat_\w+', '(hidden)', text)
+    text = re.sub(r'\b\d{1,3}(?:\.\d{1,3}){3}\b|(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F:]*', '(address)', text)
+    return re.sub(r'\s+', ' ', text).strip()[:600]
+
+
 def handle_request(reqid: str, sha):
     """One request from a phone, start to finish. Raises GitHubError when GitHub got in the way
     (the request is then left where it is and tried again)."""
@@ -1401,6 +1412,8 @@ def handle_request(reqid: str, sha):
         doc = {'state': state, 'message': message, 'songs': songs, 'at': now_ms()}
         if error:
             doc['error'] = error
+        if known.get('detail'):                 # never shown in the game: it is there to look into problems with
+            doc['detail'] = known['detail']
         new = gh_write(path, json.dumps(doc).encode('utf-8'), f'{reqid}: {state}', replace=True, sha=known['sha'])
         known['sha'] = new if isinstance(new, str) else None
 
@@ -1444,6 +1457,8 @@ def handle_request(reqid: str, sha):
             time.sleep(0.5)
         if job.state != 'done' or not job.result:
             failed.append(f'{job.title} ({job.error or "it took too long"})')
+            if job.detail:
+                known['detail'] = (known.get('detail', '') + plain_detail(job.detail) + ' ')[:1500]
             continue
         if not many:
             tell('working', 'Saving to your library')
@@ -1711,6 +1726,10 @@ def check_mailbox(threads: bool = True) -> float:
                 raise
             except Exception as e:  # noqa: BLE001 - tidying must never stop the mailbox
                 log('looking for deleted songs failed:', type(e).__name__, str(e)[:120])
+        try:
+            send_held()                         # what waited for a song to end
+        except Exception as e:  # noqa: BLE001
+            log('held notifications failed:', type(e).__name__, str(e)[:120])
         if _CLEAN['next'] is not None and time.time() >= _CLEAN['next']:
             _CLEAN['next'] = time.time() + 600      # should it not work out: again in ten minutes
             try:
@@ -1831,13 +1850,19 @@ def deliver(sub: dict, payload: dict, key_file: str) -> int:
         session.close()
 
 
-def push_to(who: str, title: str, body: str, tag: str) -> int:
-    """Tells every phone of a player. Never raises. Returns how many phones took it."""
+def push_to(who: str, title: str, body: str, tag: str, only: str | None = None) -> int:
+    """Tells every phone of a player ([only]: just that one). Never raises. Returns how many phones took it."""
     keys = push_keys()
     if not keys:
         return 0
     sent = 0
     for name, sub in list(_PUSH['subs'].get(who, {}).items()):
+        if only is not None and name != only:
+            continue
+        if _PUSH.setdefault('busy', {}).get((who, name), (None, 0))[1] > time.time():     # in the middle of a song: it is told afterwards
+            _PUSH.setdefault('held', {})[(who, name, tag)] = (title, body)
+            log('notification for', who, 'waits until their song is over')
+            continue
         try:
             code = deliver(sub, {'title': title, 'body': body, 'tag': tag, 'open': '1v1'}, keys[0])
         except Exception as e:  # noqa: BLE001
@@ -1855,6 +1880,44 @@ def push_to(who: str, title: str, body: str, tag: str) -> int:
             log('a notification was turned away:', code)
     log('notification for', who, '-', title, '- phones told:', sent)
     return sent
+
+
+SONG_MOST = 20 * 60        # no song keeps a phone quiet for longer than this
+
+
+def read_busy():
+    """Which phones are in the middle of a song (push/busy/<player>/<phone>.json: {"for": ms left, "at": when it was said})."""
+    old, now = _PUSH.setdefault('busy', {}), {}
+    for who in gh_dir('push/busy')[1]:
+        if not PLAYER.fullmatch(who):
+            continue
+        for name, sha in gh_dir('push/busy/' + who)[0].items():
+            was = old.get((who, name))
+            if was and was[0] == sha:
+                now[(who, name)] = was
+                continue
+            doc = gh_read(f'push/busy/{who}/{name}')[0]
+            left = doc.get('for') if isinstance(doc, dict) else 0
+            said = doc.get('at') if isinstance(doc, dict) else 0
+            left = min(SONG_MOST, left / 1000) if isinstance(left, (int, float)) and left > 0 else 0
+            if not isinstance(said, (int, float)) or said / 1000 + left < time.time() - 120:
+                left = 0                        # from an earlier day (two minutes: clocks differ a little)
+            now[(who, name)] = (sha, time.time() + left if left else 0)
+    _PUSH['busy'] = now
+
+
+def send_held():
+    """Notifications that waited for a song to end go out now, unless the 1v1 they are about is gone."""
+    held = _PUSH.setdefault('held', {})
+    for key in list(held):
+        who, name, tag = key
+        if _PUSH.setdefault('busy', {}).get((who, name), (None, 0))[1] > time.time():
+            continue
+        title, body = held.pop(key)
+        about = tag[len('duel-'):] if tag.startswith('duel-') else None
+        state = _PUSH['state'] or {}
+        if about is None or 'duels/' + about in state or 'parties/' + about in state:
+            push_to(who, title, body, tag, only=name)
 
 
 def check_push(top: list):
@@ -1881,6 +1944,7 @@ def check_push(top: list):
                 if isinstance(doc, dict) and push_address_ok(doc.get('endpoint')) and isinstance(doc.get('keys'), dict):
                     docs[sha] = doc
                     subs.setdefault(who, {})[name] = {'endpoint': doc['endpoint'], 'keys': {'p256dh': str(doc['keys'].get('p256dh', '')), 'auth': str(doc['keys'].get('auth', ''))}}
+        read_busy()
         _PUSH.update(subs=subs, sub_docs=docs, subs_tree=folders['push'])
     check_challenges(folders)
     # The 1v1s. The first look after starting only notes what is there: nothing from before is announced.

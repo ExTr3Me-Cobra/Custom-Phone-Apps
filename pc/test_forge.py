@@ -1396,9 +1396,43 @@ SUB = {'endpoint': 'https://fcm.googleapis.com/fcm/send/abc', 'keys': {'p256dh':
 def pushes(hub, monkeypatch):
     sent = []
     monkeypatch.setattr(forge, 'push_keys', hub.real_push_keys)
-    forge._PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={})
+    forge._PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={}, busy={}, held={})
     monkeypatch.setattr(forge, 'deliver', lambda sub, payload, key: (sent.append((sub['endpoint'], payload['title'], payload['body'])), 201)[1])
     return sent
+
+
+def test_a_phone_in_a_song_is_told_afterwards(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    hub.put('push/subs/puffy/tablet.json', {**SUB, 'endpoint': 'https://fcm.googleapis.com/fcm/send/tablet'})
+    hub.put('push/busy/puffy/phone1.json', {'for': 100000, 'at': time.time() * 1000})
+    forge.check_mailbox(threads=False)
+    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
+    hub.put('duels/cobra.puffy.gone123/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Gone', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert [p[0][-6:] for p in pushes] == ['tablet', 'tablet']                 # the phone that is not in a song hears at once
+    hub.files.pop('duels/cobra.puffy.gone123/invite.json')                      # taken back during the song
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 2
+    hub.put('push/busy/puffy/phone1.json', {'for': 0, 'at': time.time() * 1000})        # the song was left early
+    forge.check_mailbox(threads=False)
+    forge.check_mailbox(threads=False)
+    assert pushes[2:] == [(SUB['endpoint'], 'Cobra invited you to a 1v1', 'Fuel \u00b7 Hard')]
+    # The song simply runs out: nothing more is written, and the time says so.
+    hub.put('push/busy/puffy/phone1.json', {'for': 60000, 'at': time.time() * 1000})
+    hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 5})
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 4 and pushes[3][0].endswith('tablet')
+    real = time.time
+    monkeypatch.setattr(forge.time, 'time', lambda: real() + 61)
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 5 and pushes[4][0] == SUB['endpoint'] and 'is ready' in pushes[4][1]
+    # One left behind from long ago keeps nobody quiet.
+    monkeypatch.setattr(forge.time, 'time', real)
+    hub.put('push/busy/puffy/phone1.json', {'for': 90000, 'at': (real() - 9000) * 1000})
+    hub.put('duels/cobra.puffy.new1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'New', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 7
 
 
 def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, monkeypatch):
