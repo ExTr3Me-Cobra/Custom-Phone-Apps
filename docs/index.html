@@ -585,7 +585,7 @@
   <div class="dim">A missed tile or a wrong tap makes the music dip and go dull for a moment, with a soft thud.</div>
   </div>
   <div class="set">
-  <label id="fullRow"><input type="checkbox" id="full" style="width:auto;margin-right:8px">Full screen while playing</label>
+  <label id="fullRow"><input type="checkbox" id="full" style="width:auto;margin-right:8px">Full screen</label>
   <div class="dim">Lets phones with a 120 Hz screen draw songs at up to 120 pictures a second. Off uses less battery.</div>
   </div>
   <div class="set">
@@ -705,7 +705,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, or for a Profile Highlight { proud, slot, other }
-const show = id => { if (!$(id).classList.contains('on')) diag('screen', id); if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); if (id !== 'game' && id !== 'room') fastOff();
+const show = id => { if (!$(id).classList.contains('on')) diag('screen', id); if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
   document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud));
   for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.bounty ? 'Pick a crown to put a bounty on' : picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.party ? (picking.climb ? 'Speed Climb ' : picking.battle ? 'Battle ' : '') + 'Free-For-All' : picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT', 'EXTREME'];      // Easy is only used by the tutorial
@@ -739,7 +739,7 @@ const prefs = {
   get barThick() { return Math.max(1, Math.min(24, +(localStorage.barThick || 12))); }, set barThick(v) { localStorage.barThick = v; },     // the gold bar and the purple ones, in pixels
   get sides() { return localStorage.barSides === '1'; }, set sides(v) { localStorage.barSides = v ? '1' : '0'; },      // they are caught by pressing both of their ends at once, not by a jerk
   get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
-  get full() { return localStorage.full !== '0'; }, set full(v) { localStorage.full = v ? '1' : '0'; },      // full screen while playing, for 120 pictures a second (see fastOn)
+  get full() { return localStorage.full !== '0'; }, set full(v) { localStorage.full = v ? '1' : '0'; },      // full screen, for 120 pictures a second (see fastOn)
   get duck() { return localStorage.duck !== '0'; }, set duck(v) { localStorage.duck = v ? '1' : '0'; },      // on unless switched off
 };
 
@@ -898,7 +898,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 246;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 247;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3328,21 +3328,22 @@ function boostColor(clock, tileT, deep) {
   return hsv(88 + x, 0.8, deep ? 0.78 : 1);
 }
 // Browsers on Android hold a page to 60 pictures a second on a 120 Hz screen, but for the moments a finger drags. They let go of that for a page that
-// fills the whole screen and has a canvas in it, which they take for a game. So the game goes full screen as a song starts, stays so from one try to the
-// next, and leaves it on the way back to the menus. A browser only allows it right after a touch: for a match that is the touch that readies up, where the
-// game's own canvas is not in sight yet, hence the tiny one (fastC). A phone that gets no faster by it is left alone for three days, then tried again.
+// fills the whole screen and has a canvas in it, which they take for a game. So the whole app goes full screen at the first touch and stays so, as the browser
+// says how to leave it each time it is entered. (It only allows it right after a touch.) In the menus the game's own canvas is not in sight, hence the tiny one (fastC).
+// Once something has ended it, the back button above all, it waits for the next song. Never on an iPhone or iPad. A phone that gets no faster by it is left alone for three days, then tried again.
 const fastCan = () => /Android/.test(navigator.userAgent) && !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
-const fast = { on: false, slow: 0 }, isFull = () => !!document.fullscreenElement;
+const fast = { on: false, slow: 0, held: false, tap: 0 }, isFull = () => !!document.fullscreenElement;
 function fastOn() {
   if (isFull() || !fastCan() || !prefs.full || Date.now() < +(localStorage.fastNo || 0)) return; fast.slow = 0;
   try { Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); } catch (e) {}
 }
 function fastOff() { if (!fast.on) return; fast.on = false; try { if (isFull()) Promise.resolve(document.exitFullscreen()).catch(() => {}); } catch (e) {} }
 document.addEventListener('fullscreenchange', () => {
-  const on = (document.querySelector('.screen.on') || {}).id, here = on === 'game' || on === 'room'; if (isFull()) { fast.on = true; if (!here) fastOff(); return; }
-  if (!fast.on) return; fast.on = false;
-  if (here && !document.hidden) dispatchEvent(new PopStateEvent('popstate'));      // the back button: the browser kept it for itself to leave the full screen, so the game does here what it always does at back
+  if (isFull()) { fast.on = true; fast.held = false; return; }
+  if (!fast.on) return; fast.on = false; fast.held = true;
+  if (!document.hidden && document.hasFocus() && Date.now() - fast.tap > 700) dispatchEvent(new PopStateEvent('popstate'));      // the back button: the browser kept it for itself to leave the full screen, so the app does here what it always does at back. (Right after a touch it was not that button, but a window of the phone's own that opened)
 });
+addEventListener('click', ev => { fast.tap = Date.now(); if (isFull() || fast.held || $('signin').classList.contains('on') || (ev.target.closest && ev.target.closest('input, textarea, select, label, a'))) return; setTimeout(() => { if (!fast.held) fastOn(); }, 0); }, true);      // after the touch has done its own work
 /** What the last seconds of a song in full screen say about this phone: how fast it can go, or that it gains nothing. */
 function fastSeen(fps) {
   if (!fast.on) return; const top = phone.hzMax || 60;
@@ -6728,7 +6729,7 @@ $('faceChange').onclick = () => showFace(false);
 if (!navigator.vibrate) $('buzzRow').closest('.set').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
 if (!fastCan()) $('fullRow').closest('.set').style.display = 'none';
-$('full').checked = prefs.full; $('full').onchange = ev => { prefs.full = ev.target.checked; localStorage.removeItem('fastNo'); };
+$('full').checked = prefs.full; $('full').onchange = ev => { prefs.full = ev.target.checked; localStorage.removeItem('fastNo'); if (prefs.full) fastOn(); else fastOff(); };
 $('duck').checked = prefs.duck; $('duck').onchange = ev => { prefs.duck = ev.target.checked; };
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
