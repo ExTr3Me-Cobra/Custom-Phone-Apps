@@ -191,6 +191,9 @@
   #eyeBar { position: absolute; left: 8px; right: 8px; top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 152px); z-index: 2; display: flex; justify-content: center; align-items: center; gap: 8px; pointer-events: none; } #eyeBar[hidden] { display: none; }
   #eyeWho { display: flex; align-items: center; gap: 7px; height: 32px; box-sizing: border-box; padding: 0 12px 0 4px; border-radius: 16px; background: rgba(0,0,0,.72); font-size: 13px; white-space: nowrap; } #eyeWho img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; } #eyeWho b { display: inline-block; max-width: 84px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   #eyeBar button { pointer-events: auto; width: auto; margin: 0; } #eyeBar button[hidden] { display: none; } #eyeNext { height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; background: rgba(0,0,0,.72); color: #fff; border: 1.5px solid rgba(255,255,255,.55); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #eyeFire { position: absolute; left: 50%; top: 50%; width: 158px; height: 158px; margin: -79px 0 0 -79px; padding: 0 12px; z-index: 2; border-radius: 50%; border: 5px solid #ffd9d9; background: radial-gradient(circle at 38% 28%, #ff7a7a, #e01020 48%, #8d0010); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; box-shadow: 0 9px 0 #5c000a, 0 14px 30px rgba(0,0,0,.6); touch-action: manipulation; } #eyeFire[hidden], #eyeSlots[hidden] { display: none; } #eyeFire:disabled { filter: grayscale(.75) brightness(.7); opacity: 1; }
+  #eyeFire img { width: 44px; height: 44px; } #eyeFire b { font-size: 21px; letter-spacing: 1px; } #eyeFire small { font-size: 12px; max-width: 124px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #eyeSlots { position: absolute; left: 50%; transform: translateX(-50%); width: auto; margin: 0; padding: 12px 24px; bottom: calc(env(safe-area-inset-bottom, 0px) + 58px); z-index: 2; border-radius: 26px; background: #ffd23c; color: #3a2a00; font-weight: 800; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,.6); }
   #eyeOut { position: absolute; right: 0; top: -138px; width: 44px !important; height: 44px; padding: 0; border-radius: 50%; background: none; }
   #shade { position: absolute; inset: 0; background: rgba(10,15,12,.97); display: none; flex-direction: column; align-items: center;
     justify-content: center; padding: 28px; text-align: center; gap: 8px; overflow-y: auto; }
@@ -590,7 +593,7 @@
     <div id="lineSetSlide"><label style="display:block;margin:12px 0 2px">Thickness: <span id="lineSetV"></span></label><input type="range" id="lineSetThick" min="1" max="12" step="1"></div>
   </div>
   <button id="lineDone" hidden style="position:absolute;left:16px;right:16px;width:auto;margin:0;box-shadow:0 0 0 6px #0b120e;bottom:calc(16px + var(--safe-bottom, env(safe-area-inset-bottom)));z-index:3">Done</button>
-  <div id="eyeBar" hidden><div id="eyeWho"></div><button id="eyeNext"></button><button id="eyeOut" aria-label="Pause"></button></div>
+  <div id="eyeBar" hidden><div id="eyeWho"></div><button id="eyeNext"></button><button id="eyeOut" aria-label="Pause"></button></div><button id="eyeFire" hidden></button><button id="eyeSlots" hidden>Back to slots</button>
   <div id="shade"></div>
   <div id="slots" hidden><div class="reels"><div class="reel"><i></i></div><div class="reel"><i></i></div><div class="reel"><i></i></div></div><div class="said"></div><button>Spin</button></div>
   <div id="gameFire" class="fireMark"></div>
@@ -792,7 +795,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 221;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 222;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -5315,6 +5318,12 @@ function partyWait(p, d, why) {
 }
 /** Out of a 1v1v1, at the slot machine. In a battle three of a kind is that power up, to use on someone who still plays; in the other modes it is only for fun. */
 const BET_ODDS = 1 / 10, BET_FROM = ATK_MOST * 2;      // BET_FROM: these attacks are numbered from here, after every one that can be earned in play
+/** Uses the power up [kind] on seat [i]. */
+function betUse(p, d, i, kind) {
+  const bet = p.bet, s = d.seats[i]; if (d.ended || play !== p || !bet || !bet.stock.includes(kind) || s.state !== 'playing' || bet.n > 99 || performance.now() < (bet.cools[i] || 0)) return false;
+  bet.stock.splice(bet.stock.indexOf(kind), 1); const pick = kind === 'roulette' ? spun() : null, cool = (pick ? WHEEL + WHEEL_REST : 0) + coolMs(pick || kind, 1); partySend(d, { atk: kind, n: bet.n++, ...(pick ? { pick } : {}) }, i);
+  bet.cools[i] = performance.now() + cool; bet.sent = ATTACKS[kind].name + ' sent to ' + s.name; bet.sentAt = Date.now(); if (!bet.stock.includes(kind)) bet.pick = bet.stock[0] || null; diag('gamble', { used: kind, on: s.name, ...(pick ? { pick } : {}) }); if (navigator.vibrate) navigator.vibrate(35); return true;
+}
 function partyBet(p, d) {
   if (d.ended || d.me.state !== 'dead') return; const real = d.battle, bet = p.bet = p.bet || { stock: [], cools: {}, n: BET_FROM, pick: null }, on = () => d.seats.filter(s => s !== d.me && s.state === 'playing');
   if (!on().length) return partyWait(p, d);
@@ -5325,9 +5334,6 @@ function partyBet(p, d) {
   if (!bet.mode) { const kinds = [...new Set(d.arms && d.arms.length ? d.arms : Object.keys(ATTACKS))], can = kinds.length; for (const no of ['cross', 'dash', 'cross']) if (kinds.length < 3 && !kinds.includes(no)) kinds.push(no);
     bet.mode = { kinds, can, odds: BET_ODDS, say: 'Spin to win a power up', won: kind => { if (d.ended || play !== p) return ''; for (let k = 0; k < (ATTACKS[kind].uses || 1); k++) bet.stock.push(kind); if (!bet.pick) bet.pick = kind; diag('gamble', { won: kind }); draw(); return ATTACKS[kind].name.toUpperCase() + ' earned!'; } }; }
   slots.show($('betAt'), bet.mode, 0); let was = '';
-  const use = i => { const s = d.seats[i], kind = bet.pick; if (d.ended || play !== p || !kind || s.state !== 'playing' || bet.n > 99 || performance.now() < (bet.cools[i] || 0)) return;
-    bet.stock.splice(bet.stock.indexOf(kind), 1); const pick = kind === 'roulette' ? spun() : null, cool = (pick ? WHEEL + WHEEL_REST : 0) + coolMs(pick || kind, 1); partySend(d, { atk: kind, n: bet.n++, ...(pick ? { pick } : {}) }, i);
-    bet.cools[i] = performance.now() + cool; bet.sent = ATTACKS[kind].name + ' sent to ' + s.name; bet.sentAt = Date.now(); if (!bet.stock.includes(kind)) bet.pick = bet.stock[0] || null; diag('gamble', { used: kind, on: s.name, ...(pick ? { pick } : {}) }); if (navigator.vibrate) navigator.vibrate(35); draw(); };
   const draw = () => {
     if (!$('won') || d.ended) return; const wait = i => Math.ceil(((bet.cools[i] || 0) - performance.now()) / 1000), kinds = [...new Set(bet.stock)], name = bet.pick && ATTACKS[bet.pick].name;
     const say = bet.sent && Date.now() - bet.sentAt < 3000 ? bet.sent : name ? 'Use ' + name + ' on' : 'What you win shows up here', now = JSON.stringify([say, bet.stock, bet.pick, on().map(s => [s.i, wait(s.i) > 0 ? wait(s.i) : 0])]); if (now === was) return; was = now;
@@ -5335,7 +5341,7 @@ function partyBet(p, d) {
     $('aimAt').innerHTML = on().map(s => `<button data-i="${s.i}" ${!bet.pick || wait(s.i) > 0 ? 'disabled' : ''}>${esc(s.name)}${wait(s.i) > 0 ? ' · ' + wait(s.i) + 's' : ''}</button>`).join('');
   };
   $('won').onclick = ev => { const b = ev.target.closest('button'); if (b) { bet.pick = b.dataset.k; bet.sentAt = 0; draw(); } };
-  $('aimAt').onclick = ev => { const b = ev.target.closest('button'); if (b && !b.disabled) use(+b.dataset.i); };
+  $('aimAt').onclick = ev => { const b = ev.target.closest('button'); if (!b || b.disabled || !bet.pick) return; const i = +b.dataset.i; if (bet.blind && bet.blind[i]) { betUse(p, d, i, bet.pick); draw(); } else eyeOpen(p, d, i, bet.pick); };      // the attack goes off from the view of their game; blind: who could not be shown is hit from here
   const mine = $('won'), timer = setInterval(() => { if (!mine.isConnected || d.ended || play !== p) return clearInterval(timer); if (!on().length) { clearInterval(timer); return partyWait(p, d); } draw(); }, 250); draw();
 }
 function partyNow(d) { const box = $('partyNow'); if (!box || d.me.state === 'playing') return; const at = partyPlaces(d);
@@ -5542,20 +5548,26 @@ function eyePack(p, q) {
   q.toldAt = clock; return v;
 }
 const EYE_REST = [0, 0, 0, 0, 0, null, 0, 0, 0, 0, 0, null, -1];
-/** Starts watching seat [i]. */
-function eyeOpen(p, d, i) {
-  const s = d.seats[i], back = why => { eyeShut(p, d); partyWait(p, d, why); }; if (d.ended || p.eye && p.eye.i === i) return; if (!s || s.state !== 'playing') return partyWait(p, d);
-  const old = p.eye; if (old) partySend(d, { eye: 0 }, old.i);
-  const w = p.eye = { i, s, queue: [], fingers: [], down: new Map(), newest: null, low: 1e9, lowAt: 0, heard: performance.now(), sound: !!(old && old.sound), on: false };
+/** Starts watching seat [i]. [fire]: a power up won at the slot machine, which goes off when the red button is pressed; the way back then leads to the machine. */
+function eyeOpen(p, d, i, fire) {
+  const s = d.seats[i], old = p.eye, slots = !!(fire || old && old.slots), away = why => { if (!slots) return partyWait(p, d, why); if (why) { p.bet.sent = why; p.bet.sentAt = Date.now() + 2000; } partyBet(p, d); }, back = why => { eyeShut(p, d); away(why); }; if (d.ended || old && old.i === i) return; if (!s || s.state !== 'playing') return away();
+  if (old) partySend(d, { eye: 0 }, old.i);
+  const w = p.eye = { i, s, slots, fire: fire || old && old.fire || null, queue: [], fingers: [], down: new Map(), newest: null, low: 1e9, lowAt: 0, heard: performance.now(), sound: !!(old && old.sound), on: false };
   const duel = Object.create(d); Object.assign(duel, { seat: i, me: Object.assign(Object.create(s), { score: s.score }), shownAt: null, note: '' });
   const v = w.v = { watch: true, duel, tiles: new Map(), hex: null }; for (const k of ['song', 'diff', 'rate', 'climb', 'keySize', 'beats', 'bar', 'theme', 'approach', 'line', 'totalMs']) v[k] = p[k];
   v.engine = new Engine([], p.keySize, p.rate, p.diff === 'EXTREME'); v.bursts = []; v.seen = 0; v.stock = [];
   partySend(d, { eye: 2, sd: 1 }, i); clearInterval(p.eyeBeat);
   p.eyeBeat = setInterval(() => { if (play !== p || p.eye !== w || d.ended) return eyeShut(p, d); if (ctx.state !== 'running') Promise.resolve(ctx.resume()).catch(() => {});
     if (s.state !== 'playing') { const o = d.seats.find(o => o !== d.me && o !== s && o.state === 'playing'); return o ? eyeOpen(p, d, o.i) : back(); }
-    if (performance.now() - w.heard > 6000) return back(w.on ? 'The view of ' + s.name + ' was lost.' : s.name + ' could not be shown. They may need the newest version of the game.');
+    eyeAim(p, d); if (performance.now() - w.heard > 6000) { if (slots && !w.on) (p.bet.blind = p.bet.blind || {})[i] = true; return back(w.on ? 'The view of ' + s.name + ' was lost.' : s.name + ' could not be shown. They may need the newest version of the game.'); }
     partySend(d, { eye: 1, sd: 1 }, i); }, 1000);
-  shade(`<h2>Spectate</h2><div class="dim">Getting the view of ${esc(s.name)}</div>`);
+  shade(`<h2>Spectate</h2><div class="dim">Getting the view of ${esc(s.name)}</div>${slots ? '<button class="line" id="eyeBack">Back to slots</button>' : ''}`); if (slots) $('eyeBack').onclick = () => back(); eyeAim(p, d);
+}
+/** The red button over the game that is watched, for as long as there is a power up to send, and the way back to the slot machine. */
+function eyeAim(p, d) {
+  const w = p.eye, on = !!(w && w.on && w.slots), armed = on && !!w.fire, b = $('eyeFire'); $('eyeSlots').hidden = !on; if (!armed) { b.hidden = true; return; }
+  const wait = Math.ceil(((p.bet.cools[w.i] || 0) - performance.now()) / 1000); b.disabled = wait > 0; b.innerHTML = `<img src="${signOf(w.fire)}" alt=""><b>${wait > 0 ? 'WAIT ' + wait : 'LAUNCH'}</b><small>${esc(ATTACKS[w.fire].name)}</small>`; b.hidden = false;
+  b.onclick = () => { if (p.eye !== w || !w.fire || !betUse(p, d, w.i, w.fire)) return; w.fire = null; b.hidden = true; }; $('eyeSlots').onclick = () => { if (p.eye !== w) return; eyeShut(p, d); partyBet(p, d); };
 }
 /** The pause button while watching: the match goes on, and leaving here leaves it altogether. */
 function eyePause(p, d) {
@@ -5563,7 +5575,7 @@ function eyePause(p, d) {
   shade(`<h2>Leave the match?</h2><div class="dim">You are watching ${esc(p.eye.s.name)}. The others play on without you.</div><button id="go">Keep watching</button><button class="line" id="eyeStop">See the standings</button><button class="line" id="quit" style="color:#ff6b6b">Leave the match</button>`);
   $('go').onclick = () => shade(null); $('eyeStop').onclick = () => { eyeShut(p, d); partyWait(p, d); }; $('quit').onclick = () => partyQuit(p, d, true);
 }
-function eyeShut(p, d) { const w = p.eye; clearInterval(p.eyeBeat); if (!w) return; p.eye = null; $('eyeBar').hidden = true; if (!d.ended) partySend(d, { eye: 0 }, w.i); if (play === p) stopSound(); }
+function eyeShut(p, d) { const w = p.eye; clearInterval(p.eyeBeat); if (!w) return; p.eye = null; $('eyeBar').hidden = $('eyeFire').hidden = $('eyeSlots').hidden = true; if (!d.ended) partySend(d, { eye: 0 }, w.i); if (play === p) stopSound(); }
 /** Where the song of the match is now. The same as songNow, but it does not move when this phone's own song is set back for watching: the bots of the match go by this one. */
 const matchNow = p => songNow() + (p.liveAt == null ? 0 : (p.startAt - p.liveAt) * 1000 * p.rate);
 /** The song's clock is set so that this phone shows, and plays, what came in a moment ago; and the music starts from there. */
@@ -5578,7 +5590,7 @@ function eyeHear(p, d, from, v) {
 }
 function eyeBar(p, d) {
   const w = p.eye, o = d.seats.find(o => o !== d.me && o !== w.s && o.state === 'playing'), bar = $('eyeBar'); bar.hidden = false; $('eyeWho').innerHTML = `<img src="${faceOf(w.s.who)}" alt=""><span>Watching <b>${esc(w.s.name)}</b></span>`;
-  $('eyeNext').hidden = !o; if (o) { $('eyeNext').textContent = 'Switch to ' + o.name; $('eyeNext').onclick = () => eyeOpen(p, d, o.i); } $('eyeOut').onclick = () => eyePause(p, d);
+  $('eyeNext').hidden = !o; if (o) { $('eyeNext').textContent = 'Switch to ' + o.name; $('eyeNext').onclick = () => eyeOpen(p, d, o.i); } $('eyeOut').onclick = () => eyePause(p, d); eyeAim(p, d);
 }
 function eyeFrame(p, w) {
   const now = Math.min(songNow(), w.newest + 80), clock = performance.now(), v = w.v; while (w.queue.length && w.queue[0].t <= now) eyeTake(v, w.queue.shift(), now, clock);
