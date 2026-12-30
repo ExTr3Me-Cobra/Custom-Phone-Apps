@@ -88,6 +88,13 @@
   .mode b { display: block; font-size: 19px; color: #ffb37a; } .mode small { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; color: #d9b9a4; line-height: 1.35; }
   .mode.battle { border-color: #b04dff; background: linear-gradient(135deg, #2c0a45, #150520); } .mode.battle b { color: #dcaaff; } .mode.battle small { color: #c3aed3; }
   .mode.climb { border-color: #ff3d5a; background: linear-gradient(100deg, #123a22, #3d3208 50%, #450d16); } .mode.climb b { color: #ffe27a; } .mode.climb small { color: #e2d3b4; }
+  #modes3 { display: flex; gap: 8px; margin: 2px 0 14px; } #sheet.picking #modes3 { display: none; }
+  #modes3 button { flex: 1 1 0; min-width: 0; margin: 0; padding: 13px 2px; border: 2px solid #ff8a3c; border-radius: 14px; background: linear-gradient(135deg, #3a1505, #1d0b04); color: #ffb37a; font-size: 14px; font-weight: 800; line-height: 1.1; white-space: nowrap; opacity: .5; }
+  #modes3 [data-mode="battle"] { border-color: #b04dff; background: linear-gradient(135deg, #2c0a45, #150520); color: #dcaaff; }
+  #modes3 [data-mode="climb"] { border-color: #ff3d5a; background: linear-gradient(100deg, #123a22, #3d3208 50%, #450d16); color: #ffe27a; }
+  @media (max-width: 350px) { #modes3 { gap: 6px; } #modes3 button { font-size: 12px; } }
+  #modes3 button.on { opacity: 1; box-shadow: 0 0 14px rgba(255,138,60,.5); } #modes3 [data-mode="battle"].on { box-shadow: 0 0 14px rgba(176,77,255,.6); } #modes3 [data-mode="climb"].on { box-shadow: 0 0 14px rgba(255,61,90,.55); }
+  #rate:disabled { opacity: 1; color: #ffe27a; border-color: #5a4a1c; }
   .mode:disabled { border-color: #3a3f3c; background: #151a17; opacity: .55; } .mode:disabled b { color: #8a938e; } .mode:disabled small { color: #6f7873; }
   .rank b small { display: block; font-size: 12px; font-weight: 500; color: #9fb0a7; overflow: hidden; text-overflow: ellipsis; }
   #armsAll { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
@@ -227,6 +234,7 @@
   #slots button { margin: 0; height: 46px; padding: 0; background: #ffd23c; color: #3a2a00; font-weight: 800; font-size: 17px; }
   #slots button:disabled { opacity: .55; }
   #slots.two .onearm { padding: 6px 6px 7px; border-radius: 18px; } #slots.two .reels { gap: 4px; padding: 5px; } #slots.two .said { font-size: 12px; } #slots.two button { height: 54px; }
+  @media (max-width: 365px) { #slots.two { --cell: 31px; gap: 8px; width: calc(100vw - 32px); margin-left: calc(50% - 50vw + 16px); margin-right: calc(50% - 50vw + 16px); } }
   .onearm.won { animation: slotwin .28s linear 6 alternate; } @keyframes slotwin { to { border-color: #fff; box-shadow: 0 0 44px #ffd23c; } }
   #shade:has(.endTop) { padding-top: calc(env(safe-area-inset-top, 0px) + 74px); justify-content: safe center; }
   /* after a run against a ghost: everything, with its three buttons, on one screen */
@@ -254,7 +262,7 @@
   .stats div b { display: block; font-size: 22px; }
   .stats div { font-size: 13px; color: #9fb5a8; } .stats div b { color: #fff; }
   label { display: block; margin-top: 16px; font-weight: 600; }
-  input[type=range] { width: 100%; accent-color: #2ee66b; }
+  input[type=range] { width: 100%; margin-left: 0; margin-right: 0; accent-color: #2ee66b; }
   .gold { color: #f5d547; font-weight: 700; }
   /* Settings: each setting sits in its own outlined box. */
   .set { flex: none; border: 1px solid #2c4034; border-radius: 14px; padding: 12px; margin-top: 12px; background: #0e1612; }
@@ -349,13 +357,14 @@
   .payLogo { width: 54px; height: 54px; margin: 0 auto 8px; border-radius: 14px; display: flex; align-items: center; justify-content: center; } .payTo { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 16px; } .payTo a, .payTo span { display: flex; align-items: center; gap: 7px; padding: 9px 12px; border-radius: 11px; color: #fff; font-weight: 700; font-size: 14px; text-decoration: none; }
   .breaking .chains { visibility: hidden; }
   .bArt { position: relative; flex: none; width: 52px; height: 52px; border-radius: 12px; overflow: hidden; } .bArt img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  #bountyBody { border-radius: 14px; overflow: hidden; } #bountyBody .stat { background: rgba(7,26,14,.82); } #bounty.paid #bountyBody .stat { background: rgba(32,8,8,.82); } #bountyWorth { text-align: center; margin: 18px 0 16px; } #bountyWorth .price { font-size: 46px; padding: 6px 22px; border-radius: 18px; }
-  #autoReset { position: relative; z-index: 1; width: 100%; display: flex; align-items: center; gap: 13px; text-align: left; padding: 13px 15px; margin: 14px 0; min-height: 76px; border-radius: 18px; color: #2a1a00; background: linear-gradient(135deg, #b8860b 0%, #f3c64b 28%, #fff0b0 46%, #e3ab25 62%, #a8740a 100%); border: 3px solid #fbe08a; box-shadow: 0 0 0 4px rgba(0,0,0,.55), 0 0 22px rgba(227,171,37,.55); }
+  #bountyBody { flex: none; border-radius: 14px; overflow: hidden; } #bountyBody .stat { background: rgba(7,26,14,.82); } #bounty.paid #bountyBody .stat { background: rgba(32,8,8,.82); } #bountyWorth { text-align: center; margin: 18px 0 16px; } #bountyWorth .price { font-size: 46px; padding: 6px 22px; border-radius: 18px; }
+  #autoReset { flex: none; position: relative; z-index: 1; width: 100%; display: flex; align-items: center; gap: 13px; text-align: left; padding: 13px 15px; margin: 14px 0; min-height: 76px; border-radius: 18px; color: #2a1a00; background: linear-gradient(135deg, #b8860b 0%, #f3c64b 28%, #fff0b0 46%, #e3ab25 62%, #a8740a 100%); border: 3px solid #fbe08a; box-shadow: 0 0 0 4px rgba(0,0,0,.55), 0 0 22px rgba(227,171,37,.55); }
   #autoReset svg { flex: none; } #autoReset .say { flex: 1; min-width: 0; } #autoReset b { display: block; font-size: 21px; font-weight: 800; line-height: 1.15; } #autoReset small { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; line-height: 1.3; color: #3b2600; font-weight: 600; }
   #autoReset .flip { flex: none; position: relative; width: 62px; height: 36px; border-radius: 18px; background: #6e5a2c; transition: background .18s; } #autoReset .flip::after { content: ''; position: absolute; left: 4px; top: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .18s; }
   #autoReset.on { border-color: #fff; box-shadow: 0 0 0 4px rgba(0,0,0,.55), 0 0 34px rgba(255,200,60,.95); } #autoReset.on .flip { background: #0f7a35; } #autoReset.on .flip::after { transform: translateX(26px); }
   #autoReset { background: none; border-color: transparent !important; } #autoReset > :not(canvas) { opacity: 0; } #autoReset canvas { inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); border-radius: 18px; pointer-events: none; }      /* what is seen is a picture (autoPaint): Samsung's browser paints over the colours of a page, but not of a picture */
   .bountyEye { width: 100%; margin: 6px 0 2px; padding: 9px 12px; min-height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 14px; background: #0b2415; color: #7dffac; border: 1.5px solid #35e07a; }
+  .bountyEye svg { flex: none; } @media (max-width: 350px) { .bountyEye { font-size: 12px; padding: 9px 6px; gap: 6px; } }
   .bountyEye.paid { background: #2a0d0d; color: #ffb0a8; border-color: #c23a33; }
   .bCard { width: 100%; box-sizing: border-box; margin: 10px 0 0; padding: 12px 14px; border-radius: 16px; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 15px; font-weight: 600; } .bCard > div:first-child { flex: 1; min-width: 0; } .bCard b { display: block; color: #fff; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bCard .price { font-size: 21px; }
   #bountySet, .wallet { border: 2px solid #1f9a50 !important; background: linear-gradient(160deg, #0d2e1a, #0a1a10) !important; } #bountySet > label { color: #5cf39a; }
@@ -368,7 +377,7 @@
   @keyframes coinOut { 0% { transform: translate(0,0) scale(.3) rotateY(0); opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(var(--x), var(--y)) scale(1.25) rotateY(900deg); opacity: 0; } }
   #loot .in { position: relative; z-index: 2; width: 100%; max-width: 350px; } #loot h2 { margin: 10px 0 0; font-size: 33px; font-weight: 900; line-height: 1.05; letter-spacing: 1px; text-transform: uppercase; text-shadow: 0 0 6px #04331a, 0 3px 0 #04331a, 0 0 26px rgba(150,255,120,.9); animation: slam .7s cubic-bezier(.2,1.6,.35,1) both; }
   #loot .sum { font-size: 92px; font-weight: 900; line-height: 1.12; color: #fdfff2; -webkit-text-stroke: 3px #06401d; paint-order: stroke fill; text-shadow: 0 0 34px #b6ff5a, 0 6px 0 #0a5a2b; animation: sumBeat .75s ease-in-out .5s infinite alternate; font-variant-numeric: tabular-nums; white-space: nowrap; } @keyframes sumBeat { to { transform: scale(1.1) rotate(1.5deg); } }
-  #loot .me { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; border: 4px solid #d5ff8f; box-shadow: 0 0 30px #b6ff5a; background: #1c2a22; } #loot .txt { font-size: 16px; font-weight: 600; line-height: 1.45; text-shadow: 0 0 4px #021006, 0 0 4px #021006, 0 1px 10px #021006; } #loot button { margin-top: 16px; } #loot button.line { background: rgba(3,36,18,.75); }
+  #loot .me { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; border: 4px solid #d5ff8f; box-shadow: 0 0 30px #b6ff5a; background: #1c2a22; } #loot .txt { font-size: 16px; font-weight: 600; line-height: 1.45; text-shadow: 0 0 4px #021006, 0 0 4px #021006, 0 1px 10px #021006; } #loot button { margin-top: 16px; } #loot button.line { background: none; }
   #cheer { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.78); display: none; align-items: center; justify-content: center; padding: 24px; overflow: hidden; }
   #cheer.on { display: flex; animation: dimIn .3s both; }
   @keyframes dimIn { from { background: rgba(0,0,0,0); } }
@@ -409,7 +418,7 @@
   #cheer .arrow { position: absolute; bottom: -40px; z-index: 2; color: #9cf23a; font-size: 26px; font-weight: 900; animation: soar linear infinite; }
   @keyframes soar { to { transform: translateY(-115vh); opacity: .2; } }
   #cheer.mine h2 { color: #2ee66b; animation: titleUp .6s .4s both, pulseG 1.2s ease-in-out 1s infinite; }
-  @keyframes titleUp { from { transform: translateY(30px); opacity: 0; letter-spacing: 8px; } }
+  @keyframes titleUp { from { transform: translateY(30px); opacity: 0; } }
   @keyframes pulseG { 50% { text-shadow: 0 0 18px rgba(46,230,107,.9); } }
   #cheer.mine .face { animation: hop .8s ease-in-out .7s infinite; }
   @keyframes hop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-12px); } }
@@ -534,6 +543,7 @@
 </div>
 <div id="sheet" class="screen">
   <div class="top"><button class="plain" id="sheetBack">Back</button><button class="plain" id="remove">Delete</button></div>
+  <div id="modes3" role="tablist"><button role="tab" data-mode="">Traditional</button><button role="tab" data-mode="battle">Battle</button><button role="tab" data-mode="climb">Speed Climb</button></div>
   <h1 id="sheetTitle"></h1>
   <div style="display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0"><div class="dim" id="sheetArtist"></div>
   <div class="dim" id="sheetGenre" style="margin-top:6px"></div></div><button id="ghostBtn" title="Play against a ghost"></button></div>
@@ -555,9 +565,9 @@
   <div class="top"><button class="plain" id="bountyBack">Back</button></div>
   <div id="bountyBills" class="bills"></div>
   <div id="bountyHead"></div>
-  <div id="bountyBody"></div>
-  <button id="autoReset" style="display:none"></button>
   <div id="bountyGo"></div>
+  <button id="autoReset" style="display:none"></button>
+  <div id="bountyBody"></div>
 </div>
 
 <div id="settings" class="screen">
@@ -631,11 +641,8 @@
   <div class="dim">The songs you played last stay on this phone and work without internet. Older ones stay in your list with your scores, and download again when you pick them.</div>
   <button class="line" id="keepSet" style="margin-top:10px"></button>
   </div>
-  <div class="set">
-  <label style="margin-top:18px">Levels</label>
-  <div class="dim">Levels are saved and never change by themselves. After an update that changes how levels are made, this makes every song's levels afresh and clears all best scores.</div>
-  <button class="line" id="rebuildAll" style="margin-top:10px">Rebuild all songs</button>
-  <div id="devBox" style="display:none;margin-top:18px">
+  <div class="set" id="devBox" style="display:none">
+  <div>
   <label>Experiment</label>
   <div class="dim">Accurate levels: your PC splits a song into its instruments, a level is made for each one, and they are put together into one. The result is added as a second, red copy of the song that only you see. With this on, adding a song asks Fast or Accurate, and every song's page has a button to make its Accurate copy.</div>
   <button class="line" id="devSet" style="margin-top:10px;border-color:#ff4a4a;color:#ff8d8d"></button>
@@ -674,7 +681,7 @@
 
 <div id="perm" class="screen">
   <h2 style="margin:26px 0 6px">Before you play</h2>
-  <div class="dim" style="line-height:1.4">Two taps and you are ready.</div>
+  <div class="dim" style="line-height:1.4">Allow what is below and you are ready.</div>
   <div class="set" id="permPushRow"><label>Notifications</label><div class="dim">So you hear about 1v1 invites, and when the other player is ready.</div><button id="permPush" style="margin-top:8px">Allow notifications</button><div class="dim" id="permPushNote" style="margin-top:6px;color:#ffb37a;line-height:1.4"></div></div>
   <div class="set" id="permMoveRow"><label>Motion</label><div class="dim">For the gold bar: it is caught with a quick jerk of the phone.</div><button id="permMove" style="margin-top:8px">Allow motion</button><div class="dim" id="permMoveNote" style="margin-top:6px;color:#ffb37a;line-height:1.4"></div></div>
 </div>
@@ -927,7 +934,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 283;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 284;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1171,7 +1178,7 @@ const crowned = (lead, size) => `<span class="who" title="${esc(lead.name || lea
 /** Who wears a song's crown on the main list: the player whose best scores on all its difficulties add up to the most. */
 function topOf(id) {
   const sums = {}, of = board[id] || {};
-  for (const k in of) if (!/^EASY/.test(k)) for (const o of of[k]) { const at = sums[o.who] = sums[o.who] || { who: o.who, name: o.name, score: 0 }; at.score += o.score; }
+  for (const k in of) if (MAIN_KEY(k)) for (const o of of[k]) { const at = sums[o.who] = sums[o.who] || { who: o.who, name: o.name, score: 0 }; at.score += o.score; }
   let top = null; for (const who in sums) if (!top || sums[who].score > top.score) top = sums[who];
   return top;
 }
@@ -1624,6 +1631,13 @@ async function wipeSend() {
 /** Scores made at 1.5x speed before tiles there were worth 1.5x: brought up to the new worth, once per device.
  *  [files]: the score files in the library, already brought up. A score here that equals the library's was learnt from it and is left. */
 const FAST_KEY = /@1\.5$/;
+// A song alone comes in three modes, each with scores of its own: Traditional (HARD, HARD@1.5), Battle (HARD@battle, HARD@battle@1.5) and Speed Climb (NORMAL@climb).
+// MAIN_KEY: the scores that count on the main screen and the leaderboards, which are the Traditional ones only. Battle and Speed Climb have their places on the song's own page.
+const MAIN_KEY = k => !/^EASY/.test(k) && !/@(battle|climb)/.test(k);
+let songMode = null;      // the mode picked on a song's page: { id, mode }. A song opened from a list starts on Traditional
+const modeFor = song => songMode && song && songMode.id === song.id ? songMode.mode : '';
+/** What a score is kept under. */
+const keyOf = (diff, mode, fast) => mode === 'climb' ? CLIMB : diff + (mode === 'battle' ? '@battle' : '') + (fast ? '@1.5' : '');
 async function liftFast(files) {
   if (localStorage.liftedFast) return;
   for (const x of await allSongs()) { const ks = Object.keys(x.best || {}).filter(k => FAST_KEY.test(k)); if (!ks.length) continue;
@@ -1663,7 +1677,7 @@ async function sync(old = 0) {
     try { await wipeSend(); } catch (e) {}
     const all = [];      // what this phone has to save of its own goes out together, further down
     try { await people(t, all); } catch (e) {}
-    try { await bountiesRead(t); await bountyCheck(); if (Object.keys(bountyOut).length) { await bountyFlush(); if (['home', 'bounty', 'bounties'].some(id => $(id).classList.contains('on'))) lootShow(); } } catch (e) {}
+    try { await bountiesRead(await tree()); await bountyCheck(); if (Object.keys(bountyOut).length) { await bountyFlush(); if (['home', 'bounty', 'bounties'].some(id => $(id).classList.contains('on'))) lootShow(); } } catch (e) {}
     try { await wonSend(await tree()); } catch (e) {}
     try { await duelsRead(t); } catch (e) {}
     pushKeep(t).catch(() => {});
@@ -1697,14 +1711,15 @@ async function songsGet(t, wanted) {
   const drawn = far.map(m => m.id + (farNotes[m.id] || '') + failed.has(m.id)).join();
   if ($('home').classList.contains('on') && !busy && (!wanted && syncing !== 'songs' || drawn !== farDrawn)) await listSongs();
   farDrawn = drawn; let got = false;
-  for (const m of far.slice().sort((a, b) => (b.id === wanted) - (a.id === wanted))) {
+  const onBounty = x => bountiesOn() && bounties.some(b => b.song === x.id && !b.off && !b.win);      // the song of an open bounty comes before the rest
+  for (const m of far.slice().sort((a, b) => (b.id === wanted) - (a.id === wanted) || onBounty(b) - onBounty(a))) {
     const own = !busy; if ((!own && m.id !== wanted) || play || duelLoading || failed.has(m.id) || making(m)) continue;
     if (own) busy = true;
     farNow = m.id; farSay('Downloading');
     try { await getFar(m, !own); far = far.filter(x => x.id !== m.id); got = true; delete farTries[m.id]; }
     catch (e) { failed.add(m.id); if (farNever(m, e)) continue; const n = farTries[m.id] = (farTries[m.id] || 0) + 1; setTimeout(() => failed.delete(m.id), Math.min(600000, 10000 * 2 ** n)); }      // tried again by itself, less and less often
     finally { delete farNotes[m.id]; farNow = null; if (own) busy = false; }
-    if ($('home').classList.contains('on')) { await listSongs(); if (own) say(''); }
+    if ($('home').classList.contains('on')) { await listSongs(); if (own) say(''); } else if ($('bounties').classList.contains('on') && onBounty(m)) showBounties();
     if (room) roomSong(room);
   }
   return got;
@@ -1984,29 +1999,6 @@ async function accAsk() {
   return acc ? new Set((await allSongs()).map(x => x.id)) : null;
 }
 const accNew = async had => { if (!had) return; const fresh = (await allSongs()).filter(x => !had.has(x.id) && !isAcc(x)); if (fresh.length) await accRun(fresh); };
-async function rebuild(song, note) {
-  let job = { analysis: song.analysis, durationMs: song.durationMs, themeText: song.title + '|' + song.artist + '|' + song.id };
-  const kept = song.audio && song.analysis ? song : await soundOf(song.id);
-  if (!job.analysis) job.analysis = kept.analysis;
-  if (job.analysis && !job.analysis.tune) job.analysis = null;      // listened to before generator 2.0, which hears notes too: listen again
-  if (song.levels && song.levels.ear) job.beats = song.levels.beats;      // beats found by a better ear than the phone's are kept
-  if (!job.analysis) { const audio = song.audio || kept.audio || await soundGet(song.id); const heard = await listenable(audio); job = { ...job, samples: heard.samples, durationMs: heard.durationMs }; }
-  const made = await makeLevels(job, p => note && note(p));
-  const { decoded, fast, ...keep } = song;
-  const fresh = { ...keep, durationMs: job.durationMs, levels: made.doc, analysis: made.analysis, best: {}, added: Date.now(), pushed: false };
-  await putSong(fresh);
-  if (signedIn()) try { await push(fresh, true); } catch (e) {}     // the rebuilt levels become everyone's
-  // Everyone's bests on the old levels are kept for lifetime stats: plays/<player>/rebuilt-<song>-<old levels>.json.
-  if (signedIn()) try {
-    const t = await tree(), now = t['songs/' + song.id + '/levels.json'];
-    for (const path in t) {
-      const m = new RegExp('^scores/' + song.id + '/([a-z0-9-]{1,24})\\.json$').exec(path); if (!m) continue;
-      const doc = await (await gh('/contents/' + path, { raw: true })).json(); if (!doc.levels || doc.levels === now || !Object.keys(doc.best || {}).length) continue;
-      const keepAt = 'plays/' + m[1] + '/rebuilt-' + song.id + '-' + String(doc.levels).slice(0, 8) + '.json';
-      if (!t[keepAt]) await putFile(keepAt, textBytes(JSON.stringify({ song: song.id, title: song.title, artist: song.artist || '', name: doc.name || m[1], best: doc.best, levels: doc.levels, rebuilt: Date.now() })));
-    }
-  } catch (e) {}
-}
 
 // ---------------------------------------------------------------- colours
 function hsv(h, s, v, a) {
@@ -2275,7 +2267,7 @@ const canvas = $('c'); let g = canvas.getContext('2d');      // (while a picture
 // A finished run is kept with its score at every moment, as ghosts/<song>/<player>/<difficulty>.json in the library
 // (each player's best one). With the ghost on, a song is played against the run of whoever is one place above.
 const ghostOn = () => localStorage.ghost === '1';
-const ghostPath = (id, who, key) => 'ghosts/' + id + '/' + who + '/' + key.replace('@1.5', '-fast') + '.json';
+const ghostPath = (id, who, key) => 'ghosts/' + id + '/' + who + '/' + key.replace('@1.5', '-fast').replace('@', '-') + '.json';
 const ghostRuns = new Map();      // fingerprint of a ghost's file -> the run in it, or null when it is no good
 let ghostOut = stored('ghostOut', {});      // runs still to be sent to the library
 /** A finished run as it is written in the library. */
@@ -2289,7 +2281,7 @@ function ghostDoc(p) {
 /** Puts a finished run in line for the library. */
 function ghostKeep(p) {
   const e = p.engine, id = p.song.id, levels = p.song.levelsHash;
-  if (p.climb || p.duel && p.duel.battle && !BATTLE_RECORDS || !levels || isAcc(id) || !localStorage.who || !(e.score > 0) || e.run.length < 4) return;
+  if (p.duel && (p.climb || p.duel.battle && !BATTLE_RECORDS) || !levels || isAcc(id) || !localStorage.who || !(e.score > 0) || e.run.length < 4) return;
   const path = ghostPath(id, me(), p.scoreKey), had = ghostOut[path];
   if (had && had.levels === levels && had.score >= e.score) return;
   ghostOut[path] = ghostDoc(p);
@@ -2443,21 +2435,22 @@ async function soundReady(gone) {
 async function soundMend(p) {
   const at = songNow(); p.paused = true; p.engine.letGo(at); stopSound(); p.source = null;
   if (!(await soundReady(() => play !== p || p.over)) || play !== p || p.over) return;
-  shade(null); p.paused = false; p.stood = null; begin(at <= 0 ? 0 : Math.max(0, at - 600)); nextFrame();
+  shade(null); p.paused = false; p.stood = null; begin(at <= 0 ? 0 : Math.max(0, at - 600)); hexSound(p); nextFrame();
 }
 // THE SWITCH FOR BOUNTIES: who has them. 'all': everyone. 'cobra': only Cobra, while they are being worked on; nobody else sees anything of them (button, screens,
 // prices, winning). 'off': nobody. What players already won stays in the library and in their wallets.
-const BOUNTIES = 'cobra', bountiesOn = () => BOUNTIES === 'all' || BOUNTIES === 'cobra' && boss();
+const BOUNTIES = 'all', bountiesOn = () => BOUNTIES === 'all' || BOUNTIES === 'cobra' && boss();
 // ---- Bounties: Cobra puts money on one of his scores. Whoever beats it first, playing alone against its ghost, has won it. Each is a folder in the library, bounties/<id>/:
 // run.json (the run to beat, as ghosts are written), bounty.json (song, difficulty, score, dollars; [off] once Cobra took it from his list) won-run.json (the run that beat it) and won.json (who beat it, written once
 // and never over another's, so only the first one can win it). What a player has won stays in their wallet, whatever becomes of the song or of the list.
 const BOUNTY_AT = /^bounties\/([a-z0-9]{6,24})\/bounty\.json$/, moneyOf = n => '$' + (+n || 0).toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 // paid.json there: what was paid out, a list of { who, dollars, at }. It comes off that player's wallet (written by tools/payout.py when Cobra says someone was paid).
-let bounties = stored('bounties', []), payouts = stored('payouts', []), bountyOut = stored('bountyOut', {}), wonRuns = stored('wonRuns', {});      // bountyOut: wins the library does not have yet, bounty -> { score, stats, at }
+let bounties = stored('bounties', []), payouts = stored('payouts', []), bountyOut = stored('bountyOut', {}), wonRuns = stored('wonRuns', {});      // bountyOut: wins the library does not have yet, player|bounty -> { score, stats, at }
 // ---- Tokens: earned with records, spent to unlock a bounty. Each reward and each unlocking is a small file of its own, tokens/<player>/<when>-<how many>.json and
 // tokens/<player>/open-<bounty>-<how many>.json, so that the names alone say how many a player has, and two phones never write over each other.
 const TOKEN_AT = /^tokens\/([a-z0-9-]{1,24})\/(?:open-([a-z0-9]{6,24})|[a-z0-9]{6,24})-(\d{1,4})\.json$/, TOKEN_PAY = { first: 1, match: 3, pass: 5, top: 20 };
-let tokenBook = stored('tokenBook', {}), tokenOut = stored('tokenOut', []);      // tokenOut: rewards the library does not have yet
+let tokenBook = stored('tokenBook', {}), tokenOut = stored('tokenOut', []), openAt = stored('openAt', {});      // tokenOut: rewards the library does not have yet; openAt: player|bounty -> when it was unlocked, as far as this phone knows
+function openKeep(ids) { let news = false; for (const id of ids) if (!openAt[me() + '|' + id]) { openAt[me() + '|' + id] = Date.now(); news = true; } if (news) keep('openAt', openAt); }
 function tokenRead(t) { const b = { who: me(), n: 0, open: [] }; for (const path in t) { const m = TOKEN_AT.exec(path); if (!m || m[1] !== b.who) continue; if (m[2]) { b.n -= +m[3]; b.open.push(m[2]); } else b.n += +m[3]; } return b; }
 const tokensNow = () => Math.max(0, (tokenBook.who === me() ? tokenBook.n : 0) + tokenOut.reduce((n, o) => n + (o.who === me() ? o.n : 0), 0));
 /** Nothing is ever locked for Cobra, whose scores these are. */
@@ -2473,8 +2466,10 @@ const tokenWord = n => n.toLocaleString() + (n === 1 ? ' Cobra Coin' : ' Cobra C
 /** What a new best score earns (beating a challenge of Cobra's earns as much as the most of these, once for each challenge: see record), only ever the highest that fits: the first record anyone sets on that difficulty, finishing it for the first time, passing someone or one's own best, or taking 1st place where there are more than two players with a record, or only Cobra. */
 async function tokenWin(p, old, score) {
   if (!bountiesOn() || isAcc(p.song) || !me()) return tokenRun(p, 0); const id = p.song.id, who = me();
-  try { await Promise.race([tree().then(t => people(t)), new Promise(ok => setTimeout(ok, 5000))]); } catch (e) {}      // the newest scores of the others are looked up first; without a connection, those last read count
-  if (me() !== who) return; const others = (((board[id] || {})[p.scoreKey]) || []).filter(o => o.who !== who), placeOf = x => 1 + others.filter(o => o.score >= x).length, was = old ? placeOf(old.score) : others.length + 1, now = placeOf(score), passed = others.filter(o => o.score < score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score); let n = 0, why = '';
+  try { await Promise.race([tree().then(t => people(t, [])), new Promise(ok => setTimeout(ok, 5000))]); } catch (e) {}      // the newest scores of the others are looked up first; without a connection, those last read count
+  if (me() !== who) return; const own = (((board[id] || {})[p.scoreKey]) || []).find(o => o.who === who);
+  if (own && own.score > score) return tokenRun(p, 0); if (own && own.score < score && (!old || own.score > old.score)) old = own;      // a phone that does not know yet what they scored on another one
+  const others = (((board[id] || {})[p.scoreKey]) || []).filter(o => o.who !== who), placeOf = x => 1 + others.filter(o => o.score >= x).length, was = old ? placeOf(old.score) : others.length + 1, now = placeOf(score), passed = others.filter(o => o.score < score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score); let n = 0, why = '';
   if (!old && !others.length) { n = TOKEN_PAY.first; why = 'First record on this one'; }
   else if (passed.length && now < was) { const top = now === 1 && (others.length >= 2 || others[0].who === BOSS); n = top ? TOKEN_PAY.top : TOKEN_PAY.pass; why = top ? 'You took 1st place' : 'You passed ' + shownName(passed[0].who, passed[0].name); }
   else if (old && old.score > 0 && score > old.score) { n = TOKEN_PAY.pass; why = 'You beat your own best'; }
@@ -2494,15 +2489,15 @@ const bountyPay = dollars => dollars >= 100 ? 100 : dollars >= 50 ? 50 : 25;
 const bountyHit = (p, best) => { const e = p.engine; if (!bountiesOn() || boss()) return null; if (p.prize && e.score > p.prize.score) return p.prize; return best && bountiesOf(p.song).find(b => b.key === p.scoreKey && !b.win && bountyIsOpen(b) && e.score > b.score) || null; };
 function bountyCoins(id, how) {
   if (coinTold[id]) return; coinTold[id] = how; const b = bounties.find(x => x.id === id), h = coinHold[id]; delete coinHold[id]; keep('coinHold', coinHold);
-  if (how === 'won') tokenGive(bountyPay(b ? b.dollars : 0), 'You beat a bounty', b ? b.song : '', b ? b.key : ''); else if (h && h.who === me()) tokenGive(h.n, h.why, h.song, h.key);
+  if (how === 'won') tokenGive(bountyPay(b ? b.dollars : 0), 'You beat a bounty', b ? b.song : '', b ? b.key : '', id); else if (h && h.who === me()) tokenGive(h.n, h.why, h.song, h.key);
 }
 function tokenPay(p, n, why) {
   if (!n || isAcc(p.song) || !me()) return; const b = p.hit; if (b && coinTold[b.id] === 'won') return;
   if (b && !coinTold[b.id]) { coinHold[b.id] = { who: me(), n, why, song: p.song.id, key: p.scoreKey }; keep('coinHold', coinHold); return; }
   tokenGive(n, why, p.song.id, p.scoreKey);
 }
-function tokenGive(n, why, song, key) {
-  if (!n || !bountiesOn() || !me()) return; tokenOut.push({ who: me(), n, at: Date.now(), song, key, why }); keep('tokenOut', tokenOut); bountyBar(); sync(); diag('tokens', '+' + n + ' ' + key);
+function tokenGive(n, why, song, key, id) {      // [id]: the bounty that was won, so that the library takes its coins only once, whatever device sends them
+  if (!n || !bountiesOn() || !me() || id && tokenOut.some(o => o.id === id && o.who === me())) return; tokenOut.push({ who: me(), n, at: Date.now(), r: Math.random().toString(36).slice(2, 4), song, key, why, ...(id ? { id } : {}) }); keep('tokenOut', tokenOut); bountyBar(); sync(); diag('tokens', '+' + n + ' ' + key);
   tokenShows.push({ n, why, to: tokensNow() }); tokenNext();
 }
 // ---- The two shows of the tokens, each drawn on a sheet of its own over the whole screen, whatever is on it. Taps go through the chains; the coins stay until they are tapped away.
@@ -2566,7 +2561,7 @@ function chainBreak(card, then) {
     x.globalAlpha = 1; requestAnimationFrame(step);
   }; requestAnimationFrame(step);
 }
-const tokenPath = o => 'tokens/' + o.who + '/' + o.at.toString(36) + '-' + o.n + '.json', tokenDoc = o => textBytes(JSON.stringify({ n: o.n, at: o.at, song: o.song, key: o.key, why: o.why }));
+const tokenPath = o => 'tokens/' + o.who + '/' + (o.id || o.at.toString(36) + (o.r || '')) + '-' + o.n + '.json', tokenDoc = o => textBytes(JSON.stringify({ n: o.n, at: o.at, song: o.song, key: o.key, why: o.why }));
 const tokenDone = o => { tokenOut = tokenOut.filter(x => x !== o); keep('tokenOut', tokenOut); };
 function tokenFlush(t, all) {
   if (!mySave()) return; for (const o of [...tokenOut]) { if (o.who !== me()) continue; const path = tokenPath(o); if (t[path]) { tokenDone(o); continue; }
@@ -2576,15 +2571,15 @@ let unlocking = false;
 /** Pays for a bounty. What the player has is read from the library right before, so nothing is ever spent twice. */
 async function bountyUnlock(b, card) {
   if (unlocking || bountyIsOpen(b)) return;
-  if (tokensNow() < b.tokens) return askBox('Not enough Cobra Coins', 'This bounty takes ' + tokenWord(b.tokens) + ' and you have ' + tokensNow() + '. You get Cobra Coins for finishing a song for the first time, for winning a 1v1 or Free-For-All, for passing someone or your own best, for taking 1st place, and most of all for beating a bounty.', 'OK');
-  if (!(await askBox('Unlock this bounty?', 'It takes ' + tokenWord(b.tokens) + ' of your ' + tokensNow() + '. Then you can try to beat it as often as you like, until someone wins it.', 'Unlock', 'Cancel')) || unlocking) return;
+  if (tokensNow() < b.tokens) return askBox('Not enough Cobra Coins', 'This bounty takes ' + tokenWord(b.tokens) + ' and you have ' + tokensNow() + '. You get Cobra Coins for finishing a song for the first time, for winning a Traditional 1v1 or Free-For-All, for finishing a challenge, for passing someone or your own best, for taking 1st place, and most of all for beating a bounty.', 'OK');
+  if (!(await askBox('Unlock this bounty?', b.title + ' · ' + keyName(b.key) + ', ' + b.score.toLocaleString() + ' to beat, worth ' + moneyOf(b.dollars) + '. It takes ' + tokenWord(b.tokens) + ' of your ' + tokensNow() + '. Then you can try to beat it as often as you like, until someone wins it.', 'Unlock', 'Cancel')) || unlocking) return;
   unlocking = true; let sorry = '';
   try {
     let t = await tree(); if (!t['bounties/' + b.id + '/bounty.json'] || t['bounties/' + b.id + '/won.json']) { await bountiesRead(t); throw new Error('over'); }
     for (const o of [...tokenOut]) if (o.who === me()) { const path = tokenPath(o); if (t[path] || await putFile(path, tokenDoc(o))) tokenDone(o); }
     t = await tree(); const has = tokenRead(t); if (!has.open.includes(b.id)) { if (has.n < b.tokens) { await bountiesRead(t); throw new Error('few'); }
       if (!(await putFile('tokens/' + me() + '/open-' + b.id + '-' + b.tokens + '.json', textBytes(JSON.stringify({ bounty: b.id, n: b.tokens, at: Date.now() }))))) throw new Error('no'); has.n -= b.tokens; has.open.push(b.id); }
-    tokenBook = has; keep('tokenBook', has); } catch (e) { sorry = e.message === 'over' ? 'Someone just won this bounty, or it was taken back. Your Cobra Coins were not spent.' : e.message === 'few' ? 'You do not have enough Cobra Coins for this one any more.' : 'The library could not be reached. Check your connection and try again.'; }
+    tokenBook = has; keep('tokenBook', has); openKeep(has.open); } catch (e) { sorry = e.message === 'over' ? 'Someone just won this bounty, or it was taken back. Your Cobra Coins were not spent.' : e.message === 'few' ? 'You do not have enough Cobra Coins for this one any more.' : 'The library could not be reached. Check your connection and try again.'; }
   unlocking = false; if (sorry) { bountyDraw(); return askBox('Not unlocked', sorry, 'OK'); }
   diag('tokens', 'unlocked ' + b.id); bountyBar(); card = [...document.querySelectorAll('#bountiesBody .bCard.locked')].find(c => c.dataset.id === b.id); if (!card || !$('bounties').classList.contains('on')) return bountyDraw(); for (const u of document.querySelectorAll('#bountiesBody .unlock')) u.disabled = true; card.scrollIntoView({ block: 'nearest' }); chainBreak(card, bountyDraw);
 }
@@ -2599,12 +2594,12 @@ async function bountiesRead(t) {
   for (const path in t) {
     const m = BOUNTY_AT.exec(path); if (!m) continue; const at = 'bounties/' + m[1] + '/won.json';
     try {
-      const d = await read(path), w = t[at] ? await read(at) : null; if (!d || typeof d.song !== 'string' || !CHAL_KEY.test(d.key) || !(d.score > 0) || !(d.dollars > 0)) continue;
+      const d = await read(path), w = t[at] ? await read(at) : null; if (!d || typeof d.song !== 'string' || !CHAL_KEY.test(d.key) || !MAIN_KEY(d.key) || !(d.score > 0) || !(d.dollars > 0)) continue;
       list.push({ id: m[1], song: d.song, title: String(d.title || 'a song').slice(0, 120), key: d.key, score: +d.score, dollars: Math.min(1e6, +d.dollars), levels: String(d.levels || ''), at: +d.at || 0, off: !!d.off, tokens: Math.max(0, Math.min(9999, Math.round(+d.tokens) || 0)),
         win: w && /^[a-z0-9-]{1,24}$/.test(w.who) ? { who: w.who, name: String(w.name || w.who).slice(0, 24), score: +w.score || 0, at: +w.at || 0 } : null });
     } catch (e) { const old = bounties.find(b => b.id === m[1]); if (old) list.push(old); }
   }
-  const book = tokenRead(t), newBook = JSON.stringify(book) !== JSON.stringify(tokenBook); tokenBook = book; keep('tokenBook', book);
+  const book = tokenRead(t); openKeep(book.open); const newBook = JSON.stringify(book) !== JSON.stringify(tokenBook); tokenBook = book; keep('tokenBook', book);
   list.sort((a, b) => a.at - b.at); keep('bountyDocs', now); const news = newBook || JSON.stringify([list, paid]) !== JSON.stringify([bounties, payouts]); payouts = paid; keep('payouts', paid); bounties = list; keep('bounties', list);
   if (news) bountyDraw();
 }
@@ -2755,13 +2750,13 @@ const bountyArt = song => { const th = (song.levels || {}).theme || [141, 150]; 
 const PAY = {
   cashapp: { name: 'Cash App', color: '#00c244', sign: '$', what: 'Your $Cashtag', pack: 'com.squareup.cash', apps: ['cashme://cash.app/launch/activity', 'cashme://'], app: 'https://cash.app/launch/activity', open: 'https://cash.app/account', page: n => 'https://cash.app/$' + n, pay: (n, d) => 'https://cash.app/$' + n + '/' + d, ok: /^(?=.*[a-z])[a-z0-9]{1,20}$/i, steps: ['Open Cash App and tap your profile picture.', 'Find your $Cashtag. It has a $ in front.', 'Type it here.'], art: 'M23.59 3.475a5.1 5.1 0 00-3.05-3.05c-1.31-.42-2.5-.42-4.92-.42H8.36c-2.4 0-3.61 0-4.9.4a5.1 5.1 0 00-3.05 3.06C0 4.765 0 5.965 0 8.365v7.27c0 2.41 0 3.6.4 4.9a5.1 5.1 0 003.05 3.05c1.3.41 2.5.41 4.9.41h7.28c2.41 0 3.61 0 4.9-.4a5.1 5.1 0 003.06-3.06c.41-1.3.41-2.5.41-4.9v-7.25c0-2.41 0-3.61-.41-4.91zm-6.17 4.63l-.93.93a.5.5 0 01-.67.01 5 5 0 00-3.22-1.18c-.97 0-1.94.32-1.94 1.21 0 .9 1.04 1.2 2.24 1.65 2.1.7 3.84 1.58 3.84 3.64 0 2.24-1.74 3.78-4.58 3.95l-.26 1.2a.49.49 0 01-.48.39H9.63l-.09-.01a.5.5 0 01-.38-.59l.28-1.27a6.54 6.54 0 01-2.88-1.57v-.01a.48.48 0 010-.68l1-.97a.49.49 0 01.67 0c.91.86 2.13 1.34 3.39 1.32 1.3 0 2.17-.55 2.17-1.42 0-.87-.88-1.1-2.54-1.72-1.76-.63-3.43-1.52-3.43-3.6 0-2.42 2.01-3.6 4.39-3.71l.25-1.23a.48.48 0 01.48-.38h1.78l.1.01c.26.06.43.31.37.57l-.27 1.37c.9.3 1.75.77 2.48 1.39l.02.02c.19.2.19.5 0 .68z' },
   venmo: { name: 'Venmo', color: '#008cff', sign: '@', what: 'Your Venmo username', pack: 'com.venmo', apps: ['venmo://paycharge?txn=pay'], app: 'venmo://', open: 'https://venmo.com/', page: n => 'https://venmo.com/u/' + n, pay: (n, d) => 'https://venmo.com/' + n + '?txn=pay&amount=' + d + '&note=Bounty', ok: /^[a-z0-9_-]{5,30}$/i, steps: ['Open Venmo and tap the Me tab.', 'Find your username. It has an @ in front.', 'Type it here.'], art: 'M21.772 13.119c-.267 0-.381-.251-.38-.655 0-.533.121-1.575.712-1.575.267 0 .357.243.357.598 0 .533-.13 1.632-.689 1.632Zm.502-3.377c-1.677 0-2.405 1.285-2.405 2.658 0 1.042.421 1.874 1.693 1.874 1.717 0 2.438-1.406 2.438-2.763 0-1.025-.462-1.769-1.726-1.769Zm-3.833 0c-.558 0-.964.17-1.393.477-.154-.275-.462-.477-.932-.477-.542 0-.947.219-1.247.437l-.04-.364H13.54l-.688 4.354h1.506l.479-3.053c.129-.065.323-.154.518-.154.145 0 .267.049.267.267 0 .056-.016.145-.024.218l-.429 2.722h1.498l.478-3.053c.138-.073.324-.154.51-.154.146 0 .268.049.268.267 0 .056-.017.145-.025.218l-.429 2.722h1.499l.461-2.908c.025-.153.049-.388.049-.549 0-.582-.267-.97-1.037-.97Zm-6.871 0c-.575 0-.98.219-1.287.421l-.017-.348H8.962l-.689 4.354H9.78l.478-3.053c.13-.065.324-.154.518-.154.147 0 .268.049.268.242 0 .081-.024.227-.032.299l-.422 2.666h1.499l.462-2.908c.024-.153.049-.388.049-.549 0-.582-.268-.97-1.03-.97Zm-5.631 1.834c.041-.485.413-.824.697-.824.162 0 .299.097.299.291 0 .404-.713.533-.996.533Zm.843-1.834c-1.604 0-2.382 1.39-2.382 2.698 0 1.01.478 1.817 1.814 1.817.527 0 1.07-.113 1.418-.282l.186-1.26c-.494.25-.874.347-1.271.347-.365 0-.64-.194-.64-.687.826-.008 2.252-.347 2.252-1.453 0-.687-.494-1.18-1.377-1.18Zm-4.239.267c.089.186.146.412.146.743 0 .606-.429 1.494-.777 2.06l-.373-2.989L0 9.969l.705 4.2h1.757c.77-1.01 1.718-2.448 1.718-3.554 0-.347-.073-.622-.235-.889l-1.402.283Z' },
-  paypal: { name: 'PayPal', color: '#0a3a9e', sign: '', what: 'The name in your PayPal.Me link', pack: 'com.paypal.android.p2pmobile', apps: ['paypal://home', 'https://www.paypal.com/myaccount/summary'], app: 'https://www.paypal.com/myaccount/summary', open: 'https://www.paypal.com/paypalme/', page: n => 'https://www.paypal.com/paypalme/' + n, pay: (n, d) => 'https://www.paypal.com/paypalme/' + n + '/' + d, ok: /^[a-z0-9]{1,20}$/i, steps: ['Open PayPal and go to your profile.', 'Find your PayPal.Me link, or make one there.', 'Type the name at the end of it here.'], art: 'M15.607 4.653H8.941L6.645 19.251H1.82L4.862 0h7.995c3.754 0 6.375 2.294 6.473 5.513-.648-.478-2.105-.86-3.722-.86m6.57 5.546c0 3.41-3.01 6.853-6.958 6.853h-2.493L11.595 24H6.74l1.845-11.538h3.592c4.208 0 7.346-3.634 7.153-6.949a5.24 5.24 0 0 1 2.848 4.686M9.653 5.546h6.408c.907 0 1.942.222 2.363.541-.195 2.741-2.655 5.483-6.441 5.483H8.714Z' },
+  paypal: { name: 'PayPal', color: '#0a3a9e', sign: '', what: 'The name in your PayPal.Me link', pack: 'com.paypal.android.p2pmobile', apps: ['https://www.paypal.com/myaccount/summary', 'https://www.paypal.com/mobile-app/dashboard', 'paypal://home', 'market://details?id=com.paypal.android.p2pmobile&launch=true'], app: 'https://www.paypal.com/myaccount/summary', open: 'https://www.paypal.com/paypalme/', page: n => 'https://www.paypal.com/paypalme/' + n, pay: (n, d) => 'https://www.paypal.com/paypalme/' + n + '/' + d, ok: /^[a-z0-9]{1,20}$/i, steps: ['Open PayPal and go to your profile.', 'Find your PayPal.Me link, or make one there.', 'Type the name at the end of it here.'], art: 'M15.607 4.653H8.941L6.645 19.251H1.82L4.862 0h7.995c3.754 0 6.375 2.294 6.473 5.513-.648-.478-2.105-.86-3.722-.86m6.57 5.546c0 3.41-3.01 6.853-6.958 6.853h-2.493L11.595 24H6.74l1.845-11.538h3.592c4.208 0 7.346-3.634 7.153-6.949a5.24 5.24 0 0 1 2.848 4.686M9.653 5.546h6.408c.907 0 1.942.222 2.363.541-.195 2.741-2.655 5.483-6.441 5.483H8.714Z' },
   cash: { name: 'Cash', color: '#1f7a43', art: 'M2 5.500h20a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM5.500 7.500a2.500 2.500 0 0 1-2.500 2.500v4a2.500 2.500 0 0 1 2.500 2.500h13a2.500 2.500 0 0 1 2.500-2.500v-4a2.500 2.500 0 0 1-2.500-2.500zM12 8.600a3.400 3.400 0 1 0 0 6.800 3.400 3.400 0 0 0 0-6.800z' },
 };
 /** Opening the app of one of them. On Android a link has to name the app, as a browser would otherwise open the website, and an app says nowhere which links it takes: [ways] are tried one after another
-    until the phone leaves the game, and then comes the website. Samsung's browser says nothing when an app does not take one, others come back here with #app-<which> (without that page they would show the
+    until the phone leaves the game (market: is the app's page in the Play Store, which has an Open button), and then comes the website. Samsung's browser says nothing when an app does not take one, others come back here with #app-<which> (without that page they would show the
     Play Store). An iPhone gives such links to the app by itself, and a computer gets the website. */
-const onDroid = () => /Android/.test(navigator.userAgent), onApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent), PAY_WAIT = 800;
+const onDroid = () => /Android/.test(navigator.userAgent), onApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent), PAY_WAIT = 700;
 let payTry = null;      // { k, ways, n: the one tried now, web, timer }
 function payStop() { if (payTry) clearTimeout(payTry.timer); payTry = null; }
 function payGo(k, ways, web, own) { payStop(); const from = own ? (stored('payWays', {})[k] || 0) % ways.length : 0; payTry = { k, web, own, ways: ways.map((w, i) => ways[(from + i) % ways.length]), n: -1 }; payNext(); }
@@ -2769,7 +2764,7 @@ function payNext() {
   const t = payTry; if (!t) return; clearTimeout(t.timer); if (t.n >= 0) diag('pay', t.k + ' did not take ' + t.ways[t.n].replace(/\?.*/, '').replace(/(cash\.app\/|venmo\.com\/|paypalme\/)(u\/)?[$\w-]+.*/, (all, a) => /launch/.test(all) ? all : a + '...'));      // (no names in the log)
   if (++t.n >= t.ways.length) { payStop(); diag('pay', t.k + ' website'); if (!open(t.web, '_blank')) location.href = t.web; return; }
   const m = /^([a-z]+):\/\/(.*)$/.exec(t.ways[t.n]); t.timer = setTimeout(payNext, PAY_WAIT);
-  location.href = `intent://${m[2]}#Intent;scheme=${m[1]};package=${PAY[t.k].pack};S.browser_fallback_url=${encodeURIComponent(location.origin + location.pathname + location.search + '#app-' + t.k)};end`;
+  location.href = `intent://${m[2]}#Intent;scheme=${m[1]};package=${m[1] === 'market' ? 'com.android.vending' : PAY[t.k].pack};S.browser_fallback_url=${encodeURIComponent(location.origin + location.pathname + location.search + '#app-' + t.k)};end`;
 }
 /** The phone left the game, or asks something over it: the app took the link. */
 function payTook() { const t = payTry; if (!t) return; if (t.own && t.n >= 0) keep('payWays', { ...stored('payWays', {}), [t.k]: PAY[t.k].apps.indexOf(t.ways[t.n]) }); diag('pay', t.k + ' opened'); payStop(); }
@@ -2832,16 +2827,18 @@ function payToHtml(who) {
   const links = (payBook[who] || {}).links || {}, d = walletOf(who), on = Object.keys(PAY).filter(k => links[k]); if (!boss() || who === me()) return '';
   return `<div class="payTo">${on.length ? on.map(k => k === 'cash' ? `<span style="background:${PAY[k].color}">${payArt(k, 18)}Cash is fine</span>` : `<a ${payHref(k, PAY[k].pay(links[k], d))} style="background:${PAY[k].color}">${payArt(k, 18)}${esc(PAY[k].sign + links[k])}</a>`).join('') : '<div class="dim">They have not linked a way to get paid yet.</div>'}</div>`;
 }
-/** The first time a player comes to the bounties. */
-function bountyHow() {
-  const seen = stored('bountyHow', []), who = me(), el = $('askBox'); if (!who || seen.includes(who) || el.classList.contains('on')) return; const boss1 = esc(shownName(BOSS));
-  el.innerHTML = `<div class="card wide"><h3 style="margin-bottom:14px">How bounties work</h3><ol><li><i style="font-size:19px">$</i><span>${boss1} sets a score and puts real money on it.</span></li><li><i style="background:none">${TOKEN(34)}</i><span>Unlock it with Cobra Coins. You earn them by setting records and passing people.</span></li><li><i style="font-size:19px">1</i><span>Be the first to beat the score, and the money is yours.</span></li></ol><div class="dim" style="margin-bottom:14px">Link how you want to get paid at the top.</div><button id="askYes">Got it</button></div>`; el.classList.add('on');
-  $('askYes').onclick = () => { el.classList.remove('on'); el.innerHTML = ''; keep('bountyHow', [...stored('bountyHow', []), who]); };
+/** Something to tell each player once and never again. [at]: the screen it belongs on. It counts as seen when it is closed. Only for those who have bounties (see BOUNTIES): the others get it the first time they have them. */
+function tellOnce(key, at, title, text, yes) {
+  const who = me(), el = $('askBox'), seen = () => stored(key, []); if (!localStorage.who || !bountiesOn() || picking || seen().includes(who) || el.classList.contains('on') || !$(at).classList.contains('on')) return;
+  el.onclick = null; el.innerHTML = `<div class="card">${TOKEN(64)}<h3 style="margin:10px 0 8px;font-size:22px">${esc(title)}</h3><div style="margin-bottom:16px;line-height:1.45;font-size:16px;color:#d7e2dc">${esc(text)}</div><button id="askYes">${esc(yes)}</button></div>`; el.classList.add('on');
+  $('askYes').onclick = () => { el.classList.remove('on'); el.innerHTML = ''; keep(key, [...seen(), who]); if (at === 'home') deviceTest(); };
 }
+const welcome = () => tellOnce('welcome22', 'home', 'Welcome to 2.2!', 'The Bounty update is live. Now you have a way to earn real cash, through the bounty system. Click the new Bounty button to begin.', 'Got it');
+const coinsHow = () => tellOnce('coinsHow', 'bounties', 'Cobra Coins', 'Earn Cobra Coins by playing the game. These coins are used to unlock access to various bounties.', 'Got it');
 async function showBounties() {
   if (!$('bounties').classList.contains('on')) payFold(false); payDraw();      // folded again at every visit, but not when the list is only drawn anew
-  bountyAt = ''; show('bounties'); bountyHow(); const all = await bountyOffers(); if (!$('bounties').classList.contains('on')) return;
-  bountyBar(); const body = $('bountiesBody'); body.innerHTML = all.length ? '' : '<div class="dim">No bounties right now.</div>';
+  bountyAt = ''; show('bounties'); coinsHow(); const all = await bountyOffers(); if (!$('bounties').classList.contains('on')) return;
+  bountyBar(); const body = $('bountiesBody'), coming = bounties.some(b => !b.off && !b.win && far.some(m => m.id === b.song)); body.innerHTML = all.length ? '' : `<div class="dim">${coming ? 'Getting the bounty songs ready. They show up here by themselves.' : 'No bounties right now.'}</div>`;
   for (const { b, song } of all) {      // a card, and under it the run to watch and, while it is locked, the way to open it
     const open = bountyIsOpen(b), card = document.createElement(open ? 'button' : 'div'), under = document.createElement('div'); card.className = 'bCard' + (b.win ? ' paid' : open ? '' : ' locked'); card.dataset.id = b.id; if (open) card.dataset.bounty = b.id; else card.setAttribute('aria-label', song.title + ', locked');
     card.innerHTML = `${bountyArt(song)}<span style="flex:1;min-width:0"><b>${esc(song.title)}</b><span class="dim">${esc(keyName(b.key))} · ${b.score.toLocaleString()}</span></span><span class="price">${moneyOf(b.dollars)}</span>${open ? bills(6, '120px') : ''}${b.win ? stampHtml(b) : ''}`;
@@ -3012,13 +3009,14 @@ async function bountyClaim(id, c) {
   throw new Error('the library is busy');
 }
 /** A score that beats an open bounty wins it, however it was played: in a 1v1, for a challenge, or without a connection. So nobody but Cobra leads
- *  a song's difficulty while its bounty is open. [at]: when the score was set, since one from before the bounty is no win. */
+ *  a song's difficulty while its bounty is open. [at]: when the score was set, since one from before the bounty, or from before the player unlocked it, is no win. */
+const outKey = id => me() + '|' + id;
 async function bountyCheck() {
   if (!bountiesOn() || boss()) return; const songs = await allSongs();
-  for (const id in coinHold) { const b = bounties.find(x => x.id === id); if (coinHold[id].who === me() && !bountyOut[id] && (!b || b.off || b.win)) bountyCoins(id, 'late'); }      // it was over before this phone could ask
-  for (const b of bounties) { if (b.off || b.win || bountyOut[b.id] || !bountyIsOpen(b)) continue;
-    const song = songs.find(x => x.id === b.song), best = song && (song.best || {})[b.key]; if (!best || !(best.at > b.at) || !(best.score > b.score) || !bountiesOf(song).includes(b)) continue;
-    bountyOut[b.id] = { who: me(), beat: b.score, score: best.score, at: best.at }; keep('bountyOut', bountyOut); }
+  for (const id in coinHold) { const b = bounties.find(x => x.id === id); if (coinHold[id].who === me() && !bountyOut[outKey(id)] && (!b || b.off || b.win)) bountyCoins(id, 'late'); }      // it was over before this phone could ask
+  for (const b of bounties) { if (b.off || b.win || bountyOut[outKey(b.id)] || !bountyIsOpen(b)) continue;
+    const song = songs.find(x => x.id === b.song), best = song && (song.best || {})[b.key]; if (!best || !(best.at > Math.max(b.at, openAt[me() + '|' + b.id] || 0)) || !(best.score > b.score) || !bountiesOf(song).includes(b)) continue;
+    bountyOut[outKey(b.id)] = { who: me(), beat: b.score, score: best.score, at: best.at }; keep('bountyOut', bountyOut); }
 }
 /** The run that won a bounty goes next to it, as won-run.json, so that Bounty Spectate shows it from then on. Won in a 1v1 or without a connection, it is the player's own best run. */
 let wonBusy = false; const wonTried = new Set();
@@ -3033,13 +3031,13 @@ let bountyRun = null, lootNext = []; const lootHad = new Set();
 /** Sends the wins that wait on this phone. Gives what became of each. */
 function bountyFlush() {
   return bountyRun || (bountyRun = (async () => { const out = {};
-    for (const id of Object.keys(bountyOut)) try { const c = bountyOut[id]; if (c.who !== me()) continue; const how = await bountyClaim(id, c); out[id] = how; delete bountyOut[id]; keep('bountyOut', bountyOut); bountyCoins(id, how);
+    for (const k of Object.keys(bountyOut)) try { const c = bountyOut[k], id = k.split('|').pop(); if (c.who !== me()) continue; const how = await bountyClaim(id, c); out[id] = how; delete bountyOut[k]; keep('bountyOut', bountyOut); bountyCoins(id, how);
       if (how === 'won' && !lootHad.has(id)) { lootHad.add(id); try { await bountiesRead(await tree()); } catch (e) {} let b = bounties.find(b => b.id === id); if (b && !b.win) { b.win = { who: me(), name: localStorage.who, score: c.score, at: c.at }; keep('bounties', bounties); } if (b) lootNext.push(b); } } catch (e) {}
     return out; })().finally(() => { bountyRun = null; }));
 }
 /** The score was beaten: first the library decides who was first, and then there is money. */
 async function bountyBeaten(p) {
-  const b = p.prize, el = $('loot'); bountyOut[b.id] = { who: me(), beat: b.score, score: p.engine.score, stats: duelStats(p), at: Date.now() }; keep('bountyOut', bountyOut); wonRuns[b.id] = ghostDoc(p); keep('wonRuns', wonRuns);
+  const b = p.prize, el = $('loot'); bountyOut[outKey(b.id)] = { who: me(), beat: b.score, score: p.engine.score, stats: duelStats(p), at: Date.now() }; keep('bountyOut', bountyOut); wonRuns[b.id] = ghostDoc(p); keep('wonRuns', wonRuns);
   el.innerHTML = '<div class="in"><h2>You beat it!</h2><div class="txt" style="margin-top:14px">Checking that you were first</div></div>'; el.classList.add('on'); let how = '';
   const wait = (async () => { for (let k = 0; k < 3 && !how; k++) { how = (await bountyFlush())[b.id] || (lootHad.has(b.id) ? 'won' : ''); if (!how && k < 2) await new Promise(ok => setTimeout(ok, 1500)); } })(); await Promise.race([wait, new Promise(ok => setTimeout(ok, 20000))]);
   if (how === 'won') tree().then(wonSend).catch(() => {});
@@ -3106,15 +3104,19 @@ async function startPlay(song, diff, plain, watch) {
   if (!song.vol || song.mixV !== MIX_V) { song.vol = songMix(buffer); song.mixV = MIX_V; delete song.low; }      // every song plays at about the same loudness
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
   if (song.lesson == null && song.fresh) { delete song.fresh; await patchSong(song.id, cur => { const { fresh, ...rest } = cur; return rest; }); }
-  const rate = song.lesson == null && (duel ? FAST_KEY.test(duel.key) : chal ? FAST_KEY.test(chal.c.key) : watch ? FAST_KEY.test(watch.b.key) : prefs.fast) ? 1.5 : 1;
+  // Alone, a song is played in the mode picked on its page; a challenge in the mode of the run that was sent. Bounties are Traditional, and a match goes by its invite.
+  const mode = song.lesson != null || duel || from || watch ? '' : chal ? modeOf(chal.c.key) : modeFor(song);
+  let rate = song.lesson == null && (duel ? FAST_KEY.test(duel.key) : chal ? FAST_KEY.test(chal.c.key) : watch ? FAST_KEY.test(watch.b.key) : prefs.fast) ? 1.5 : 1;
+  if (mode === 'climb') { rate = 1; diff = 'NORMAL'; }
   let ghost = null;      // no answer within a few seconds, or no connection: the song is played without
   if (chal) ghost = { foe: { who: chal.c.from, name: chalName(chal.c) }, run: chal.run };
-  else if (song.lesson == null && !duel && !watch && ghostOn()) try { ghost = await Promise.race([ghostFor(song, diff + (rate === 1 ? '' : '@1.5')), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
+  else if (song.lesson == null && !duel && !watch && ghostOn()) try { ghost = await Promise.race([ghostFor(song, keyOf(diff, mode, rate !== 1)), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
   let prize = song.lesson == null && !duel && !chal && !plain && from && !watch && !boss() ? bountyFor(song, diff + (rate === 1 ? '' : '@1.5')) : null; if (prize && prize.win) prize = null;
   if (prize) {      // a run at a bounty: always against its ghost, whatever the ghost button says
     let got = null; try { got = await Promise.race([bountyStart(prize), new Promise(ok => setTimeout(ok, 12000))]); } catch (e) {}
     if (!$('game').classList.contains('on')) return;
-    if (got === 'over') prize = null; else if (got) { prize = got.b; ghost = { foe: { who: BOSS, name: shownName(BOSS) }, run: got.run }; }
+    if (got === 'over') { const w = (bounties.find(x => x.id === prize.id) || {}).win; shade(`<h2>This bounty is over</h2><div class="dim">${w ? esc(shownName(w.who, w.name)) + ' beat the score first.' : 'It was taken back.'}</div><button id="x">Back to bounties</button>`); $('x').onclick = () => { shade(null); showBounties(); }; return; }
+    if (got) { prize = got.b; ghost = { foe: { who: BOSS, name: shownName(BOSS) }, run: got.run }; }
     else { shade('<h2>The bounty would not load</h2><div class="dim">Its ghost could not be fetched. Check your connection and try again.</div><button id="x">Try again</button><button class="line" id="y">Play without the ghost</button><button class="line" id="z">Back</button>');
       $('x').onclick = () => { bountyNext = from; startPlay(song, diff); }; $('y').onclick = () => { bountyNext = from; startPlay(song, diff, true); }; $('z').onclick = () => { shade(null); showBounty(from); }; return; }
   }
@@ -3123,7 +3125,7 @@ async function startPlay(song, diff, plain, watch) {
     await new Promise(ok => setTimeout(ok, 30));
     song.fast = quicker(buffer, rate);
   }
-  const climb = duel && isClimb(duel.key) ? climbOf((((song.levels || {}).levels || {})[diff] || []).filter(n => n[0] >= FIRST_TILE_MS), song.levels.beats || [], buffer.duration * 1000) : null;
+  const climb = mode === 'climb' || duel && isClimb(duel.key) ? climbOf((((song.levels || {}).levels || {})[diff] || []).filter(n => n[0] >= FIRST_TILE_MS), song.levels.beats || [], buffer.duration * 1000) : null;
   if (climb && (!climbSound || climbSound.of !== buffer)) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>', true); climbSound = null; await new Promise(ok => setTimeout(ok, 30));
     climbSound = { of: buffer, sound: quicker(buffer, CLIMB_TOP, climb) }; }
@@ -3135,19 +3137,20 @@ async function startPlay(song, diff, plain, watch) {
   if (duel && (duel.party || !duel.bot) && !notes.length) return duelOff(duel, true, 'That song no longer has this difficulty on this phone.');
   const theme = doc.theme || [141, 150];
   play = {
-    song, diff, rate, climb, scoreKey: climb ? diff + '@climb' : diff + (rate === 1 ? '' : '@1.5'), engine: new Engine(notes, KEY_SIZE[diff], rate, diff === 'EXTREME'), keySize: KEY_SIZE[diff],
+    song, diff, rate, climb, mode, scoreKey: climb ? diff + '@climb' : keyOf(diff, mode, rate !== 1), engine: new Engine(notes, KEY_SIZE[diff], rate, diff === 'EXTREME'), keySize: KEY_SIZE[diff],
     beats: climb ? climb.beats : doc.beats || [], bar: doc.bar || [4, 0], theme,
     approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset, ...(watch && watch.run.look ? { line: watch.run.look.line, look0: watch.run.look } : {}),
     hint: song.hint || '', totalMs: Math.round((climb ? climbSound.sound : buffer).duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
   };
-  if (boss() && song.lesson == null && !duel && !chal && !watch && !climb) {      // Cobra on his own bounty: nothing to win, only a higher score for the others to beat
+  if (boss() && song.lesson == null && !duel && !chal && !watch && !mode) {      // Cobra on his own bounty: nothing to win, only a higher score for the others to beat
     const own = bountyFor(song, play.scoreKey); if (own && !own.win) play.goal = { b: own, score: Math.max(own.score, ((song.best || {})[play.scoreKey] || {}).score || 0) }; }
-  if (from) play.from = from; if (chal) play.challenge = chal; if (prize) play.prize = prize; if (watch) play.show = { b: watch.b, run: watch.run, who: watch.who }; else if (song.lesson == null && !climb && !(duel && duel.battle) && (boss() || prize || (bountyFor(song, play.scoreKey) || { win: 1 }).win === null)) play.tape = { at: new Map(), touch: [], most: 20000 };
+  if (from) play.from = from; if (chal) play.challenge = chal; if (prize) play.prize = prize; if (watch) play.show = { b: watch.b, run: watch.run, who: watch.who }; else if (song.lesson == null && !climb && !mode && !(duel && duel.battle) && (boss() || prize || (bountyFor(song, play.scoreKey) || { win: 1 }).win === null)) play.tape = { at: new Map(), touch: [], most: 20000 };
   if (climb) play.engine.heal = 0.5;
   // The gold bar passes halfway through the tiles, on phones whose motion sensor can be read (in the tutorial, only in its own lesson).
   resize();      // where the bars fit is worked out on the screen as it is
   const ts = play.engine.tiles, spot = ts.length ? goldSpot(play) : null;
   if ((motionOk || prefs.sides || watch) && (song.lesson == null ? ts.length >= 8 : song.gold)) { play.engine.goldStands = prefs.sides; play.engine.goldAt = spot; }
+  if (mode === 'battle' && ts.length) { play.shapes = 0; const same = [song.id, song.levelsHash, notes.length, diff, rate].join('|'); if (planKept.of !== same) planKept = { of: same, hits: battlePlan(play, notes) }; play.hits = structuredClone(planKept.hits); }
   if (ghost && ghost.run) { const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
     play.ghost = { own: !!ghost.own, opp: ghost.foe.who, oppName: ghost.foe.name, run: ghost.run.run, final: ghost.run.stats, at: 0, live: true, lean: 0, them: { score: 0 }, imgMe: img(me()), imgThem: img(ghost.foe.who) }; }
   if (duel && duel.party) { play.duel = duel; duelLoading = null; if (!(await partyLineUp(play, notes, spot))) return; }
@@ -3391,7 +3394,7 @@ function pause() {
   shade('<h2>Paused</h2><button id="go">Carry on</button><button class="line" id="again">Start again</button>' + (p.challenge && !chalShut(p.challenge.c) ? '<button class="line" id="giveUp" style="color:#ff6b6b">Give up</button>' : '') + '<button class="line" id="quit"' + chalHides(p) + '>' + (p.from ? 'Back to bounty' : p.challenge ? 'Back to 1v1' : 'Back to songs') + '</button>');
   $('go').onclick = async () => {      // the sound may have been taken away by a call: it is woken first
     $('go').disabled = true; if (!(await soundReady(() => play !== p || !p.paused))) return;
-    if (play !== p || !p.paused) return; shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); nextFrame(); };
+    if (play !== p || !p.paused) return; shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); hexSound(p); nextFrame(); };
   $('again').onclick = () => p.show ? showRun(p.show.b) : replay(p);
   $('quit').onclick = quit; chalEndOn(p);
   if (p.song.lesson != null && !localStorage.tutorialDone) $('quit').remove();   // the first tutorial has to be finished
@@ -3509,7 +3512,10 @@ addEventListener('resize', fitSlots);
 function roomSlots(r) { slots.show(r.started ? null : $('room'), slots.FUN, 0); }
 
 /** The same song once more, against the same challenge if it was one. */
-function replay(p) { chalNext = p.challenge || null; bountyNext = p.from || null; startPlay(p.song, p.diff); }
+async function replay(p) {
+  let song = p.song; if (!p.duel && song.lesson == null) { try { song = (await allSongs()).find(x => x.id === song.id) || song; } catch (e) {} if (play !== p) return; }      // it may have got new tiles since
+  if (!p.duel && !p.challenge && !p.from && p.song.lesson == null) songMode = { id: p.song.id, mode: p.mode || '' }; chalNext = p.challenge || null; bountyNext = p.from || null; startPlay(song, p.diff);
+}
 /** The life ran out: the run ends here. Nothing of it is kept: no score, no best, no entry in the log of games. */
 function runFailed() {
   const p = play, e = p.engine, far = Math.max(0, Math.min(99, Math.round(100 * e.resolved / Math.max(1, e.real))));
@@ -3526,7 +3532,7 @@ function runFailed() {
     <g transform="rotate(7 50 88) translate(3 0)"><path d="M50 18c6-9 14-14 23-14 12 0 23 9 23 24 0 18-16 36-46 60l3-18-9-12 10-14-12-12z" fill="#d93636"/></g></svg>`;
   // With Auto reset on it goes again by itself, unless nobody was playing: a phone left lying there would go on for ever.
   if ((p.prize || p.goal) && p.from && autoReset() && e.perfect + e.great + e.good + e.wrongTaps > 0) { diag('run', 'auto reset, died at ' + e.score); shade(`${broken}<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return; }
-  shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>
+  shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>
     <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : p.ghost.own ? '. Your best run still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}</div>
     ${p.challenge ? `<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">Retry</button>${chalEnd(p)}</div>` : '<button id="again">Try again</button><button class="line" id="other">' + (p.from ? 'All bounties' : 'Change difficulty') + '</button>'}<button class="line" id="quit"${chalHides(p)}>${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>`);
   $('again').onclick = () => replay(p); chalEndOn(p); otherOn(p);
@@ -3542,6 +3548,7 @@ const chalHides = p => p.challenge && !chalShut(p.challenge.c) ? ' hidden' : '';
 function chalEndOn(p) { const b = $('giveUp'); if (b) b.onclick = async () => { if (await chalGiveUp(p.challenge.c) && play === p) quit(); }; }
 /** "Change difficulty" after a run: the song's own page, with its difficulties. */
 function otherOn(p) { if ($('other')) $('other').onclick = async () => { const song = (await allSongs()).find(x => x.id === p.song.id) || p.song; if (play !== p) return; p.over = true; stopSound(); play = null; if (p.from) showBounties(); else showSheet(song); }; }
+const modeTag = p => p.mode === 'battle' ? ' · Battle' : p.mode === 'climb' ? ' · Speed Climb' : '';
 async function finish() {
   const p = play, e = p.engine; p.over = true; stopSound();
   if (p.song.lesson != null) { lessonDone(p.song.lesson, e); return; }
@@ -3551,7 +3558,7 @@ async function finish() {
   if (p.challenge) { const c = p.challenge.c; p.chalTry = !chalWon(c); p.beatBoss = c.from === BOSS && !boss() && !chalWon(c) && e.score > c.score; chalTried(c, e.score); }
   const beat = !!p.prize && e.score > p.prize.score, isBest = await record(p);
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
-  shade(`${p.ghost ? '<div class="ghostEnd" style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
+  shade(`${p.ghost ? '<div class="ghostEnd" style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>`}
@@ -3575,9 +3582,9 @@ async function finish() {
 const BATTLE_RECORDS = false;
 async function record(p, cut) {
   const e = p.engine, old = (p.song.best || {})[p.scoreKey];
-  // What can be a record: a whole song, played alone or in a traditional 1v1 or Free-For-All. Never part of one, never a Speed Climb, and no battle for as long as those are
-  // being worked on (BATTLE_RECORDS). All of them still count as games and matches.
-  const isBest = !p.climb && !cut && (BATTLE_RECORDS || !(p.duel && p.duel.battle)) && (!old || e.score > old.score);
+  // What can be a record: a whole song, played alone in any mode, or in a traditional 1v1 or Free-For-All. Never part of one, never a Speed Climb match, and no battle match for as
+  // long as those are being worked on (BATTLE_RECORDS). All of them still count as games and matches.
+  const isBest = !(p.duel && p.climb) && !cut && (BATTLE_RECORDS || !(p.duel && p.duel.battle)) && (!old || e.score > old.score);
   // The log of every game. A best from before this log existed is written into it at the moment it is beaten.
   const taps = (e.offs || []).slice().sort((a, b) => a - b);
   const about = { sync: [Math.round(p.delay), Math.round(p.offset), taps.length ? Math.round(taps[taps.length >> 1] / p.rate) : 0], song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '', ms: cut ? Math.max(0, Math.min(p.totalMs, Math.round(e.clock))) : p.totalMs, ...(cut ? { cut: true } : {}) };      // ms: how long the song is; sync: the delay and setting used, and how late the taps typically were
@@ -3594,7 +3601,7 @@ async function record(p, cut) {
   p.hit = isBest || p.prize ? bountyHit(p, isBest) : null;
   if (p.beatBoss) tokenPay(p, TOKEN_PAY.top, 'You beat ' + shownName(BOSS, 'Theron') + '\'s challenge'); else if (isBest && e.score > 0) tokenWin(p, old, e.score).catch(() => {}); else if (p.duel) tokenRun(p, 0); else if (p.chalTry && e.score > 0) tokenPay(p, TOKEN_PAY.first, 'You finished a try at the challenge');      // every finished try at a challenge that is still to be beaten earns something. A run that ends in dying never comes here
   if (higher && !p.duel) raisedShow(p);
-  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true, at: Date.now() } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => ({ ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } })); } catch (err) {} sync(); }
+  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true, at: Date.now() } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => !cur.levelsHash || !p.song.levelsHash || cur.levelsHash === p.song.levelsHash || sameScores(cur.levels || {}, p.song.levelsHash) ? { ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } } : null); } catch (err) {} sync(); }
   return isBest;
 }
 // ---- After a song on your own: the score as a Profile Highlight, and as a challenge for another player.
@@ -3770,7 +3777,7 @@ function oneFrame() {
   if (p.show) { keepPace(p, performance.now()); if (showFrame(p, now)) nextFrame(); return; }
   keepPace(p, performance.now()); if (!p.eye) diagFrame(p, beat, now);
   e.update(now); if (p.ghost) ghostStep(p, now);
-  if (p.duel && p.duel.battle) { wheelStep(p, now); potStep(p, now); callTick(p, p, now); }
+  if (p.duel && p.duel.battle) { wheelStep(p, now); potStep(p, now); callTick(p, p, now); } else if (p.hits) hitStep(p, now);
   // A short buzz on a mistake: a tile that slipped past, or a wrong tap.
   const bad = e.missedTiles + e.wrongTaps;
   if (bad > (p.bad || 0)) { p.bad = bad; if (prefs.buzz && navigator.vibrate) navigator.vibrate(35); if (prefs.duck) stumble(p); }
@@ -4066,6 +4073,7 @@ function draw(p, now) {
       g.restore(); g.strokeStyle = ring; g.lineWidth = 2; g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.stroke(); });
   }
   if (p.duel && p.duel.battle) { drawBattle(p, now, hitY, y0, clock); drawFlash(p, now); }
+   else if (p.hits) { g.textAlign = 'center'; if (p.extremeAt != null) drawDifficulty(clock - p.extremeAt, H * 0.4, (w, s) => `${w} ${s}px -apple-system,Roboto,sans-serif`); drawFlash(p, now); }
   if (boost || gold) {      // what points are worth now, and a ten-second bar for each bonus that is running
     const shadeC = boostColor(clock, 0, false), GOLDC = '#ffd23c';
     g.fillStyle = gold ? GOLDC : shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x' + e.times(now), W / 2 + 96, y0 + 46);
@@ -4102,11 +4110,6 @@ function draw(p, now) {
     g.fillStyle = [0, GOLD(), key, 'rgb(184,216,198)', RED()][e.lastJudge];
     g.fillText(word, W / 2, hitY + bigH / 2 + 44 - k * 8); g.globalAlpha = 1;
   }
-}
-function beatLength(p, at) {
-  const b = p.beats; let best = 500;
-  for (let i = 1; i < b.length; i++) if (b[i] >= at - 4000) { best = b[i] - b[i - 1]; break; }
-  return best > 200 && best < 1500 ? best : 500;
 }
 /** The stripe across a tile where it is to be hit: the moment to tap is when this meets the Perfect line, not the tile's edge. */
 function hitStripe(x, y, wide, tH) {
@@ -4251,10 +4254,10 @@ function diagDone() {
   const p = diagRun; if (!p || (play === p && !p.over)) return; diagRun = null;
   try {
     const L = diagOf(p), s = duelStats(p), d = p.duel, ran = Math.max(1, L.last - L.from);
-    diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.diff, rate: p.rate, how: p.show ? 'watching a bounty run' : p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
+    diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.mode ? p.scoreKey : p.diff, rate: p.rate, how: p.show ? 'watching a bounty run' : p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
       ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), side: side.on, w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost, w2: L.w, shakes: p.engine.wiggles || 0 });
     diagNew = true; localStorage.diagOwed = ++diagOwed; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
-    diag('song', p.song.title + ' ' + p.diff + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches');
+    diag('song', p.song.title + ' ' + (p.mode ? p.scoreKey : p.diff) + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches');
   } catch (e) { diag('error', 'the log of a song: ' + e); }
 }
 async function diagSend() {
@@ -4481,18 +4484,18 @@ async function sampleStart(song) {
 document.addEventListener('visibilitychange', () => { if (document.hidden) sampleStop(); }); addEventListener('pagehide', () => sampleStop());
 let hearing = null;       // the sample being listened to on a song's page
 const hush = () => { if (hearing) { try { hearing.pause(); URL.revokeObjectURL(hearing.src); } catch (e) {} hearing = null; } };
-async function showHome() { hush(); backTo = ''; bountyAt = ''; bountyBar(); show('home'); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); lootShow(); deviceTest(); if (Date.now() - nagAt > 20000) nagAt = 0; pushNag(); }
+async function showHome() { hush(); backTo = ''; bountyAt = ''; bountyBar(); show('home'); welcome(); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await listSongs(); sync(); lootShow(); deviceTest(); if (Date.now() - nagAt > 20000) nagAt = 0; pushNag(); }
 // The favorite mark: a full, rounded heart with a dark edge so it reads on any cover.
 const HEART = '<svg viewBox="0 0 24 23" aria-hidden="true"><path d="M12 21.2C5.4 16.3 1.5 12.6 1.5 7.9 1.5 4.5 4.1 2 7.3 2c1.9 0 3.6.9 4.7 2.4C13.1 2.9 14.8 2 16.7 2c3.2 0 5.8 2.5 5.8 5.9 0 4.7-3.9 8.4-10.5 13.3z" fill="#ff3b5c" stroke="#0a0f0c" stroke-width="1.6" stroke-linejoin="round"/><path d="M6.2 6.9c.3-1.3 1.2-2 2.3-2.1" fill="none" stroke="#ffc2cd" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
 /** One song as a row of a list. */
 function songRow(s, favs) {
-  const top = topOf(s.id), played = Object.keys(s.best || {}).some(k => !/^EASY/.test(k));
+  const top = topOf(s.id), played = Object.keys(s.best || {}).some(MAIN_KEY);
   const row = document.createElement('div'); row.className = (s.fresh ? 'row fresh' : 'row') + (isAcc(s) ? ' acc' : '');
   const th = s.levels.theme || [141, 150];
   row.dataset.song = s.id;
   row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${isAcc(s) ? '<span class="accTag">ACCURATE</span>' : ''}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
-  row.onclick = () => { prefs.fast = false; showSheet(s); };      // a song's page always opens at normal speed
+  row.onclick = () => { prefs.fast = false; songMode = null; showSheet(s); };      // a song's page always opens at normal speed, on Traditional
   row.querySelector('.playTap').onclick = ev => { ev.stopPropagation(); if (sample && sample.id === s.id) sampleStop(); else sampleStart(s); };
   return row;
 }
@@ -4583,11 +4586,12 @@ function showSheet(s) {
       box.appendChild(d);
     }
   }
+  const mode = inviting ? '' : modeFor(s); for (const b of $('modes3').children) { const on = b.dataset.mode === mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
   $('diffs').innerHTML = '';
-  for (const d of DIFFS) {
+  for (const d of mode === 'climb' ? ['NORMAL'] : DIFFS) {
     const notes = s.levels.levels[d]; if (!notes || notes.length < 4) continue;
-    const b = document.createElement('button'); b.className = 'diff'; b.dataset.d = d; const best = (s.best || {})[d + (prefs.fast ? '@1.5' : '')];
-    const lead = (leaders[s.id] || {})[d + (prefs.fast ? '@1.5' : '')];
+    const b = document.createElement('button'); b.className = 'diff'; b.dataset.d = d; const key = keyOf(d, mode, prefs.fast), best = (s.best || {})[key];
+    const lead = (leaders[s.id] || {})[key];
     b.innerHTML = `<span>${LABEL[d]}</span><span class="lead">${lead ? crowned(lead, 26) + '<em>' + lead.score + '</em>' : ''}</span>` +
       `<small>${lead && lead.who === me() ? (lead.second ? '2nd Best<b>' + `<img class="mini" src="${faceOf(lead.second.who)}" title="${esc(lead.second.name)}" alt="">` + lead.second.score + '</b>' : '')
         : best ? 'Your Best<b>' + best.score + '</b>' : ''}</small><small class="tiles"><b>${notes.length}</b>tiles</small>`;
@@ -4597,11 +4601,12 @@ function showSheet(s) {
   const climbing = !!(picking && picking.climb); $('rate').style.display = climbing ? 'none' : '';
   if (climbing) {      // one level only, so there is nothing to choose
     $('diffs').innerHTML = ''; const n = (((s.levels || {}).levels || {}).NORMAL || []).filter(x => x[0] >= FIRST_TILE_MS).length;
-    if (n >= 4) { const b = document.createElement('button'); b.className = 'diff'; b.innerHTML = `<span>Speed Climb</span><span class="lead"></span><small>1x to ${CLIMB_TOP}x speed</small><small class="tiles"><b>${n}</b>tiles</small>`; b.onclick = () => duelSong(s, CLIMB); $('diffs').appendChild(b); }
+    if (n >= 4) { const b = document.createElement('button'); b.className = 'diff'; b.innerHTML = `<span>Speed Climb</span><span class="lead"></span><small>1x to ${CLIMB_TOP}x</small><small class="tiles"><b>${n}</b>tiles</small>`; b.onclick = () => duelSong(s, CLIMB); $('diffs').appendChild(b); }
     $('sheetNote').textContent = n < 4 ? 'This song has no Normal level, so it cannot be used for a Speed Climb.' : 'Tap Speed Climb to ' + (BOTS[picking.them.who] ? 'set up your practice match with ' : picking.again ? 'start the rematch with ' : 'send the invite to ') + picking.them.name + '.'; ghostShow(s); return; }
-  $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal'); ghostShow(s);
-  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.again ? 'Pick the difficulty for your rematch with ' : picking.battle ? 'Pick the difficulty for your Battle ' + (picking.party ? 'Free-For-All' : '1v1') + ' with ' : 'Pick the difficulty to send the ' + (picking.party ? 'Free-For-All' : '1v1') + ' invite to ') + picking.them.name + '.') : '';
+  $('rate').disabled = mode === 'climb'; $('rate').textContent = 'Song speed: ' + (mode === 'climb' ? '1x to ' + CLIMB_TOP + 'x' : prefs.fast ? '1.5x' : 'normal'); ghostShow(s);
+  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.again ? 'Pick the difficulty for your rematch with ' : picking.battle ? 'Pick the difficulty for your Battle ' + (picking.party ? 'Free-For-All' : '1v1') + ' with ' : 'Pick the difficulty to send the ' + (picking.party ? 'Free-For-All' : '1v1') + ' invite to ') + picking.them.name + '.') : mode === 'battle' ? 'Attacks hit you during the song: the same ones, at the same spots, for everyone who plays that difficulty.' : mode === 'climb' ? !$('diffs').children.length ? 'This song has no Normal level, so it has no Speed Climb.' : 'This song on Normal, but it keeps getting faster: from normal speed up to ' + CLIMB_TOP + 'x at the end.' : '';
 }
+$('modes3').onclick = ev => { const b = ev.target.closest('button'); if (!b || !current || picking) return; songMode = { id: current.id, mode: b.dataset.mode }; showSheet(current); };
 $('sheetBack').onclick = () => { if (backTo === 'find') { backTo = ''; show('find'); current = null; findNow(); } else showHome(); };
 
 // ---------------------------------------------------------------- search
@@ -4614,7 +4619,7 @@ async function findNow() {
   const found = (await allSongs()).filter(x => { if (inBounty(x) || picking && picking.proud && !proudKeys(x).length) return false; const words = [...wordsOf(x.title), ...wordsOf(x.artist)], artist = wordsOf(x.artist).join(' ');
     return terms.every(t => words.some(w => w.startsWith(t))) || (terms.length > 0 && artist.startsWith(terms.join(' '))); }).sort(byTitle);
   $('findList').innerHTML = '';
-  for (const x of found) { const row = songRow(x, favs); row.classList.remove('fresh'); row.onclick = () => { backTo = 'find'; $('findIn').blur(); prefs.fast = false; showSheet(x); }; $('findList').appendChild(row); }
+  for (const x of found) { const row = songRow(x, favs); row.classList.remove('fresh'); row.onclick = () => { backTo = 'find'; $('findIn').blur(); prefs.fast = false; songMode = null; showSheet(x); }; $('findList').appendChild(row); }
   $('findNote').textContent = found.length ? '' : terms.length ? (picking && picking.proud ? 'None of your scores match.' : 'No songs found.') : 'No songs yet.';
 }
 $('openFind').onclick = () => { show('find'); $('findIn').value = ''; findNow(); $('findIn').focus(); };
@@ -4636,12 +4641,12 @@ function rankRows(i) {
   for (const who in cards) P(who, String((cards[who] || {}).name || '').slice(0, 24));                      // who has signed in,
   for (const who in faces) P(who); for (const who in gamesBy) P(who);                                     // a picture or a game on record
   if (localStorage.who) P(me(), localStorage.who);
-  if (i === 0) { for (const id in board) for (const k in board[id]) if (!/^EASY/.test(k)) for (const o of board[id][k]) P(o.who).n += o.score; for (const who in goneBy) P(who).n += goneBy[who].n; }      // a deleted song's scores still count
+  if (i === 0) { for (const id in board) for (const k in board[id]) if (MAIN_KEY(k)) for (const o of board[id][k]) P(o.who).n += o.score; for (const who in goneBy) P(who).n += goneBy[who].n; }      // a deleted song's scores still count
   else if (i === 1) { for (const who in gamesBy) P(who).n = gamesBy[who]; if (localStorage.who) P(me()).n += plays.filter(e => !e.earlier && !e.failed && !e.duel).length; }      // and this device's games not yet sent
   else if (i === 3) { for (const who in statsBy) P(who).n = statsBy[who].duelWon || 0; if (localStorage.who) P(me()).n += sumPlays(plays).duelWon || 0; }
   else for (const id in board) {      // a crown for each difficulty of each song a player leads, and one more for the song itself
     const top = topOf(id); if (top) P(top.who).n++;
-    for (const k in board[id]) if (!/^EASY/.test(k)) { let best = null; for (const o of board[id][k]) if (!best || o.score > best.score) best = o; if (best) P(best.who).n++; }
+    for (const k in board[id]) if (MAIN_KEY(k)) { let best = null; for (const o of board[id][k]) if (!best || o.score > best.score) best = o; if (best) P(best.who).n++; }
   }
   return Object.values(players).map(p => ({ ...p, name: shownName(p.who, p.who === me() ? localStorage.who : p.name) }))
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
@@ -4824,7 +4829,7 @@ async function duelsRead(t) {
 }
 // ---- Player Challenges: a run one player sent to another as a ghost, to be beaten whenever they like. Each is a folder, challenges/<from>.<to>.<id>/: run.json (the run, as
 // ghosts are written) and challenge.json (who, which song and difficulty, the score, the other player's best try so far, and what they said to it: state).
-const CHAL_DIR = /^challenges\/(([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24}))\/challenge\.json$/, CHAL_KEY = /^(NORMAL|HARD|EXPERT|EXTREME)(@1\.5)?$/;
+const CHAL_DIR = /^challenges\/(([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24}))\/challenge\.json$/, CHAL_KEY = /^((NORMAL|HARD|EXPERT|EXTREME)(@battle)?(@1\.5)?|NORMAL@climb)$/;
 const CHAL_FULL = /^challenges\/full\/([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.json$/;      // a challenge that found its player's inbox full: <from>.<to>
 let chals = stored('chalList', []), chalNext = null, chalSeen = stored('chalSeen', null), chalTry = stored('chalTry', {}), chalSay = stored('chalSay', {});      // chalTry: tries on this phone, dir -> best score, until the library has them; chalSay: the same for what this player said to one
 const chalName = c => shownName(c.from === me() ? c.to : c.from, c.from === me() ? c.toName : c.fromName);
@@ -5006,7 +5011,7 @@ function duelPop() {
   const solo = inGame;
   if (solo !== duelPop.solo) { duelPop.solo = solo; if (readyOn.size) readyMark(solo ? { playing: Date.now() } : {}); }
   $('gameFire').style.display = inGame && duelAlerts.some(a => a.kind !== 'lost') ? 'flex' : 'none'; $('gameFire').style.marginTop = play && play.duel ? '120px' : '';      // in a 1v1, under the lead bar
-  if (duelShown || !duelAlerts.length || inGame || on === 'room' || on === 'signin' || on === 'face' || on === 'perm' || !signedIn()) return;
+  if (duelShown || !duelAlerts.length || $('tokenPop') || ['askBox', 'loot', 'cheer'].some(id => $(id).classList.contains('on')) || inGame || on === 'room' || on === 'signin' || on === 'face' || on === 'perm' || !signedIn()) return;
   const a = duelShown = duelAlerts[0], chal = a.kind === 'challenge' ? chals.find(c => c.dir === a.dir) : null, d = chal ? { dir: chal.dir, from: chal.from, to: chal.to, invite: chal } : duels.find(x => x.dir === a.dir), done = () => { duelAlerts = duelAlerts.filter(x => x !== a); duelShown = null; $('duelPop').classList.remove('on'); setTimeout(duelPop, 250); };
   if (a.kind === 'full') {
     $('duelPop').innerHTML = `<div class="card"><img src="${faceOf(a.who)}" alt="" draggable="false"><h3>Your challenge inbox is full</h3><div class="dim" style="line-height:1.4">${esc(a.name)} tried to challenge you. Beat or turn down some of the ones you have, so new ones can come in.</div><button id="popYes">Open my challenges</button><button class="line" id="popNo">Later</button></div>`;
@@ -5085,8 +5090,8 @@ for (const b of document.querySelectorAll('#duels .fold')) b.onclick = () => { c
 /** An invite or a challenge that was opened some other way (from its popup) is no longer new. */
 const inboxSeen = dir => { const seen = stored('inSeen', []); if (!seen.includes(dir)) keep('inSeen', [...seen, dir]); };
 const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
-// Coming into 1v1 from outside it (not when stepping back from its own screens): for now, a word of warning every time.
-function enterDuels() { partySide(false); showDuels(); if (!$('askBox').classList.contains('on')) askBox('1v1 is in development', 'This mode is still being worked on, so expect bugs.', 'Got it'); }
+// Coming into 1v1 from outside it (not when stepping back from its own screens).
+function enterDuels() { partySide(false); showDuels(); }
 function showDuels(note) { show('duels'); foldsOpen.clear(); foldGlide++; for (const k in foldFrom) delete foldFrom[k]; $('duelRoom').style.height = '0'; $('duels').scrollTop = 0; $('duelNote').textContent = note || ''; duelBadge(); duelsShow(); duelsLook(); pushShow(); }
 
 // ---- Notifications. This page cannot send any itself, so the PC helper does: a phone that allows them
@@ -5152,7 +5157,7 @@ let permTimer = 0;
 let nagAt = 0;
 async function pushNag() {
   if (!signedIn() || !localStorage.who || !localStorage.tutorialDone || !pushCan() || Notification.permission === 'granted' || play || busy || test || picking || document.hidden || Date.now() - nagAt < 120000) return;
-  if (!$('home').classList.contains('on') || ['askBox', 'cheer', 'zoom'].some(id => $(id).classList.contains('on'))) return;
+  if (!$('home').classList.contains('on') || $('tokenPop') || ['askBox', 'cheer', 'zoom', 'loot', 'duelPop'].some(id => $(id).classList.contains('on'))) return;
   nagAt = Date.now();
   const how = iPhone() ? 'Open the iPhone\'s Settings, then Notifications, then Cobra Keys, and turn on Allow Notifications.' : 'Tap the icon next to the address (or hold the Cobra Keys app icon and choose App info), open Notifications or Permissions, and choose Allow.';
   if (Notification.permission === 'denied') { await askBox('Notifications are blocked', 'You will miss 1v1 invites. ' + how + ' This reminder stops once they are on.', 'OK'); nagAt = Date.now(); return; }
@@ -5267,7 +5272,7 @@ async function duelSong(song, key, arms = [], count = 0, potato = false) {
   if (picking.party && !picking.again) return partySong(song, key, arms, count, potato);
   if (BOTS[who]) return showBotRoom(who, song, key, battle, arms, count, potato);
   if (picking.again) return picking.again.chosen(song, key, arms, count, potato);      // another song for a rematch: the other player is waiting
-  partySide(false); const going = inviteSending(song.title, keyName(key) + ' · ' + kindOf(key, battle)), note = going.fail;
+  partySide(false); const going = inviteSending(song.title, matchKey(key) + ' · ' + kindOf(key, battle)), note = going.fail;
   try {
     const t = await tree(); let out = 0, theirs = 0;
     [out] = invitesOf(t, me()); [, theirs] = invitesOf(t, who);
@@ -5288,7 +5293,7 @@ function showRoom(d) {
   duelAlerts = duelAlerts.filter(a => a.dir !== d.dir);
   show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
   $('roomBody').innerHTML = `<div class="vs"><div><img id="roomMe" src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img id="roomThem" src="${faceOf(room.opp)}" alt="">${esc(room.oppName)}</div></div>
-    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${kindOf(d.invite.key, isBattle(d))}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks), d.invite.potato === true) + battleHow() : ''}
+    <h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(matchKey(d.invite.key))} · ${kindOf(d.invite.key, isBattle(d))}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks), d.invite.potato === true) + battleHow() : ''}
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
     <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">Leaving the app in any way cancels your ready up, including turning your screen off.</div>`;
   $('roomReady').onclick = roomReadyTap;
@@ -5446,7 +5451,7 @@ function duelOff(d, mine, why) {
 function showBotRoom(who, song, key, battle, arms = [], count = 0, potato = false) {
   const B = BOTS[who]; room = null; show('room'); $('roomDrop').textContent = '';
   $('roomBody').innerHTML = `<div class="vs"><div><img src="${faceOf(me())}" alt="">${esc(myName())}</div><i>VS</i><div><img src="${B.face}" alt="">${B.name}<span style="display:block;color:#ffd23c;font-size:20px;letter-spacing:3px;margin-top:2px" aria-label="Skill: ${B.stars} of 3 stars">${starsOf(B)}</span></div></div>
-    <h2 style="text-align:center;margin:14px 0 2px">${esc(song.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(key))} · ${kindOf(key, battle)}</div>
+    <h2 style="text-align:center;margin:14px 0 2px">${esc(song.title)}</h2><div class="dim" style="text-align:center">${esc(matchKey(key))} · ${kindOf(key, battle)}</div>
     <div style="margin:20px 0 6px;padding:14px 16px;border:2px solid #ffd23c;border-radius:16px;background:rgba(255,210,60,.08);text-align:center;line-height:1.45"><b style="display:block;color:#ffd23c;font-size:18px;margin-bottom:4px">For practice only</b>Matches against bots do not count. Nothing from this match goes toward your player stats, your best scores or the leaderboards.</div>
     ${battle ? armsLine(arms, potato) + battleHow() : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
   $('botGo').onclick = () => botMatch(who, song, key, battle, arms, count, potato);
@@ -5716,32 +5721,92 @@ function wheelStep(p, now) {
   const w = p.wheel; if (!w || now < w.until || hexOn(p, w.pick, now)) return;
   p.wheel = null; battleLand(p, w.pick);
 }
+let luck = Math.random;      // chance, as the attacks that bring tiles draw it (see battlePlan)
 function battleLand(p, kind) {
   const now = songNow(), from = now;
   if (kind === 'bombs') { p.engine.bombs = p.engine.bombs.filter(b => b.t > now - 2000).concat(bombs(p, now)); return; }
   if (kind === 'extreme') { p.extremeUntil = now + atkMs(kind, p.rate) + 400; if (extreme(p, now)) p.extremeAt = performance.now(); return; }
   const x = hexAdd(p, { kind, from, until: from + atkMs(kind, p.rate), way: Math.random() < 0.5 ? -1 : 1, decoys: [] });
-  if (kind === 'tiny') { p.engine.tinyFrom = from + 300; p.engine.tinyUntil = x.until; }
   if (kind === 'call') { p.engine.call = x; x.way = 1 + Math.floor(Math.random() * CALLS.length); p.engine.letGo(now); if (p.pot && p.pot.id != null) { const q = p.pot; q.id = null; q.state = 'lie'; q.at = performance.now(); [q.tx, q.ty] = potRest(q.x, q.y, p); } }      // whoever calls is drawn by chance; fingers on the board are lifted off it
   if (kind === 'ghosts') x.decoys = decoys(p, from, x.until);
-  if (kind === 'mirror') { x.from = calmAt(p, from + FLIP / 2) - FLIP / 2; x.until = calmAt(p, x.from + atkMs(kind, p.rate) - FLIP / 2) + FLIP / 2; }
+  if (kind === 'mirror') mirrorAt(p, x, from);
+  hexFeel(p, x, now, true);
+}
+/** What an attack does besides being seen: tiny tiles, and music that sounds dull. [boom]: with the bang of a flashbang; not when the song only goes on after a pause. */
+function hexFeel(p, x, now, boom) {
+  const { kind, from } = x; if (kind === 'tiny') { p.engine.tinyFrom = from + 300; p.engine.tinyUntil = x.until; }
   if (kind === 'muffle' || kind === 'flash') {
     const t = ctx.currentTime, secs = ms => ms / 1000 / p.rate, on = t + secs(from - now), off = t + secs(x.until - now);
     soak(p, kind === 'flash' ? { on, off: off + 0.6, in: 0.02, out: 1.4, low: 500 } : { on, off, in: 0.4, out: 0.6, low: 420 }); try { sink(p); } catch (e) {}
-    if (kind === 'flash') blastSound(true, on, 2.4);
+    if (kind === 'flash' && boom) blastSound(true, on, 2.4);
   }
 }
+// ---- Battle alone: nobody sends anything, so the song has attacks of its own. Which ones, when, and every tile they bring come from the song and the difficulty alone:
+// chance is drawn from a fixed row of numbers (luck) and sizes from one made-up screen, never from this phone's, so it is the same level for everyone, every time.
+/** Not in it: a call and a strobe, by choice, and roulette, which only picks another one. There are no purple bars either: there is nobody to attack. */
+const SOLO_ATTACKS = Object.keys(ATTACKS).filter(k => !['call', 'strobe', 'roulette'].includes(k)), SOLO_SCREEN = { w: 384, h: 746, line: 0.75 }, LEAST = { extreme: 10, bombs: 4, ghosts: 5 };
+/** A row of chances that is always the same for the same words. */
+function diceOf(words) {
+  let h = 2166136261; for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words.charCodeAt(i), 16777619);
+  return () => { h = h + 0x6d2b79f5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+let planKept = {};      // the last one worked out, so that playing again starts right away
+/** The attacks of a song, in order: { t, kind, ... } with everything each of them brings. As many as are recommended for a match, one in each equal part of the first four fifths of the song, on a beat.
+ *  They are placed as if at 1.5x, where they last longest in the song's own time, so they are at the same spots at both speeds. */
+function battlePlan(p, notes) {
+  const rate = p.rate || 1, end = Math.max(...notes.map(n => n[0])), lo = Math.max(Math.min(...notes.map(n => n[0])), 2500) + 2500, hi = end * 0.8; if (hi - lo < 1000) return [];
+  const dice = diceOf(p.song.id + '|' + p.diff), mix = a => { for (let k = a.length - 1; k > 0; k--) { const r = Math.floor(dice() * (k + 1)); [a[k], a[r]] = [a[r], a[k]]; } return a; };
+  const count = Math.min(attacksFor(end), Math.ceil((hi - lo) / 1200)), part = (hi - lo) / count, beats = p.beats.length ? p.beats : notes.map(n => n[0]), was = { W, H, luck };
+  // What an attack brings is worked out on a board of its own, with the made-up screen and nothing played on it yet.
+  const spots = {}, kept = {}, board = speed => { const e = new Engine(notes, p.keySize, speed, p.diff === 'EXTREME'), c = { engine: e, song: p.song, diff: p.diff, rate: speed, climb: null, keySize: p.keySize, beats: p.beats, approach: p.approach, line: SOLO_SCREEN.line }; c.gold = spots[speed] !== undefined ? spots[speed] : (spots[speed] = goldSpot(c));
+    e.goldStands = false; e.goldAt = notes.length >= 8 ? c.gold : null; e.sides = true; goldRoom(c); return c; };
+  const clean = v => { const c = kept[v] = kept[v] || board(v); c.engine.bombs = []; return c; };      // bombs and ghosts leave the tiles as they are: one board does for all their tries
+  const bring = (c, h) => { const e = c.engine, until = h.t + atkMs(h.kind, c.rate); luck = diceOf([p.song.id, p.diff, c.rate, h.kind, h.t].join('|'));
+    if (h.kind === 'bombs') { h.bombs = bombs(c, h.t); e.bombs.push(...h.bombs); h.laneMs = e.laneMs; return h.bombs.length; }
+    if (h.kind === 'extreme') { const lanes = new Map(e.tiles.map(t => [t, t.lane])), had = new Set(e.tiles.filter(t => t.ex)); h.tiles = extreme(c, h.t) || []; h.wide = h.tiles.length ? { ...c.wide } : null;
+      h.moved = [...lanes].filter(([t, lane]) => t.lane !== lane).map(([t, lane]) => ({ t: t.t, lane, to: t.lane })); h.strict = e.tiles.filter(t => t.ex && !t.extra && !had.has(t)).map(t => [t.t, t.lane]); return h.tiles.length; }
+    h.x = { kind: h.kind, from: h.t, until, way: luck() < 0.5 ? -1 : 1, decoys: [] }; if (h.kind === 'mirror') mirrorAt(c, h.x, h.t); if (h.kind === 'ghosts') h.x.decoys = decoys(c, h.t, until);
+    return h.kind === 'ghosts' ? h.x.decoys.length : 99; };
+  try {
+    W = SOLO_SCREEN.w; H = SOLO_SCREEN.h; const golds = [1, 1.5].map(v => board(v).gold), hits = []; let deck = [];
+    /** Where in part [k] of the song this attack does what it should, at both speeds. Those that bring tiles need room for them (LEAST). */
+    const spotFor = (kind, k) => {
+      const lasts = atkMs(kind, 1.5) + (LEAST[kind] ? p.approach : 0) + 1500, from = lo + part * k, room = Math.max(part * 0.3, part - lasts), near = beats.filter(b => b >= from && b <= from + room);      // over before the next one, wherever the song is long enough
+      const over = b => golds.some(at => at > b - 1000 && at < b + lasts), pool = mix(near.filter(b => !over(b))).concat(mix(near.filter(over)));      // rather not across the gold bar
+      if (!pool.length) pool.push(from); if (!LEAST[kind]) return Math.round(pool[0]);
+      for (const b of pool.slice(0, kind === 'extreme' ? 4 : 12)) if ([1.5, 1].every(v => bring(kind === 'extreme' ? board(v) : clean(v), { t: Math.round(b), kind }) >= LEAST[kind])) return Math.round(b);
+      return null; };
+    for (let k = 0; k < count; k++) { let t = null, kind;
+      if (deck.length < 4) deck = deck.concat(mix(SOLO_ATTACKS.filter(x => !deck.includes(x) && !(x === 'extreme' && p.diff === 'EXTREME'))));
+      for (let i = 0; t == null; i++) { if (deck[i] === (hits[k - 1] || {}).kind) continue; kind = deck[i]; t = spotFor(kind, k); if (t != null) deck.splice(i, 1); }      // (no room for its tiles anywhere in this part: the next one has its turn, and this one comes later)
+      hits.push({ t, kind }); }
+    const c = board(rate); for (const h of hits) bring(c, h); return hits;
+  } finally { W = was.W; H = was.H; luck = was.luck; }
+}
+/** With every picture: an attack whose moment has come begins, at exactly that moment of the song, however late the picture is. */
+function hitStep(p, now) {
+  const e = p.engine;
+  for (const h of p.hits) { if (h.on || now < h.t) continue; h.on = true; diagOf(p).hex.push([Math.round(now), h.kind]);
+    if (h.bombs) { e.laneMs = h.laneMs; e.bombs = e.bombs.filter(b => b.t > now - 2000).concat(h.bombs); continue; }
+    if (h.kind === 'extreme') { if (!h.wide) continue;
+      for (const m of h.moved) { const k = e.tiles.find(k => k.t === m.t && k.lane === m.lane && !k.hold && !k.extra && k.state === PENDING && !k.moved); if (k) { k.lane = k.to = m.to; k.path = [m.to]; k.moved = true; } }
+      for (const [t, lane] of h.strict) { const k = e.tiles.find(k => k.t === t && k.lane === lane && !k.extra); if (k) k.ex = true; }
+      e.tiles.push(...h.tiles); e.tiles.sort((x, y) => x.t - y.t); p.wide = { ...h.wide }; p.extremeAt = performance.now(); continue; }
+    hexFeel(p, hexAdd(p, h.x), now, true); }
+}
+/** The sound starts afresh after a pause: what still dulls the music is put on again. */
+function hexSound(p) { if (!p.hits) return; p.wet = null; const now = songNow(); for (const x of p.hexes || []) if (x.until > now) hexFeel(p, x, now, false); }
 /** Tiles, holds and slides that are not there: they come in from the top in free spots and are gone halfway down. */
 /** How far down a ghost tile is gone altogether, 1 being the Perfect line: with one tile of Normal between its lower edge and the line. It starts to fade halfway. */
 const ghostGone = p => { const h = Math.min(H * 0.12, W / LANES * 1.2); return Math.max(0.55, 1 - h * (KEY_SIZE.NORMAL + p.keySize / 2) / (H * p.line)); };
 function decoys(p, from, until) {
   const e = p.engine, out = [], room = Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 40, spans = e.tiles.filter(t => t.t > from - 2000 && t.t < until + p.approach + 3000);
   const barred = barAway(p, keyHalf(p) + 15), clear = (a, b, lanes) => !barred(a, b) && ![...spans, ...out].some(t => t.t - room < b && t.t + t.hold + room > a && lanes.some(l => l >= Math.min(t.lane, t.to) && l <= Math.max(t.lane, t.to)));
-  let k = Math.floor(Math.random() * 3);
-  for (let at = from + p.approach; at < until + p.approach * (1 - ghostGone(p)); at += 650 + Math.random() * 600, k++)
+  let k = Math.floor(luck() * 3);
+  for (let at = from + p.approach; at < until + p.approach * (1 - ghostGone(p)); at += 650 + luck() * 600, k++)
     for (let go = 0; go < 60; go++) {      // tiles, holds and slides in turn; where one finds no free spot, a shorter one, and then a tile
-      const kind = go < 45 ? k % 3 : 0, lane = e.lanes[Math.floor(Math.random() * e.lanes.length)], t = at + (go % 45) * 20, hold = kind === 0 ? 0 : kind === 1 ? (go < 25 ? 450 + Math.random() * 350 : 300) : go < 25 ? 500 : 350;
-      const to = kind === 2 ? (e.lanes[e.lanes.indexOf(lane) + (lane === 0 ? 1 : lane === 3 ? -1 : Math.random() < 0.5 ? -1 : 1)]) : lane;
+      const kind = go < 45 ? k % 3 : 0, lane = e.lanes[Math.floor(luck() * e.lanes.length)], t = at + (go % 45) * 20, hold = kind === 0 ? 0 : kind === 1 ? (go < 25 ? 450 + luck() * 350 : 300) : go < 25 ? 500 : 350;
+      const to = kind === 2 ? (e.lanes[e.lanes.indexOf(lane) + (lane === 0 ? 1 : lane === 3 ? -1 : luck() < 0.5 ? -1 : 1)]) : lane;
       if (!clear(t, t + hold, [lane, to])) continue;
       out.push({ t, lane, to, hold, slide: to !== lane, state: PENDING, at: 0, held: 0, wiggleRate: 0, wiggleAt: -1e5 }); break;
     }
@@ -5759,7 +5824,7 @@ function bombs(p, now) {
     for (const room of [440, 330, 240].map(r => Math.max(r * e.stretch, tall))) {
       const free = e.lanes.filter(l => !e.tiles.some(k => k.t - room < t && k.t + k.hold + room > t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to)));
       if (!free.length) continue;
-      const lane = free[Math.floor(Math.random() * free.length)]; out.push({ t, lane, to: lane, hold: 0, slide: false, state: PENDING, at: 0, held: 0, wiggleRate: 0, wiggleAt: -1e5, bomb: true }); next = t + (900 + Math.random() * 1100) * (p.rate || 1); break;
+      const lane = free[Math.floor(luck() * free.length)]; out.push({ t, lane, to: lane, hold: 0, slide: false, state: PENDING, at: 0, held: 0, wiggleRate: 0, wiggleAt: -1e5, bomb: true }); next = t + (900 + luck() * 1100) * (p.rate || 1); break;
     }
   }
   return out;
@@ -5797,7 +5862,7 @@ function extreme(p, now) {
   // A song that already runs so fast that nothing fits by that spacing: up to every other gap in the run gets one squeezed in, as long as it stays under about twelve a second.
   const spare = Math.round((until - from) / rate / 1000 * 12.5) - times.filter(inside).length, tight = [];
   for (let i = 0; i + 1 < times.length; i++) { const far = times[i + 1] - times[i]; if (far >= 100 * rate && far < 2 * gap && inside(times[i]) && inside(times[i + 1])) tight.push(Math.round((times[i] + times[i + 1]) / 2)); }
-  const squeezed = k => { if (spare <= 0) return []; const some = tight.filter((t, i) => i % 2 === k % 2 && !barred(t)); while (some.length > spare) some.splice(Math.floor(Math.random() * some.length), 1); return some; };
+  const squeezed = k => { if (spare <= 0) return []; const some = tight.filter((t, i) => i % 2 === k % 2 && !barred(t)); while (some.length > spare) some.splice(Math.floor(luck() * some.length), 1); return some; };
   const barred = barAway(p, Math.min(H * 0.12, W / LANES * 1.2) * KEY_SIZE.EXTREME / 2), own = new Set(near.map(t => t.t)), fill = [...new Set(times.filter(t => inside(t) && !own.has(t) && !barred(t)).map(Math.round))], bombed = e.bombs.filter(k => k.state === PENDING);
   const strict = playable(near, THUMB * rate), count = got => got.filter(k => !k.of).length; let best = [];
   for (let k = 0; k < 18; k++) {      // now and then with the song's own taps left in their lanes, which always works out
@@ -5824,7 +5889,7 @@ function dealOut(near, fill, { inside, room, rate, tall, bombed, keep }) {
   };
   const place = (c, rest) => {
     const lanes = FIVE.filter(l => !all.some(k => k.t - room(k) < c.t && k.t + k.hold + room(k) > c.t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to)) && !bombed.some(k => k.lane === l && Math.abs(k.t - c.t) < tall));
-    const last = out.length ? thumbOf(out[out.length - 1].lane) : -1, order = new Map(lanes.map(l => [l, (l === MID ? 0.25 : 0) + (last >= 0 && thumbOf(l) === last ? 0.85 : 0) + Math.random()]));      // rather the other thumb than the same one again
+    const last = out.length ? thumbOf(out[out.length - 1].lane) : -1, order = new Map(lanes.map(l => [l, (l === MID ? 0.25 : 0) + (last >= 0 && thumbOf(l) === last ? 0.85 : 0) + luck()]));      // rather the other thumb than the same one again
     for (const lane of lanes.sort((a, b) => order.get(a) - order.get(b))) {
       const tile = { t: c.t, lane, to: lane, hold: 0, of: c.of, fresh: true }, around = all.concat(tile).filter(k => k.t + k.hold > c.t - 500 * rate && k.t < c.t + 500 * rate).sort((a, b) => a.t - b.t);
       if (!playable(around, rest)) continue;
@@ -5842,6 +5907,7 @@ function dealOut(near, fill, { inside, room, rate, tall, bombed, keep }) {
   const board = all.filter(t => inside(t.t)).sort((a, b) => a.t - b.t); for (let i = 6; i <= board.length; i++) if (trill(i, board) && board.slice(i - 6, i).some(t => t.fresh && !t.of)) return null;      // (one can still come about where a tile made way, or with the song's own)
   return out;
 }
+const mirrorAt = (p, x, from) => { x.from = calmAt(p, from + FLIP / 2) - FLIP / 2; x.until = calmAt(p, x.from + atkMs('mirror', p.rate) - FLIP / 2) + FLIP / 2; };
 const FLIP = 600;      // how long a mirror takes to turn the board over
 /** The calmest moment to turn the board over, from [at] to 1.5 seconds later: with no slide under way, and as few tiles as can be. */
 function calmAt(p, at) {
@@ -6294,7 +6360,7 @@ function invitesOf(t, who, party) { let out = 0, got = 0; for (const path in t) 
 async function partySong(song, key, arms, count, potato) {
   const two = picking.party, battle = !!picking.battle, tos = two.filter(o => !BOTS[o.who]), bots = two.filter(o => BOTS[o.who]).map(o => o.who);
   if (!tos.length) return showPartyBots(two.map(o => o.who), song, key, battle, arms, count, potato);
-  partySide(true); const going = inviteSending(song.title, keyName(key) + ' · ' + kindOf(key, battle, true)), note = going.fail;
+  partySide(true); const going = inviteSending(song.title, matchKey(key) + ' · ' + kindOf(key, battle, true)), note = going.fail;
   try {
     const t = await tree(); if (invitesOf(t, me(), true)[0] >= DUEL_MOST) return note('You have too many invites out. One has to be played or cancelled first.');
     const stuffed = tos.filter(o => invitesOf(t, o.who, true)[1] >= DUEL_MOST); if (stuffed.length) return note(andList(stuffed.map(o => o.name)) + (stuffed.length > 1 ? ' have ' : ' has ') + 'too many invites waiting. Your invite was cancelled.');
@@ -6309,7 +6375,7 @@ const partyFaces = (list, lit) => `<div class="vs three">${list.map(o => `<div><
 const PRACTICE = '<div style="margin:20px 0 6px;padding:14px 16px;border:2px solid #ffd23c;border-radius:16px;background:rgba(255,210,60,.08);text-align:center;line-height:1.45"><b style="display:block;color:#ffd23c;font-size:18px;margin-bottom:4px">For practice only</b>Matches with bots in them do not count. Nothing from this match goes toward player stats, best scores or the leaderboards.</div>';
 function showPartyBots(bots, song, key, battle, arms, count, potato) {
   room = null; show('room'); $('roomDrop').textContent = '';
-  $('roomBody').innerHTML = partyFaces([{ who: me(), name: myName() }, ...bots.map(who => ({ who, name: BOTS[who].name }))]) + `<h2 style="text-align:center;margin:14px 0 2px">${esc(song.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(key))} · ${kindOf(key, battle, true)}</div>${PRACTICE}
+  $('roomBody').innerHTML = partyFaces([{ who: me(), name: myName() }, ...bots.map(who => ({ who, name: BOTS[who].name }))]) + `<h2 style="text-align:center;margin:14px 0 2px">${esc(song.title)}</h2><div class="dim" style="text-align:center">${esc(matchKey(key))} · ${kindOf(key, battle, true)}</div>${PRACTICE}
     ${battle ? armsLine(arms, potato) + battleHow() : ''}<button id="botGo" style="margin-top:16px">Start practice match</button>`;
   $('botGo').onclick = () => { duelNext = partyMatch({ dir: '', who: [me(), ...bots], names: [myName(), ...bots.map(b => BOTS[b].name)], seat: 0, links: {}, song: song.id, title: song.title, key, battle, arms, count, potato: !!(battle && potato) }); startPlay(song, key.split('@')[0]); };
 }
@@ -6319,7 +6385,7 @@ function showPartyRoom(d) {
   room = { d, party: true, host, opp: d.from, oppName: 'Someone', ready: !!held, mine: null, mineSha: held && held.sha, note: '', theirs: {}, others: [d.from, ...d.tos].filter(w => w !== me()).map(who => ({ who, name: partyName(d, who), doc: docs[who] || {}, sha: null })) };
   duelAlerts = duelAlerts.filter(a => a.dir !== d.dir);
   show('room'); $('roomDrop').textContent = host ? 'Cancel invite' : 'Decline';
-  $('roomBody').innerHTML = partyFaces(partySeats(d).map(who => ({ who, name: partyName(d, who) })), true) + `<h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(keyName(d.invite.key))} · ${kindOf(d.invite.key, isBattle(d), true)}${d.bots.length ? ' · practice, nothing is saved' : ''}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks), d.invite.potato === true) + battleHow() : ''}
+  $('roomBody').innerHTML = partyFaces(partySeats(d).map(who => ({ who, name: partyName(d, who) })), true) + `<h2 style="text-align:center;margin:14px 0 2px">${esc(d.invite.title)}</h2><div class="dim" style="text-align:center">${esc(matchKey(d.invite.key))} · ${kindOf(d.invite.key, isBattle(d), true)}${d.bots.length ? ' · practice, nothing is saved' : ''}</div>${isBattle(d) ? armsLine(armsOf(d.invite.attacks), d.invite.potato === true) + battleHow() : ''}
     <div id="roomState" style="text-align:center;margin:22px 0 14px;min-height:44px;line-height:1.4;color:#d7e2dc"></div><button id="roomReady"></button>
     <div class="dim" style="margin-top:14px;text-align:center;line-height:1.4">Leaving the app in any way cancels your ready up, including turning your screen off.</div>`;
   $('roomReady').onclick = roomReadyTap; roomSay(); room.timer = setInterval(roomTick, 2500);
@@ -6887,7 +6953,6 @@ function eyeBot(bot, src, now) {
 }
 $('openRanks').onclick = () => { show('ranks'); showRanks(0); sync(); };
 // A player's profile, opened by touching them on a leaderboard: picture, name, Profile Highlight, then all their numbers.
-const MEDAL = '<svg viewBox="0 0 48 48" width="34" height="34"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#5a3d00"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#5a3d00" stroke-width="2.6"/><rect x="22" y="26" width="4" height="6" fill="#5a3d00"/><rect x="16" y="32" width="16" height="4" rx="1.5" fill="#5a3d00"/></svg>';
 /** Where a score stands on its song and difficulty: 1 for the best, counted from everyone's best scores as last read. */
 const proudPlace = (id, key, who, score) => 1 + ((board[id] || {})[key] || []).filter(o => o.who !== who && o.score > score).length;
 const nthMedal = n => `<div class="medal nth">${placeWord(n)}</div>`;
@@ -6959,7 +7024,7 @@ async function showProfile(who) {
   const badge = badges.length ? `<div style="display:flex;flex-direction:column;gap:10px">${badges.map(b => b.html).join('')}</div>` : '<div class="dim">No Profile Highlight chosen yet.</div>';
   // Scores, from everyone's best scores.
   let played = 0, top = null;
-  for (const id in board) { let any = false; for (const k in board[id]) for (const o of board[id][k]) if (o.who === who) { any = true; if (!/^EASY/.test(k) && (!top || o.score > top.score)) top = { score: o.score, id, k }; } if (any) played++; }
+  for (const id in board) { let any = false; for (const k in board[id]) for (const o of board[id][k]) if (o.who === who) { any = true; if (MAIN_KEY(k) && (!top || o.score > top.score)) top = { score: o.score, id, k }; } if (any) played++; }
   const past = goneBy[who]; if (past) { played += past.songs; if (past.top && (!top || past.top.score > top.score)) top = past.top; }
   const topSong = top && (top.id ? songs.find(x => x.id === top.id) : top.title ? { title: top.title } : null);
   // Games, from their game log (and, for this player, the games this device has yet to send).
@@ -6984,10 +7049,10 @@ async function showProfile(who) {
     const name = at[0].name, song = songs.find(x => x.id === pick.id), diff = String(pick.key).split('@')[0], fast = /@1\.5$/.test(pick.key);
     if (!song || !(((song.levels || {}).levels || {})[diff] || []).length) return askBox('Not on this phone yet', 'That song has not been downloaded to this phone yet. Try again once it shows in your list.', 'OK');
     if (busy) return askBox('One moment', 'A song is being fetched right now. Try again when it is done.', 'OK');
-    const change = fast !== prefs.fast ? ' Your speed setting changes to ' + (fast ? '1.5x' : 'normal') + ' to match.' : '';
+    const mode = modeOf(pick.key), change = mode !== 'climb' && fast !== prefs.fast ? ' Your speed setting changes to ' + (fast ? '1.5x' : 'normal') + ' to match.' : '';
     if (!(await askBox('Challenge ' + name + '\'s Profile Highlight?', song.title + ' · ' + keyName(pick.key) + '.' + change, 'Yes', 'No'))) return;
     if (play || !$('profile').classList.contains('on')) return;
-    prefs.fast = fast; showSheet(song); startPlay(song, diff);
+    if (mode !== 'climb') prefs.fast = fast; songMode = { id: song.id, mode }; showSheet(song); startPlay(song, diff);
   };
   show('profile'); $('profile').scrollTo(0, 0);
 }
@@ -7077,19 +7142,12 @@ $('accOne').onclick = async () => {
 $('devSet').onclick = async () => { if (!boss()) return; if (localStorage.dev === '1') localStorage.removeItem('dev'); else localStorage.dev = '1'; devShow(); sync(); };
 function devShow() { $('devBox').style.display = ACCURATE && boss() ? '' : 'none'; $('devSet').textContent = 'Accurate levels: ' + (devOn() ? 'On' : 'Off'); }
 $('rate').onclick = () => { prefs.fast = !prefs.fast; showSheet(current); };
-$('rebuildAll').onclick = async () => {
-  if (!boss()) return;
-  if (busy || !confirm('Make every song\'s levels afresh? All best scores are cleared.')) return;
-  busy = true; show('home');
-  const songs = (await allSongs()).filter(x => !isAcc(x)).sort((a, b) => (a.added || 0) - (b.added || 0)); let failed = 0;      // the experiment's copies keep their own levels
-  for (let i = 0; i < songs.length; i++) { say('Rebuilding levels: ' + (i + 1) + ' of ' + songs.length + '\n' + songs[i].title); try { await rebuild(songs[i]); } catch (e) { failed++; } }
-  busy = false; await homeAgain();
-  say((songs.length - failed) + ' rebuilt.' + (failed ? ' ' + failed + ' could not be.' : ''));
-};
 /** A score's name for people: "Hard", or "Hard 1.5x". */
 // Speed Climb, a kind of 1v1: a song's Normal level, played from normal speed up to four times that. It is known by this in place of a difficulty.
-const CLIMB = 'NORMAL@climb', isClimb = k => /@climb$/.test(k);      // (version 163 sent out invites for it on Easy)
-const keyName = k => { if (isClimb(k)) return LABEL[k.split('@')[0]] + ', 1x to ' + CLIMB_TOP + 'x'; const [d, r] = String(k).split('@'); return (LABEL[d] || d) + (r ? ' ' + r + 'x' : ''); };
+const CLIMB = 'NORMAL@climb', isClimb = k => /@climb$/.test(k), isBattleKey = k => /@battle/.test(k), modeOf = k => isClimb(k) ? 'climb' : isBattleKey(k) ? 'battle' : '';      // (version 163 sent out invites for it on Easy)
+/** Beside the kind of a match, which already says Speed Climb. */
+const matchKey = k => isClimb(k) ? LABEL[k.split('@')[0]] + ', 1x to ' + CLIMB_TOP + 'x' : keyName(k);
+const keyName = k => { if (isClimb(k)) return LABEL[k.split('@')[0]] + ' · Speed Climb'; return (LABEL[String(k).split('@')[0]] || String(k).split('@')[0]) + (FAST_KEY.test(k) ? ' 1.5x' : '') + (isBattleKey(k) ? ' · Battle' : ''); };
 /** The Profile Highlights: up to two songs and difficulties this player picked, shown in Settings as shining badges. */
 let proudSlot = 0;
 async function showProud() {
@@ -7107,7 +7165,7 @@ $('proud').onclick = ev => { const b = ev.target.closest('button'); if (!b) retu
   if (b.dataset.drop != null) { proudKeep(proudPicks().filter((p, i) => i !== +b.dataset.drop)); showProud(); sync(); } else { proudSlot = +b.dataset.change; proudChoose(); } };
 // Picking one uses the main page, with only the songs this player has a score on.
 /** The scores of a song that can be picked just now: the best ones first by difficulty, without the one already chosen. */
-const proudKeys = x => { const o = picking && picking.other, runs = picking && picking.chal; return isAcc(x) || runs && bountiesOf(x).length ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && (!runs || chalHas(x.id, k)) && !(o && o.id === x.id && o.key === k) && !(picking && picking.bounty && (!bossLeads(x.id, k) || bountiesOf(x).some(b => b.key === k)))).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
+const proudKeys = x => { const o = picking && picking.other, runs = picking && picking.chal; return isAcc(x) || runs && bountiesOf(x).length ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && (!runs || chalHas(x.id, k)) && !(o && o.id === x.id && o.key === k) && !(picking && picking.bounty && (!MAIN_KEY(k) || !bossLeads(x.id, k) || bountiesOf(x).some(b => b.key === k)))).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
 function proudChoose() { picking = { proud: true, slot: proudSlot, other: proudPicks()[1 - proudSlot] }; showHome(); }
 function proudSong(song) {
   const slot = picking.slot, cash = picking.bounty, keys = proudKeys(song); if (!keys.length) return; if (picking.chal) return pickFrom('Which run?', keys.map(k => [k, keyName(k) + ' · ' + song.best[k].score.toLocaleString()]), null, key => chalOld(song, key));
@@ -7141,7 +7199,6 @@ $('motionAsk').onclick = () => { const D = window.DeviceMotionEvent; D.requestPe
 $('openSettings').onclick = () => { keepShow();
   motionTry = null; motionNow = 0; motionDrawn = { v: 0, at: performance.now() }; if (!motionTimer) motionTimer = requestAnimationFrame(motionShow);
   showProud(); bountyShow();
-  $('rebuildAll').closest('.set').style.display = boss() ? '' : 'none';     // Cobra only
   show('settings'); pushShow(''); modShow(); devShow(); for (const k of ['signOut', 'invite', 'inviteOther']) $(k).style.display = boss() ? '' : 'none';     // Cobra only
   $('myFace').src = faceOf(me());
   $('whoNote').textContent = 'Signed in as ' + (localStorage.who || '');
@@ -7224,7 +7281,7 @@ const seen = () => { localStorage.seen = Date.now(); };
 seen(); setInterval(seen, 20000); addEventListener('pagehide', seen); document.addEventListener('visibilitychange', seen);
 /** Opens the tap test when the sound device has changed, as soon as no song is being played. */
 function deviceTest() {
-  if (!retest || play || busy || test || !$('home').classList.contains('on')) return;
+  if (!retest || play || busy || test || $('askBox').classList.contains('on') || !$('home').classList.contains('on')) return;
   retest = false; sessionStorage.askedOut = '1'; tapFirst = true; tapWhy = 'Your sound device looks like it changed.'; tapIntro();
 }
 /** Looks which output is in use now: a known one brings its own sound timing, for a new one the tap test opens. */
@@ -7524,13 +7581,14 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     const at = now(); if (want !== null) { const mine = at === want; want = null; if (mine) return; }
     const on = (document.querySelector('.screen.on') || {}).id; diag('phoneback', { on, at });
     if (asking()) { if (at < 1) return ask(1); walk(1); return ask(2); }
-    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || $('loot').classList.contains('on') || $('askBox').classList.contains('on') || open('adder') || open('sorter') || !!picking || !['home', 'signin'].includes(on);
+    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || $('loot').classList.contains('on') || $('askBox').classList.contains('on') || !!$('tokenPop') || $('duelPop').classList.contains('on') || open('adder') || open('sorter') || !!picking || !['home', 'signin'].includes(on);
     if (!inside) { ask(at < 1 ? 1 : 2); if (at > 1) walk(1); return; }      // the main page: one step is left, so the second press from here on leaves the app
     walk(high);                                    // stay inside the app
     if ($('zoom').classList.contains('on')) { $('zoom').className = ''; $('zoom').innerHTML = ''; return; }
     if ($('tokenPop')) { $('tokenPop').click(); return; }
     if ($('cheer').classList.contains('on')) { $('cheerOk').click(); return; }
     if ($('loot').classList.contains('on')) { const b = $('lootOk') || $('lootSave'); if (b) b.click(); return; }
+    if ($('duelPop').classList.contains('on') && !$('askBox').classList.contains('on') && $('popNo')) { $('popNo').click(); return; }
     if (open('adder')) { $('addClose').click(); return; }
     if (open('sorter')) { $('sortClose').click(); return; }
     if ($('askBox').classList.contains('on')) { const b = $('askNo') || $('chNo') || $('askYes'); if (b) b.click(); else { $('askBox').classList.remove('on'); $('askBox').innerHTML = ''; } return; }
@@ -7680,7 +7738,7 @@ function skinLook(roots) {
       if (v.still && !v.ring) { if (!el.classList.contains('pxp') && [...el.querySelectorAll('*')].some(k => k.offsetParent && !el.contains(k.offsetParent) && getComputedStyle(k).position === 'absolute')) return; el.classList.add('pxp'); }
       o = { c: document.createElement('canvas'), said: [] }; o.c.className = 'cx'; o.c.setAttribute('aria-hidden', 'true'); skin.of.set(el, o); skin.ro.observe(el);
     }
-    if (v.ring) { let to = el; if (v.pic) while (to.previousElementSibling && !to.previousElementSibling.matches('canvas') && getComputedStyle(to.previousElementSibling).position === 'absolute') to = to.previousElementSibling; if (v.pic ? o.c.nextSibling !== to && !(o.c.parentNode === el.parentNode && o.c.compareDocumentPosition(el) & 4) : o.c.previousSibling !== el) { if (v.pic) to.before(o.c); else el.after(o.c); } o.c.classList.add('ring'); el.classList.toggle('pxg', !!v.pic); } else if (o.c.parentNode !== el) el.appendChild(o.c); o.v = v; el.classList.toggle('px', v.back); el.classList.toggle('pxi', !!v.ink); el.classList.toggle('pxb', v.rim); el.classList.toggle('pxo', v.rim && (v.shut || v.rolls)); el.classList.toggle('pxw', v.words);
+    if (v.ring) { let to = el; if (v.pic) while (to.previousElementSibling && !to.previousElementSibling.matches('canvas') && getComputedStyle(to.previousElementSibling).position === 'absolute') to = to.previousElementSibling; if (v.pic ? o.c.nextSibling !== to && !(o.c.parentNode === el.parentNode && o.c.compareDocumentPosition(el) & 4) : o.c.previousSibling !== el) { if (v.pic) to.before(o.c); else el.after(o.c); } o.c.classList.add('ring'); el.classList.toggle('pxg', !!v.pic); } else if (o.c.parentNode !== el) el.appendChild(o.c); o.v = v; el.classList.toggle('px', v.back); el.classList.toggle('pxi', !!v.ink); el.classList.toggle('pxb', v.rim); el.classList.toggle('pxo', v.rim && (v.shut || v.rolls)); el.classList.toggle('pxw', !!v.words);
     if (v.moves || v.pulse) skin.live.add(el); else skin.live.delete(el); todo.push(el);
   }
   const size = todo.map(el => [el.offsetWidth, el.offsetHeight, el.offsetLeft, el.offsetTop]), words = todo.map((el, i) => { const { v } = skin.of.get(el); return size[i][0] && !v.ring && !v.dim ? skinRows(el, !!v.words) : null; });      // everything is measured before anything is painted
@@ -7721,7 +7779,7 @@ function skinTurn(el) { let a = 1, b = 0; for (let e = el; e && e !== document.b
 function skinRows(el, every) {
   const lines = [], bound = el.getBoundingClientRect(), [co, si, k] = skinTurn(el), turned = Math.abs(si) > 0.001 && Math.abs(co) > 0.8, box = turned ? { left: 0, top: 0 } : bound, mx = bound.left + bound.width / 2, my = bound.top + bound.height / 2, flat = r => { if (!turned || !r) return r; const c = Math.abs(co), s = Math.abs(si), q = c * c - s * s, w = Math.max(0, (r.width * c - r.height * s) / q), h = (r.height * c - r.width * s) / q, x = r.left + r.width / 2 - mx, y = r.top + r.height / 2 - my, X = x * co + y * si + el.offsetWidth * k / 2, Y = y * co - x * si + el.offsetHeight * k / 2; return { left: X - w / 2, top: Y - h / 2, width: w, height: h }; }, said = new Set(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
   if (el.childNodes.length - (el.querySelector(':scope > canvas.cx') ? 1 : 0) === 1 && el.firstChild.nodeType === 3 && el.getAnimations().length && el.offsetHeight) {      // it spins or falls: its place on the screen says nothing, so the words go where the style puts them
-    const f = getComputedStyle(el), c = skinRgb(f.color), n = p => parseFloat(f[p]) || 0, s = el.firstChild.data.trim(), box = /flex|grid/.test(f.display), x = skin.pen || (skin.pen = document.createElement('canvas').getContext('2d')), font = `${f.fontStyle} ${f.fontWeight} ${f.fontSize} ${f.fontFamily}`; if (!s || el.classList.contains('pxw') || (!every && !skinHue(c))) return { lines, said }; x.font = font; const m = x.measureText(s), tall = n('lineHeight') || n('fontSize') * 1.2;
+    const f = getComputedStyle(el), c = skinRgb(f.color), n = p => parseFloat(f[p]) || 0, s = el.firstChild.data.trim(), box = /flex|grid/.test(f.display), x = skin.pen || (skin.pen = document.createElement('canvas').getContext('2d')), font = `${f.fontStyle} ${f.fontWeight} ${f.fontSize} ${f.fontFamily}`; if (!s || !every && (el.classList.contains('pxw') || !skinHue(c))) return { lines, said }; x.font = font; const m = x.measureText(s), tall = n('lineHeight') || n('fontSize') * 1.2;
     if (/center/.test(f.textAlign + (box ? f.justifyContent + f.placeItems : '')) && m.width <= el.offsetWidth) return { lines: [{ top: 0, x: (el.offsetWidth - m.width) / 2, y: box && /center/.test(f.alignItems) ? (el.offsetHeight - tall) / 2 : n('borderTopWidth') + n('paddingTop'), h: tall, s, f: font, c: f.color, a: 1, gap: f.letterSpacing, up: f.textTransform }], said: new Set([el]) };
   }
   for (let n; (n = walk.nextNode());) {
@@ -7794,7 +7852,8 @@ async function lookForUpdate() {
   const theirs = text.slice(text.lastIndexOf('<scr' + 'ipt>') + 8, text.lastIndexOf('</scr' + 'ipt>'));
   if (theirs && theirs !== mineIs) newer = String(text.length) + ':' + theirs.length;
   // Reload once per new version only, so a copy that will not refresh can never make the page reload over and over.
-  if (newer && sessionStorage.triedFor !== newer && !play && !busy && !test && !lining && !room && !duelNext && !duelLoading && !picking && !readyOn.size && !['signin', 'perm', 'game', 'face', 'tap'].some(id => $(id) && $(id).classList.contains('on'))) { sessionStorage.triedFor = newer; location.reload(); }
+  // And only from the song list with nothing open over it: anywhere else the player would be taken off the screen they are on.
+  if (newer && sessionStorage.triedFor !== newer && $('home').classList.contains('on') && !$('tokenPop') && !['askBox', 'cheer', 'zoom', 'loot', 'duelPop'].some(id => $(id).classList.contains('on')) && !play && !busy && !test && !lining && !room && !duelNext && !duelLoading && !picking && !readyOn.size && !['signin', 'perm', 'game', 'face', 'tap'].some(id => $(id) && $(id).classList.contains('on'))) { sessionStorage.triedFor = newer; location.reload(); }
 }
 addEventListener('visibilitychange', () => { if (!document.hidden) lookForUpdate(); });
 // The song list looks at the library again every 20 seconds while it is open, and when the app comes back to the front.
