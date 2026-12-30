@@ -941,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 290;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 291;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2354,7 +2354,7 @@ function ghostShow(song) {
   const on = ghostOn(), b = $('ghostBtn');
   b.style.display = isAcc(song) ? 'none' : ''; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.innerHTML = ghostSvg(30, on) + '<span>' + (on ? 'On' : 'Off') + '</span>';
 }
-$('ghostBtn').onclick = () => { localStorage.ghost = ghostOn() ? '0' : '1'; if (current) ghostShow(current); };
+$('ghostBtn').onclick = () => { localStorage.ghost = ghostOn() ? '0' : '1'; if (current) ghostShow(current); if (ghostOn()) askBox('Ghost mode', 'Ghost mode puts you in a 1v1 against an exact replica of whoever is above you in score on that board.', 'Got it'); };
 /** Moves the ghost on to where it was at this moment of the song. */
 function ghostStep(p, now) { const G = p.ghost, r = G.run; while (G.at + 2 <= r.length && r[G.at] <= now) { G.them.score = r[G.at + 1]; G.at += 2; } }
 
