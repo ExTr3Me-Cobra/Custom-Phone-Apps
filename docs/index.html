@@ -103,7 +103,7 @@
   #roomBody .vs div { flex: 1; min-width: 0; text-align: center; font-weight: 800; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #roomBody .vs img { display: block; width: 92px; height: 92px; margin: 0 auto 8px; border-radius: 50%; object-fit: cover; border: 3px solid #3a4a41; background: #0a0f0c; transition: border-color .2s, box-shadow .2s; }
   #roomBody .vs img.ready { border-color: #2ee66b; box-shadow: 0 0 18px rgba(46,230,107,.6); }
-  #roomBody .vs.three { gap: 6px; } #roomBody .vs.three div { font-size: 14px; } #roomBody .vs.three img { width: 74px; height: 74px; } #roomBody .vs.three i { font-size: 15px; }
+  #roomBody .vs.three { gap: 6px; } #roomBody .vs.three div { font-size: 14px; } #roomBody .vs.three i { font-size: 15px; }
   #roomBody .vs i { flex: none; font-style: normal; font-weight: 900; font-size: 22px; color: #ff8a3c; }
   .versus { width: 100%; max-width: 380px; } .versus .heads { display: flex; justify-content: space-around; margin: 6px 0 10px; }
   .versus .heads div { width: 44%; text-align: center; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -204,7 +204,14 @@
   #slots .yay { position: fixed; width: 0; height: 0; pointer-events: none; z-index: 5; }
   #slots .yay b { position: absolute; display: block; opacity: 0; background-size: cover; will-change: transform, opacity; }
   #game > #slots { position: absolute; left: 50%; bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 5vh); margin-left: -132px; z-index: 4; }
-  #room #slots, #rmSlots #slots { margin-top: 18px; }
+  #room #slots, #rmSlots #slots { margin-top: calc(6px + 12px * var(--s, 1)); }
+  /* --s: how much of the usual space stays between things on a screen with the slot machine, 1 for all of it. See fitSlots. */
+  #roomBody .vs { margin: calc(18px * var(--s, 1)) 0 calc(2px + 6px * var(--s, 1)); } #roomBody .vs img { width: calc(68px + 24px * var(--s, 1)); height: calc(68px + 24px * var(--s, 1)); } #roomBody .vs.three img { width: calc(58px + 16px * var(--s, 1)); height: calc(58px + 16px * var(--s, 1)); }
+  #roomBody > h2 { margin-top: calc(4px + 10px * var(--s, 1)) !important; } #roomBody > div + div, #roomBody > h2 ~ div ~ div { margin-top: calc(4px + 8px * var(--s, 1)) !important; }
+  #roomBody > #roomState { margin: calc(8px + 14px * var(--s, 1)) 0 calc(8px + 6px * var(--s, 1)) !important; min-height: calc(20px + 24px * var(--s, 1)) !important; } #roomBody > button { margin-top: 0; }
+  #shade:has(#slots:not([hidden])) { padding-top: calc(max(var(--safe-top, env(safe-area-inset-top, 0px)), 14px * var(--s, 1)) + 14px); padding-bottom: calc(max(var(--safe-bottom, env(safe-area-inset-bottom, 0px)), 14px * var(--s, 1)) + 14px); gap: calc(3px + 5px * var(--s, 1)); }
+  .versus .heads img { width: calc(42px + 18px * var(--s, 1)); height: calc(42px + 18px * var(--s, 1)); } .trio .heads img { width: calc(38px + 16px * var(--s, 1)); height: calc(38px + 16px * var(--s, 1)); margin: calc(2px + 4px * var(--s, 1)) auto; }
+  #shade #partyNow > div { padding: calc(2px + 5px * var(--s, 1)) 0 !important; } .versus .line, .trio .line { padding-top: calc(1px + 5px * var(--s, 1)) !important; padding-bottom: calc(1px + 5px * var(--s, 1)) !important; } .versus .heads, .trio .heads { margin: calc(6px * var(--s, 1)) 0 calc(3px + 7px * var(--s, 1)) !important; }
   /* a power up won while out of a 1v1v1 */
   #won { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; min-height: 56px; align-items: center; } #won button { position: relative; width: 52px; height: 52px; margin: 0; padding: 0; border-radius: 50%; background: #16062a; border: 3px solid #4a3a5c; display: flex; align-items: center; justify-content: center; } #won button.on { border-color: #ffd23c; box-shadow: 0 0 14px rgba(255,210,60,.6); }
   #won img { width: 34px; height: 34px; display: block; } #won em { position: absolute; right: -6px; top: -6px; min-width: 21px; height: 21px; border-radius: 11px; background: #ff3b5c; color: #fff; font: 800 13px/21px sans-serif; }
@@ -795,7 +802,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 222;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 223;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2449,7 +2456,7 @@ function pause() {
   if (p.song.lesson != null && !localStorage.tutorialDone) $('quit').remove();   // the first tutorial has to be finished
 }
 function quit() { const chal = play && play.challenge; if (play) { play.over = true; stopSound(); } play = null; if (chal) showDuels(); else showHome(); }
-function shade(html, loads) { const s = $('shade'); s.classList.toggle('on', html != null); s.innerHTML = html || ''; slots.show(loads && matchLoads ? $('game') : null); }
+function shade(html, loads) { const s = $('shade'); s.classList.toggle('on', html != null); s.innerHTML = html || ''; s.style.removeProperty('--s'); slots.show(loads && matchLoads ? $('game') : null); }
 let matchLoads = false;      // the song that is loading is for a 1v1 or a 1v1v1
 /** An attack's sign, drawn on canvas [x] around the middle of where it stands, [size] wide. The two that are no attack fill up the reels of a match that allows only one or two kinds. */
 function signOn(x, kind, size) {
@@ -2483,10 +2490,33 @@ const slots = (() => {
   /** A jackpot is celebrated in one of six ways, never the same one twice in a row, each time with other colours, numbers, sizes and speeds.
    *  Like the reels it is moved by the browser itself, and it is gone again after about three seconds. */
   const PAINT = [['#ffd23c', '#fff3b0', '#ff9f1c', '#ffffff'], ['#ff3d81', '#ffd23c', '#3de0ff', '#7dff6b'], ['#b56bff', '#ff6bd6', '#6bd0ff', '#ffffff'], ['#2ee66b', '#d6ff3c', '#ffd23c', '#ffffff'], ['#ff4d4d', '#ff9f1c', '#ffd23c', '#fff3b0']]; let last = -1, lastWay = '';
+  /** What Puffy gets instead, a joke between friends: one enormous finger that slams down, dances for two seconds and flies off, with rays behind it and small ones all over the place. */
+  function finger(wrap, R) {
+    const X = innerWidth, Y = innerHeight, size = Math.min(X * 1.6, Y), IN = 380, STAY = 2000, OUT = 550, all = IN + STAY + OUT, at = ms => ms / all;
+    const put = (px, frames, opt, to = wrap) => { const e = document.createElement('b'); e.textContent = '\u{1F595}'; e.style.cssText = `width:${px}px;height:${px}px;left:${-px / 2}px;top:${-px / 2}px;font-size:${px * 0.85}px;line-height:${px}px;text-align:center` + (px < 100 ? ';text-shadow:0 0 3px #000,0 0 7px #000' : ''); to.appendChild(e); e.animate(frames, { fill: 'both', ...opt }); };
+    wrap.className = 'yay'; wrap.style.left = X / 2 + 'px'; wrap.style.top = Y / 2 + 'px'; box().appendChild(wrap);
+    // behind it: the screen goes dark, and coloured rays turn
+    const dark = document.createElement('b'), rays = document.createElement('b'), D = Math.hypot(X, Y) * 1.1; dark.style.cssText = `width:${X * 1.3}px;height:${Y * 1.3}px;left:${-X * 0.65}px;top:${-Y * 0.65}px;background:#12001f`; wrap.appendChild(dark); dark.animate([{ opacity: 0 }, { opacity: 0.9, offset: at(IN) }, { opacity: 0.9, offset: at(IN + STAY) }, { opacity: 0 }], { duration: all });
+    const ray = ['#ff2d75', '#ffd23c', '#2ee66b', '#3dc8ff', '#b56bff', '#ff8a1c'], cut = []; for (let k = 0; k < 18; k++) cut.push(`${k % 2 ? 'transparent' : ray[(k / 2) % 6]} ${k * 20}deg ${k * 20 + 20}deg`); rays.style.cssText = `width:${D}px;height:${D}px;left:${-D / 2}px;top:${-D / 2}px;border-radius:50%;background:conic-gradient(${cut.join(',')})`; wrap.appendChild(rays);
+    rays.animate([{ transform: 'scale(0) rotate(0deg)', opacity: 0 }, { transform: 'scale(1) rotate(60deg)', opacity: 0.55, offset: at(IN + 120) }, { transform: 'scale(1) rotate(300deg)', opacity: 0.55, offset: at(IN + STAY) }, { transform: 'scale(1.5) rotate(420deg)', opacity: 0 }], { duration: all });
+    const few = plainly ? 0.5 : 1, small = (n, f) => { for (let k = 0; k < Math.round(n * few); k++) f(k, Math.round(n * few)); };
+    // rain, behind the big one
+    small(16, k => { const x = R(-X / 2, X / 2), t = R(-540, 540), w = R(26, 58); put(w, [{ transform: `translate(${x}px,${-Y / 2 - 70}px)`, opacity: 1 }, { transform: `translate(${x + R(-60, 60)}px,${Y / 2 + 70}px) rotate(${t}deg)`, opacity: 1 }], { duration: R(900, 1500), delay: IN + R(0, 1050), easing: 'ease-in' }); });
+    // the big one: spins in out of nowhere, slams, and dances
+    const big = [[0, 'scale(.02) rotate(-1080deg)', 1], [IN * 0.8, 'scale(1.45) rotate(14deg)', 1], [IN, 'scale(.86) rotate(-5deg)', 1]], moves = ['scale(1.12) rotate(9deg)', 'scale(.92) rotate(-11deg)', 'translateY(-7%) scale(1.06,1.16)', 'translateY(5%) scale(1.14,.8)', 'translateX(8%) rotate(16deg) scale(1.02)', 'translateX(-8%) rotate(-16deg) scale(1.02)', 'perspective(900px) rotateY(180deg)', 'perspective(900px) rotateY(360deg)', 'scale(1.3) rotate(4deg)', 'scale(.94) rotate(-4deg)', 'scale(1.18) rotate(7deg)'];
+    moves.forEach((m, k) => big.push([IN + STAY * (k + 1) / moves.length, m, 1])); big.push([all, 'translateY(-35%) scale(2.3) rotate(25deg)', 0]); const hit = document.createElement('div'); hit.style.cssText = 'position:absolute;width:0;height:0'; wrap.appendChild(hit);
+    put(size, big.map(([t, transform, opacity]) => ({ transform, opacity, offset: at(t), easing: 'ease-in-out' })), { duration: all }, hit);
+    hit.animate(Array.from({ length: 13 }, (_, k) => { const p = 26 * (1 - k / 12); return { transform: k ? `translate(${R(-p, p)}px,${R(-p, p)}px)` : 'none' }; }), { duration: 480, delay: IN * 0.8 });      // the slam shakes it
+    // where it lands they fly off to all sides, twice; others circle it, and more shoot up from the bottom corners
+    for (const wait of [IN * 0.8, IN + 1050]) small(16, (k, n) => { const a = k / n * 6.283 + R(-0.15, 0.15), d = Math.hypot(X, Y) * R(0.4, 0.62), w = R(34, 70); put(w, [{ transform: 'scale(.2)', opacity: 0 }, { transform: `translate(${Math.cos(a) * 40}px,${Math.sin(a) * 40}px) scale(.6)`, opacity: 1, offset: 0.05 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) rotate(${R(-900, 900)}deg) scale(1.2)`, opacity: 1 }], { duration: R(750, 1150), delay: wait, easing: 'cubic-bezier(.15,.6,.5,1)' }); });
+    small(10, (k, n) => { const from = k / n * 6.283, r = X * 0.4; put(46, Array.from({ length: 17 }, (_, j) => { const a = from + j / 16 * 9.4, g = r * (0.55 + 0.45 * Math.sin(j / 16 * 9.4)) + 24; return { transform: `translate(${Math.cos(a) * g}px,${Math.sin(a) * g * 1.45}px) rotate(${a * 57.3 + 90}deg)`, opacity: j && j < 16 ? 1 : 0 }; }), { duration: STAY + 150, delay: IN }); });
+    small(14, k => { const s = k % 2 ? 1 : -1, x = s * X / 2, up = R(0.45, 0.95) * Y, to = -s * R(0.1, 0.8) * X; put(R(30, 54), [{ transform: `translate(${x}px,${Y / 2 + 50}px)`, opacity: 1, easing: 'cubic-bezier(.15,.7,.5,1)' }, { transform: `translate(${x + to * 0.55}px,${Y / 2 - up}px) rotate(${s * -300}deg)`, opacity: 1, offset: 0.5, easing: 'cubic-bezier(.5,0,.85,.4)' }, { transform: `translate(${x + to}px,${Y / 2 + 70}px) rotate(${s * -700}deg)`, opacity: 1 }], { duration: R(1000, 1400), delay: IN + 200 + R(0, 800) }); });
+    if (navigator.vibrate) navigator.vibrate([0, 300, 120, 60, 60, 60, 60, 60, 60, 200]); setTimeout(() => wrap.remove(), all + 40);
+  }
   function cheer(kind) {
     const old = box().querySelector('.yay'); if (old) old.remove(); const R = (a, b) => a + Math.random() * (b - a), of = list => list[Math.floor(Math.random() * list.length)];
     let way = Math.floor(Math.random() * 5); if (way >= last && last >= 0) way++; last = way; const at = box().getBoundingClientRect(), wrap = document.createElement('div'), paint = of(PAINT), power = R(0.8, 1.25), pace = R(0.85, 1.2), twist = Math.random() < 0.5 ? -1 : 1, icon = `url(${signOf(kind)})`;
-    if (me() === 'puffy') { const big = document.createElement('b'), size = Math.min(innerWidth * 1.6, innerHeight); lastWay = 'finger'; wrap.className = 'yay'; wrap.style.left = innerWidth / 2 + 'px'; wrap.style.top = innerHeight / 2 + 'px'; big.textContent = '\u{1F595}'; big.style.cssText = `width:${size}px;height:${size}px;left:${-size / 2}px;top:${-size / 2}px;font-size:${size * 0.85}px;line-height:${size}px;text-align:center`; box().appendChild(wrap); wrap.appendChild(big); big.animate([{ transform: 'scale(.2)', opacity: 1, easing: 'cubic-bezier(.2,1.6,.4,1)' }, { transform: 'none', opacity: 1, offset: 0.1 }, { transform: 'none', opacity: 1, offset: 0.8 }, { transform: 'none', opacity: 0 }], { duration: 2500 }); setTimeout(() => wrap.remove(), 2600); return; }
+    if (me() === 'puffy') { lastWay = 'finger'; return finger(wrap, R); }
     wrap.className = 'yay'; wrap.style.left = at.left + at.width / 2 + 'px'; wrap.style.top = at.top + at.height / 2 + 'px'; box().appendChild(wrap);
     const T = (x, y, turn, size) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${turn.toFixed(0)}deg) scale(${size.toFixed(2)})`, n = Math.round((plainly ? 16 : 38) * R(0.8, 1.15)) >> (way === 5 ? 1 : 0), shows = Array.from({ length: 3 + Math.floor(R(0, 3)) }, () => [R(-140, 140), R(-190, 60), of(paint)]);
     lastWay = ['burst', 'rain', 'fountain', 'fireworks', 'spiral', 'signs'][way];
@@ -2513,11 +2543,19 @@ const slots = (() => {
   return { FUN, cheer, get way() { return lastWay; }, show(where, m = FUN, wait = 250) {
     if (!where) { clearTimeout(timer); timer = 0; box().hidden = true; return; }
     if (box().parentNode !== where) where.appendChild(box()); if (mode !== m && !(spinning && m === FUN && !mode.won)) { if (mode && spinning) { spinning = false; for (const r of box().querySelectorAll('i')) for (const a of r.getAnimations()) a.cancel(); box().querySelector('button').disabled = false; } build(m); }
-    if (box().hidden && !timer) { if (spinning || !wait) box().hidden = false; else timer = setTimeout(() => { timer = 0; box().hidden = false; }, wait); }
+    if (box().hidden && !timer) { if (spinning || !wait) box().hidden = false; else timer = setTimeout(() => { timer = 0; box().hidden = false; fitSlots(); }, wait); } fitSlots();
   } };
 })();
 /** On the ready up screen it is there all the time. */
 function rmSlots(on) { const at = $('rmSlots'); if (!at) return; const fresh = on && !(at.firstChild && !at.firstChild.hidden); slots.show(on ? at : null, slots.FUN, 0); if (fresh) setTimeout(() => at.scrollIntoView({ block: 'end', behavior: 'smooth' }), 30); }      // under a result, while another player picks the next song
+/** Takes away just as much space between the things on a screen as it takes to have its slot machine in view without scrolling. */
+let fitting = 0;
+function fitSlots() {
+  if (fitting) return; fitting = requestAnimationFrame(() => { fitting = 0; const s = $('slots'), box = s && !s.hidden && s.closest('.screen.on, #shade.on'); for (const b of [$('room'), $('shade')]) if (b !== box) b.style.removeProperty('--s'); if (!box || box.id === 'game') return;
+    const first = box.firstElementChild, last = $('betBack') || s, room = () => box.clientHeight - parseFloat(getComputedStyle(box).paddingTop) - parseFloat(getComputedStyle(box).paddingBottom);
+    for (let k = 10; k >= 0; k--) { box.style.setProperty('--s', k / 10); if (last.getBoundingClientRect().bottom - first.getBoundingClientRect().top <= room() + 0.5) break; } });
+}
+addEventListener('resize', fitSlots);
 function roomSlots(r) { slots.show(r.started ? null : $('room'), slots.FUN, 0); }
 
 /** The same song once more, against the same challenge if it was one. */
@@ -5336,7 +5374,7 @@ function partyBet(p, d) {
   slots.show($('betAt'), bet.mode, 0); let was = '';
   const draw = () => {
     if (!$('won') || d.ended) return; const wait = i => Math.ceil(((bet.cools[i] || 0) - performance.now()) / 1000), kinds = [...new Set(bet.stock)], name = bet.pick && ATTACKS[bet.pick].name;
-    const say = bet.sent && Date.now() - bet.sentAt < 3000 ? bet.sent : name ? 'Use ' + name + ' on' : 'What you win shows up here', now = JSON.stringify([say, bet.stock, bet.pick, on().map(s => [s.i, wait(s.i) > 0 ? wait(s.i) : 0])]); if (now === was) return; was = now;
+    const say = bet.sent && Date.now() - bet.sentAt < 3000 ? bet.sent : name ? 'Use ' + name + ' on' : 'What you win shows up here', now = JSON.stringify([say, bet.stock, bet.pick, on().map(s => [s.i, wait(s.i) > 0 ? wait(s.i) : 0])]); if (now === was) return; was = now; fitSlots();
     $('betSay').textContent = say; $('won').innerHTML = kinds.map(k => `<button data-k="${k}" class="${k === bet.pick ? 'on' : ''}" aria-label="${esc(ATTACKS[k].name)}"><img src="${signOf(k)}" alt="">${bet.stock.filter(o => o === k).length > 1 ? `<em>${bet.stock.filter(o => o === k).length}</em>` : ''}</button>`).join('');
     $('aimAt').innerHTML = on().map(s => `<button data-i="${s.i}" ${!bet.pick || wait(s.i) > 0 ? 'disabled' : ''}>${esc(s.name)}${wait(s.i) > 0 ? ' · ' + wait(s.i) + 's' : ''}</button>`).join('');
   };
