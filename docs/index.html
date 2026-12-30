@@ -331,6 +331,7 @@
   #sheet.cash { isolation: isolate; } #sheetBills { display: none; } #sheet.cash #sheetBills { display: block; position: fixed; inset: 0; z-index: -1; --far: 110vh; background: radial-gradient(circle at 50% 0, rgba(30,190,90,.42), transparent 70%); } #sheet.cash.paid #sheetBills { background: radial-gradient(circle at 50% 0, rgba(210,40,40,.42), transparent 70%); }
   #sheet.cash h1 { background: linear-gradient(90deg, #35e07a 20%, #eaffc8 40%, #35e07a 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: cashFlow 3s linear infinite; } #sheet.cash.paid h1 { background-image: linear-gradient(90deg, #ff5a5a 20%, #ffe0e0 40%, #ff5a5a 60%); }
   .bountyEye { width: 100%; margin: 6px 0 2px; padding: 9px 12px; min-height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 14px; background: #0b2415; color: #7dffac; border: 1.5px solid #35e07a; }
+  .bountyEye.paid { background: #2a0d0d; color: #ffb0a8; border-color: #c23a33; }
   .bCard { width: 100%; box-sizing: border-box; margin: 10px 0 0; padding: 12px 14px; border-radius: 16px; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 15px; font-weight: 600; } .bCard > div:first-child { flex: 1; min-width: 0; } .bCard b { display: block; color: #fff; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bCard .price { font-size: 21px; }
   #bountySet, .wallet { border: 2px solid #1f9a50 !important; background: linear-gradient(160deg, #0d2e1a, #0a1a10) !important; } #bountySet > label { color: #5cf39a; }
   .wallet { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; padding: 14px 16px; border-radius: 16px; } .wallet span { flex: 1; font-weight: 700; color: #b9f2cd; } .wallet span small { display: block; font-weight: 500; font-size: 12px; opacity: .8; margin-top: 2px; } .wallet b { font-size: 28px; font-weight: 900; color: #5cf39a; text-shadow: 0 0 14px rgba(53,224,122,.6); font-variant-numeric: tabular-nums; }
@@ -872,7 +873,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 236;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 237;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1557,8 +1558,8 @@ async function wipeOld() {
   const best = {}, runs = stored('ghostOut', {}); for (const x of await allSongs()) if (Object.keys(x.best || {}).length) best[x.id] = { levels: x.levelsHash || '', best: x.best };
   if (!localStorage.beforeWipe && localStorage.who && (Object.keys(best).length || plays.length || Object.keys(runs).length)) keep('beforeWipe', { who: localStorage.who, at: Date.now(), best, plays, ghosts: runs, prouds: proudPicks() });
   for (const id in best) await patchSong(id, cur => ({ ...cur, best: {} }));
-  plays = []; board = {}; leaders = {}; statsBy = {}; gamesBy = {}; goneBy = {}; cards = {}; scoreDocs = {}; ghostOut = {};
-  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'playSums', 'goneDocs', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
+  plays = []; board = {}; leaders = {}; statsBy = {}; gamesBy = {}; goneBy = {}; cards = {}; scoreDocs = {}; ghostOut = {}; wonRuns = {};
+  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'wonRuns', 'playSums', 'goneDocs', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
   localStorage.wipedExpert = localStorage.liftedFast = localStorage.wiped = '1';
 }
 /** Sends what this device had before the wipe to be kept with the rest. */
@@ -1608,6 +1609,7 @@ async function sync() {
     const all = [];      // what this phone has to save of its own goes out together, further down
     try { await people(t, all); } catch (e) {}
     try { await bountiesRead(t); await bountyCheck(); if (Object.keys(bountyOut).length) { await bountyFlush(); if ($('home').classList.contains('on')) lootShow(); } } catch (e) {}
+    try { await wonSend(await tree()); } catch (e) {}
     try { await duelsRead(t); } catch (e) {}
     pushKeep(t).catch(() => {});
     try { await flushPlays(t, all); } catch (e) {}
@@ -2369,11 +2371,11 @@ async function soundMend(p) {
 // stays in their wallets, which go on showing while there is money in them. Nothing is deleted: true brings it all back as it was.
 const BOUNTIES_ON = true;
 // ---- Bounties: Cobra puts money on one of his scores. Whoever beats it first, playing alone against its ghost, has won it. Each is a folder in the library, bounties/<id>/:
-// run.json (the run to beat, as ghosts are written), bounty.json (song, difficulty, score, dollars; [off] once Cobra took it from his list) and won.json (who beat it, written once
+// run.json (the run to beat, as ghosts are written), bounty.json (song, difficulty, score, dollars; [off] once Cobra took it from his list) won-run.json (the run that beat it) and won.json (who beat it, written once
 // and never over another's, so only the first one can win it). What a player has won stays in their wallet, whatever becomes of the song or of the list.
 const BOUNTY_AT = /^bounties\/([a-z0-9]{6,24})\/bounty\.json$/, moneyOf = n => '$' + (+n || 0).toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 // paid.json there: what was paid out, a list of { who, dollars, at }. It comes off that player's wallet (written by tools/payout.py when Cobra says someone was paid).
-let bounties = stored('bounties', []), payouts = stored('payouts', []), bountyOut = stored('bountyOut', {});      // bountyOut: wins the library does not have yet, bounty -> { score, stats, at }
+let bounties = stored('bounties', []), payouts = stored('payouts', []), bountyOut = stored('bountyOut', {}), wonRuns = stored('wonRuns', {});      // bountyOut: wins the library does not have yet, bounty -> { score, stats, at }
 async function bountiesRead(t) {
   const had = stored('bountyDocs', {}), now = {}, list = [], read = async path => now[t[path]] = had[t[path]] || await (await gh('/contents/' + path, { raw: true })).json();
   let paid = payouts; try { const d = t['bounties/paid.json'] ? await read('bounties/paid.json') : []; paid = (Array.isArray(d) ? d : []).filter(p => p && typeof p.who === 'string' && p.dollars > 0).map(p => ({ who: p.who, dollars: +p.dollars, at: +p.at || 0 })); } catch (e) {}
@@ -2405,7 +2407,7 @@ const stampHtml = b => `<div class="stamp"><img src="${faceOf(b.win.who)}" alt="
 const autoReset = () => localStorage.autoReset === '1';
 function autoShow(on) {
   const b = $('autoReset'), is = autoReset(); b.style.display = on ? '' : 'none'; b.setAttribute('aria-pressed', is); b.style.borderColor = is ? '#2ee66b' : '';
-  b.innerHTML = `Auto reset: ${is ? 'On' : 'Off'}<span class="dim" style="display:block;font-size:12.5px;font-weight:500;margin-top:3px">Starts over once the bounty is out of reach</span>`;
+  b.innerHTML = `Auto reset: ${is ? 'On' : 'Off'}<span class="dim" style="display:block;font-size:12.5px;font-weight:500;margin-top:3px">Starts over once ${boss() ? 'your score' : 'the bounty'} is out of reach</span>`;
 }
 $('autoReset').onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; autoShow(true); };
 /**
@@ -2449,16 +2451,16 @@ function bestStill(e, now) {
 }
 /** Looks now and then, in a run at a bounty with Auto reset on, whether it can still be won. If not: a word about it, and from the start again. */
 function autoStep(p, now) {
-  if (!p.prize || !autoReset() || now < (p.autoAt || 0)) return false; const e = p.engine;
-  if (p.autoOff == null) p.autoOff = bestStill(e, now) <= p.prize.score;      // out of reach before the first tile (say, no gold bar on this phone): starting over would never end
-  p.autoAt = now + 1500 * p.rate; if (p.autoOff || !e.resolved || e.finished || bestStill(e, now) > p.prize.score) return false;
-  p.over = true; stopSound(); diag('run', 'auto reset at ' + e.score + ' of ' + p.prize.score);
-  shade('<h2>Bounty out of reach</h2><div class="dim">Starting over</div>', true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
+  const goal = p.prize || p.goal; if (!goal || !autoReset() || now < (p.autoAt || 0)) return false; const e = p.engine;
+  if (p.autoOff == null) p.autoOff = bestStill(e, now) <= goal.score;      // out of reach before the first tile (say, no gold bar on this phone): starting over would never end
+  p.autoAt = now + 1500 * p.rate; if (p.autoOff || !e.resolved || e.finished || bestStill(e, now) > goal.score) return false;
+  p.over = true; stopSound(); diag('run', 'auto reset at ' + e.score + ' of ' + goal.score);
+  shade(`<h2>${p.goal ? 'Your score is' : 'Bounty'} out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
 }
 function bountySheet(song) {
   // Only at the speed it is for: at the other one nothing says that there is a bounty.
   const all = picking ? [] : bountiesOf(song).filter(b => FAST_KEY.test(b.key) === !!prefs.fast), open = all.filter(b => !b.win), el = $('sheet'); el.classList.toggle('cash', !!all.length); el.classList.toggle('paid', !!all.length && !open.length);
-  $('sheetBills').innerHTML = all.length ? bills(18).replace(/^<div[^>]*>|<\/div>$/g, '') : ''; autoShow(open.length > 0 && !boss());
+  $('sheetBills').innerHTML = all.length ? bills(18).replace(/^<div[^>]*>|<\/div>$/g, '') : ''; autoShow(open.length > 0);
   for (const d of document.querySelectorAll('#diffs .diff[data-d]')) {
     const b = picking ? null : bountyFor(song, d.dataset.d + (prefs.fast ? '@1.5' : '')); d.classList.toggle('cash', !!b); d.classList.toggle('paid', !!(b && b.win)); for (const x of d.querySelectorAll('.price, .stamp, .bills')) x.remove(); if (!b) continue;
     d.firstElementChild.insertAdjacentHTML('beforeend', `<span class="price">${moneyOf(b.dollars)}</span>`); d.insertAdjacentHTML('beforeend', bills(7, '130px') + (b.win ? stampHtml(b) : ''));
@@ -2519,17 +2521,17 @@ $('bountyAdd').onclick = () => { if (!boss() || bountyBusy) return; picking = { 
 $('bountyList').onclick = async ev => { const c = ev.target.closest('[data-cash]'), o = ev.target.closest('[data-off]'); if (!c && !o || bountyBusy) return; const b = bounties.find(b => b.id === (c ? c.dataset.cash : o.dataset.off)); if (!b) return;
   if (c) { const n = await askMoney(b.title + ' · ' + keyName(b.key), b.dollars); if (n != null && n !== b.dollars) bountyChange(b, { dollars: n }); return; }
   if (await askBox('Remove this bounty?', b.win ? 'The song goes back to normal. ' + shownName(b.win.who, b.win.name) + ' keeps the ' + moneyOf(b.dollars) + ' in their wallet.' : 'Nobody has won it. The song goes back to normal and it can no longer be won.', 'Remove', 'Cancel')) bountyChange(b, { off: true }); };
-// ---- Bounty Spectate: Cobra's run on an open bounty, to be watched by anyone, with white circles where his fingers were.
+// ---- Bounty Spectate: Cobra's run on an open bounty, and once it is won the run that beat it, to be watched by anyone, with white circles where the fingers were.
 /** The button under a song on the main page. */
 function showButton(open) {
-  const b = document.createElement('button'); b.className = 'bountyEye'; b.innerHTML = '<svg viewBox="0 0 32 20" width="26" height="17" aria-hidden="true"><path d="M2 10C6 4 10.500 1.500 16 1.500S26 4 30 10c-4 6-8.500 8.500-14 8.500S6 16 2 10z" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linejoin="round"/><circle cx="16" cy="10" r="4.200" fill="currentColor"/></svg>Bounty Spectate';
-  b.onclick = async ev => { ev.stopPropagation(); if (open.length < 2) return showRun(open[0]); pickFrom('Bounty Spectate', open.map(o => [o.id, keyName(o.key) + ' · ' + moneyOf(o.dollars)]), open[0].id, id => showRun(open.find(o => o.id === id))); }; return b;
+  const b = document.createElement('button'); b.className = 'bountyEye' + (open.every(o => o.win) ? ' paid' : ''); b.innerHTML = '<svg viewBox="0 0 32 20" width="26" height="17" aria-hidden="true"><path d="M2 10C6 4 10.500 1.500 16 1.500S26 4 30 10c-4 6-8.500 8.500-14 8.500S6 16 2 10z" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linejoin="round"/><circle cx="16" cy="10" r="4.200" fill="currentColor"/></svg>Bounty Spectate';
+  b.onclick = async ev => { ev.stopPropagation(); if (open.length < 2) return showRun(open[0]); pickFrom('Bounty Spectate', open.map(o => [o.id, keyName(o.key) + ' · ' + (o.win ? 'won by ' + shownName(o.win.who, o.win.name) : moneyOf(o.dollars))]), open[0].id, id => showRun(open.find(o => o.id === id))); }; return b;
 }
 async function showRun(b) {
-  const song = (await allSongs()).find(x => x.id === b.song); if (!song) return; sampleStop(); current = song; soundOn(); show('game'); shade('<h2>Loading</h2><div class="dim">Getting the run ready</div>', true); let run = null;
-  try { const at = 'bounties/' + b.id + '/run.json', t = await Promise.race([tree(), new Promise((_, no) => setTimeout(no, 12000))]); run = t[at] && await ghostRead(t[at], at); } catch (e) {}
-  if (!$('game').classList.contains('on')) return; if (run && run.levels !== song.levelsHash) { shade('<h2>This run cannot be shown</h2><div class="dim">The levels of this song were made again after it, or this phone has not got the newest ones yet.</div><button id="y">Back</button>'); $('y').onclick = showHome; return; } if (!run) { shade('<h2>The run would not load</h2><div class="dim">Check your connection and try again.</div><button id="x">Try again</button><button class="line" id="y">Back</button>'); $('x').onclick = () => showRun(b); $('y').onclick = showHome; return; }
-  startPlay(song, b.key.split('@')[0], true, { b, run });
+  const song = (await allSongs()).find(x => x.id === b.song); if (!song) return; sampleStop(); current = song; soundOn(); show('game'); shade('<h2>Loading</h2><div class="dim">Getting the run ready</div>', true); let run = null, who = { who: BOSS };
+  try { let at = 'bounties/' + b.id + '/run.json'; const t = await Promise.race([tree(), new Promise((_, no) => setTimeout(no, 12000))]); if (b.win) for (const path of ['bounties/' + b.id + '/won-run.json', ghostPath(b.song, b.win.who, b.key)]) { const r = !run && t[path] && await ghostRead(t[path], path); if (r && r.score >= b.win.score) { run = r; who = b.win; } } if (!run) run = t[at] && await ghostRead(t[at], at); } catch (e) {}      // (until the winner's run is there, Cobra's)
+  if (!$('game').classList.contains('on')) return; if (run && run.levels !== song.levelsHash && !sameScores(song.levels || {}, run.levels)) { shade('<h2>This run cannot be shown</h2><div class="dim">The levels of this song were made again after it, or this phone has not got the newest ones yet.</div><button id="y">Back</button>'); $('y').onclick = showHome; return; } if (!run) { shade('<h2>The run would not load</h2><div class="dim">Check your connection and try again.</div><button id="x">Try again</button><button class="line" id="y">Back</button>'); $('x').onclick = () => showRun(b); $('y').onclick = showHome; return; }
+  startPlay(song, b.key.split('@')[0], true, { b, run, who });
 }
 /** Cobra's fingers over a whole run, as steps in one row of whole numbers: how, which finger, x and y in thousandths, and the time since the one before. */
 function tapeOf(q) {
@@ -2575,7 +2577,7 @@ function showReady(p) {
   else { const mid = lane => (laneX(lane, p.diff === 'EXTREME' ? 1 : 0) + laneWide(lane, p.diff === 'EXTREME' ? 1 : 0) / 2) / W, on = new Map();
     for (const [t, kind, a, b] of w.steps) { if (kind === 'tap') { const tile = plan.tiles[a], f = { pts: [[t, mid(tile.lane), 1]], up: tile.hold ? Math.max(t + 60, tile.t + Math.max(tile.held, tile.slide ? tile.hold * tile.crossed / (tile.path.length - 1) : 0)) : t + 90 * p.rate }; on.set(a, f); w.wait.push(f); if (tile.slide) { const n = tile.path.length - 1; for (let k = 1; k <= Math.min(n, tile.crossed); k++) f.pts.push([Math.max(t + k, tile.t + tile.hold * k / n), mid(tile.path[k]), 1]); } } } }
   for (const f of w.wait) if (f.up == null) f.up = f.pts[f.pts.length - 1][0]; w.wait.sort((a, b) => a.pts[0][0] - b.pts[0][0]);
-  $('eyeBar').hidden = false; $('eyeWho').innerHTML = `<img src="${faceOf(BOSS)}" alt=""><span>Watching <b>${esc(shownName(BOSS))}</b></span>`; $('eyeNext').hidden = true; $('eyeOut').onclick = () => pause();
+  $('eyeBar').hidden = false; $('eyeWho').innerHTML = `<img src="${faceOf(w.who.who)}" alt=""><span>Watching <b>${esc(shownName(w.who.who, w.who.name))}</b></span>`; $('eyeNext').hidden = true; $('eyeOut').onclick = () => pause();
 }
 /** One picture of a run that is watched. Gives false when it is over. */
 function showFrame(p, now) {
@@ -2585,7 +2587,7 @@ function showFrame(p, now) {
   draw(p, now); g.setTransform(DPR, 0, 0, DPR, 0, 0); eyeFingers(p, p, w, now);
   const last = e.tiles[e.tiles.length - 1]; if (!(now > p.totalMs + 300 || last && now > last.t + last.hold + 2500)) return true;
   p.over = true; stopSound(); $('eyeBar').hidden = true; const b = w.b, s = w.run.stats, can = !boss() && bounties.some(x => x.id === b.id && !x.win && !x.off);
-  shade(`<h2>${esc(shownName(BOSS))}'s run</h2><div class="dim">${esc(p.song.title)} · ${esc(keyName(b.key))}</div><div class="big">${w.run.score.toLocaleString()}</div><div class="stats"><div><b>${s.accuracy || 0}%</b>Accuracy</div><div><b>${s.streak || 0}</b>Streak</div><div><b>${s.missed || 0}</b>Missed</div><div><b>${s.wrong || 0}</b>Wrong taps</div></div>${can ? `<button id="go">Beat it for ${moneyOf(b.dollars)}</button>` : ''}<button class="line" id="again">Watch again</button><button class="line" id="quit">Back to songs</button>`);
+  shade(`<h2>${esc(shownName(w.who.who, w.who.name))}'s run</h2><div class="dim">${esc(p.song.title)} · ${esc(keyName(b.key))}</div><div class="big">${w.run.score.toLocaleString()}</div><div class="stats"><div><b>${s.accuracy || 0}%</b>Accuracy</div><div><b>${s.streak || 0}</b>Streak</div><div><b>${s.missed || 0}</b>Missed</div><div><b>${s.wrong || 0}</b>Wrong taps</div></div>${can ? `<button id="go">Beat it for ${moneyOf(b.dollars)}</button>` : ''}<button class="line" id="again">Watch again</button><button class="line" id="quit">Back to songs</button>`);
   if (can) $('go').onclick = () => { prefs.fast = FAST_KEY.test(b.key); startPlay(p.song, p.diff); }; $('again').onclick = () => showRun(b); $('quit').onclick = quit; return false;
 }
 /** Right before a run at a bounty: is it still to be won, and what is the run to beat? 'over' when it is not. */
@@ -2612,6 +2614,15 @@ async function bountyCheck() {
     const song = songs.find(x => x.id === b.song), best = song && (song.best || {})[b.key]; if (!best || !(best.at > b.at) || !(best.score > b.score) || !bountiesOf(song).includes(b)) continue;
     bountyOut[b.id] = { who: me(), beat: b.score, score: best.score, at: best.at }; keep('bountyOut', bountyOut); }
 }
+/** The run that won a bounty goes next to it, as won-run.json, so that Bounty Spectate shows it from then on. Won in a 1v1 or without a connection, it is the player's own best run. */
+let wonBusy = false; const wonTried = new Set();
+async function wonSend(t) {
+  if (!BOUNTIES_ON || wonBusy || boss()) return; wonBusy = true;
+  try { for (const id in wonRuns) { const b = bounties.find(b => b.id === id); if (b && !b.win && !b.off) continue; if (!b || b.off || b.win.who !== me() || t['bounties/' + id + '/won-run.json']) { delete wonRuns[id]; keep('wonRuns', wonRuns); } }
+    for (const b of bounties) { const path = 'bounties/' + b.id + '/won-run.json', known = b.id + (t[ghostPath(b.song, me(), b.key)] || ''); if (!b.win || b.win.who !== me() || t[path] || !t['bounties/' + b.id + '/won.json'] || wonTried.has(known)) continue;
+      const doc = wonRuns[b.id] || await bountyGhost(t, b.song, b.key, b.win.score); if (!doc) { if (!ghostOut[ghostPath(b.song, me(), b.key)]) wonTried.add(known); continue; }
+      if (await putFile(path, textBytes(JSON.stringify(doc)))) { delete wonRuns[b.id]; keep('wonRuns', wonRuns); } } } finally { wonBusy = false; }
+}
 let bountyRun = null, lootNext = []; const lootHad = new Set();
 /** Sends the wins that wait on this phone. Gives what became of each. */
 function bountyFlush() {
@@ -2622,17 +2633,20 @@ function bountyFlush() {
 }
 /** The score was beaten: first the library decides who was first, and then there is money. */
 async function bountyBeaten(p) {
-  const b = p.prize, el = $('loot'); bountyOut[b.id] = { who: me(), beat: b.score, score: p.engine.score, stats: duelStats(p), at: Date.now() }; keep('bountyOut', bountyOut);
+  const b = p.prize, el = $('loot'); bountyOut[b.id] = { who: me(), beat: b.score, score: p.engine.score, stats: duelStats(p), at: Date.now() }; keep('bountyOut', bountyOut); wonRuns[b.id] = ghostDoc(p); keep('wonRuns', wonRuns);
   el.innerHTML = '<div class="in"><h2>You beat it!</h2><div class="txt" style="margin-top:14px">Checking that you were first</div></div>'; el.classList.add('on'); let how = '';
   const wait = (async () => { for (let k = 0; k < 3 && !how; k++) { how = (await bountyFlush())[b.id] || (lootHad.has(b.id) ? 'won' : ''); if (!how && k < 2) await new Promise(ok => setTimeout(ok, 1500)); } })(); await Promise.race([wait, new Promise(ok => setTimeout(ok, 20000))]);
+  if (how === 'won') tree().then(wonSend).catch(() => {});
   el.classList.remove('on'); el.innerHTML = ''; if (how === 'won') return lootShow();
   if (how) { try { await bountiesRead(await tree()); } catch (e) {} const w = (bounties.find(x => x.id === b.id) || {}).win; return askBox(w ? 'Someone was faster' : 'This bounty is over', w ? shownName(w.who, w.name) + ' beat this score before you did, so the bounty is theirs.' : 'It was taken back while you were playing.', 'OK'); }
   askBox('Waiting for a connection', 'You beat the score, but the library could not be reached. Your win is saved on this phone and is sent as soon as it can be. It is yours if nobody else is first.', 'OK');
 }
+/** The sun, the bills and the coins behind the party. */
+function lootBack() { const rnd = (a, c) => a + Math.random() * (c - a); return `<div class="sun"></div>${bills(34)}` + Array.from({ length: 26 }, (_, k) => { const a = k * 0.2417 * 6.2832, far = rnd(170, 430); return `<i class="coin" style="font-style:normal;--x:${Math.round(Math.cos(a) * far)}px;--y:${Math.round(Math.sin(a) * far)}px;animation-delay:${(k * 0.075).toFixed(2)}s">$</i>`; }).join(''); }
 /** The win, and then the wallet it went into. */
 function lootShow() {
-  if (!BOUNTIES_ON) return; const el = $('loot'); if (el.classList.contains('on') || (play && !play.over) || !lootNext.length) return; const b = lootNext.shift(), rnd = (a, c) => a + Math.random() * (c - a), all = walletOf(me());
-  const back = `<div class="sun"></div>${bills(34)}` + Array.from({ length: 26 }, (_, k) => { const a = k * 0.2417 * 6.2832, far = rnd(170, 430); return `<i class="coin" style="font-style:normal;--x:${Math.round(Math.cos(a) * far)}px;--y:${Math.round(Math.sin(a) * far)}px;animation-delay:${(k * 0.075).toFixed(2)}s">$</i>`; }).join('');
+  if (!BOUNTIES_ON) return; const el = $('loot'); if (el.classList.contains('on') || (play && !play.over) || !lootNext.length) return; const b = lootNext.shift(), all = walletOf(me());
+  const back = lootBack();
   const count = (id, from, to) => { const began = performance.now(), step = now => { const at = $(id); if (!at) return; const f = Math.max(0, Math.min(1, (now - began - 500) / 1300)), v = from + (to - from) * (1 - Math.pow(1 - f, 3)); at.textContent = moneyOf(f < 1 ? Math.floor(v) : to); if (f < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); };
   const big = n => `font-size:${Math.min(92, Math.floor(560 / moneyOf(n).length))}px`, owner = esc(shownName(BOSS));
   el.innerHTML = back + `<div class="in"><img class="me" src="${faceOf(me())}" alt=""><h2>Bounty claimed!</h2><div class="sum" id="lootSum" style="${big(b.dollars)}">$0</div><div class="txt">You beat ${owner} on<br>${esc(b.title)} · ${esc(keyName(b.key))}</div><button id="lootOk">Take the money</button></div>`; el.classList.add('on'); count('lootSum', 0, b.dollars);
@@ -2642,6 +2656,13 @@ function lootShow() {
     const shut = () => { el.classList.remove('on'); el.innerHTML = ''; if (lootNext.length) lootShow(); }; $('lootSave').onclick = shut;
     $('lootCash').onclick = () => { $('lootSay').textContent = 'Tell ' + shownName(BOSS) + ' that you want your ' + moneyOf(all) + '. Your wallet is the proof.'; $('lootCash').remove(); $('lootSave').textContent = 'Done'; };
   };
+}
+/** Cobra beat his own score on a bounty: the same party, but no money and no wallet. The new score reaches the bounty through bountyRaise. */
+function raisedShow(p) {
+  const el = $('loot'), b = p.goal.b, from = p.goal.score, to = p.engine.score; if (!BOUNTIES_ON || el.classList.contains('on')) return;
+  el.innerHTML = lootBack() + `<div class="in"><img class="me" src="${faceOf(me())}" alt=""><h2>Bounty raised!</h2><div class="sum" id="lootSum" style="font-size:${Math.min(92, Math.floor(560 / to.toLocaleString().length))}px">${from.toLocaleString()}</div><div class="txt">You beat your own score on<br>${esc(b.title)} · ${esc(keyName(b.key))}<br>This is now the score to beat for ${moneyOf(b.dollars)}</div><button id="lootOk">Let them try</button></div>`; el.classList.add('on');
+  const began = performance.now(), step = now => { const at = $('lootSum'); if (!at) return; const f = Math.max(0, Math.min(1, (now - began - 500) / 1300)); at.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - f, 3))).toLocaleString(); if (f < 1) requestAnimationFrame(step); }; requestAnimationFrame(step);
+  try { if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 60, 40, 220]); } catch (e) {} lootSound(); const ok = $('lootOk'); ok.disabled = true; setTimeout(() => { ok.disabled = false; }, 1200); ok.onclick = () => { el.classList.remove('on'); el.innerHTML = ''; };
 }
 /** Coins: a run of bright little bells. */
 function lootSound() { try { for (let k = 0; k < 14; k++) { const t = ctx.currentTime + 0.05 + k * 0.085 + (k > 11 ? 0.15 : 0), o = ctx.createOscillator(), v = ctx.createGain(); o.type = 'triangle'; o.frequency.value = [1318, 1568, 1976, 2637][k % 4] * (k > 11 ? 1.5 : 1); v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.09, t + 0.008); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(v); v.connect(ctx.destination); o.start(t); o.stop(t + 0.4); } } catch (e) {} }
@@ -2712,7 +2733,9 @@ async function startPlay(song, diff, plain, watch) {
     approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset,
     hint: song.hint || '', totalMs: Math.round((climb ? climbSound.sound : buffer).duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
   };
-  if (chal) play.challenge = chal; if (prize) play.prize = prize; if (watch) play.show = { b: watch.b, run: watch.run }; else if (boss() && song.lesson == null && !climb && !(duel && duel.battle)) play.tape = { at: new Map(), touch: [], most: 20000 };
+  if (boss() && song.lesson == null && !duel && !chal && !watch && !climb) {      // Cobra on his own bounty: nothing to win, only a higher score for the others to beat
+    const own = bountyFor(song, play.scoreKey); if (own && !own.win) play.goal = { b: own, score: Math.max(own.score, ((song.best || {})[play.scoreKey] || {}).score || 0) }; }
+  if (chal) play.challenge = chal; if (prize) play.prize = prize; if (watch) play.show = { b: watch.b, run: watch.run, who: watch.who }; else if (song.lesson == null && !climb && !(duel && duel.battle) && (boss() || prize || (bountyFor(song, play.scoreKey) || { win: 1 }).win === null)) play.tape = { at: new Map(), touch: [], most: 20000 };
   if (climb) play.engine.heal = 0.5;
   // The gold bar passes halfway through the tiles, on phones whose motion sensor can be read (in the tutorial, only in its own lesson).
   resize();      // where the bars fit is worked out on the screen as it is
@@ -3152,8 +3175,9 @@ async function record(p, cut) {
   const placeOf = score => 1 + others.filter(o => o.score >= score).length;
   const was = old ? placeOf(old.score) : others.length + 1, now = placeOf(e.score);
   const passed = others.filter(o => o.score < e.score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score);
-  if (p.duel || p.prize && e.score > p.prize.score) {} else if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
+  const higher = !!p.goal && e.score > p.goal.score; if (p.duel || higher || p.prize && e.score > p.prize.score) {} else if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
   else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
+  if (higher && !p.duel) raisedShow(p);
   if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true, at: Date.now() } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => ({ ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } })); } catch (err) {} sync(); }
   return isBest;
 }
@@ -3278,7 +3302,7 @@ function frame() {
   if (bad > (p.bad || 0)) { p.bad = bad; if (prefs.buzz && navigator.vibrate) navigator.vibrate(35); if (prefs.duck) stumble(p); }
   draw(p, now);
   if (p.song.lesson == null && e.life <= 0) { runFailed(); return; }
-  if (p.prize && autoStep(p, now)) return;
+  if ((p.prize || p.goal) && autoStep(p, now)) return;
   const lastTile = e.tiles.length ? e.tiles[e.tiles.length - 1] : null;
   if (now > p.totalMs + 300 || (e.finished && lastTile && now > lastTile.t + lastTile.hold + 2500 && now > p.totalMs - 4000)) { finish(); return; }
   requestAnimationFrame(frame);
@@ -3989,7 +4013,7 @@ function songRow(s, favs) {
   const paid = picking ? [] : bountiesOf(s), open = paid.filter(b => !b.win), sum = (open.length ? open : paid).reduce((n, b) => n + b.dollars, 0); if (paid.length) row.classList.add('cash'); if (paid.length && !open.length) row.classList.add('paid');
   row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${isAcc(s) ? '<span class="accTag">ACCURATE</span>' : ''}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${paid.length ? `<span class="price">${moneyOf(sum)}</span>` : ''}${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>${paid.length ? bills(7, '110px') : ''}${paid.length && !open.length ? stampHtml(paid.sort((a, b) => b.win.at - a.win.at)[0]) : ''}`;
   row.onclick = () => { prefs.fast = false; showSheet(s); };      // a song's page always opens at normal speed
-  if (open.length) row.bounty = open;
+  const seen = paid.filter(b => !b.win || b.levels === s.levelsHash || sameScores(s.levels || {}, b.levels)); if (seen.length) row.bounty = seen;
   row.querySelector('.playTap').onclick = ev => { ev.stopPropagation(); if (sample && sample.id === s.id) sampleStop(); else sampleStart(s); };
   return row;
 }
