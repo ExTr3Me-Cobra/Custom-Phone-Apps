@@ -1545,7 +1545,7 @@ def test_notifications_use_the_names_set_in_settings(pc, fakes, hub, pushes, mon
     hub.put('challenges/full/cobra.puffy.json', {'fromName': 'Cobra', 'title': 'Fuel', 'at': 2})
     forge.check_mailbox(threads=False)
     got = {(a.rsplit('/', 1)[1], b) for a, b, _ in pushes[-2:]}
-    assert got == {('luis', 'Cobra challenged you to beat 500'), ('puffy', 'Your challenge inbox is full')}
+    assert got == {('luis', 'Cobra challenged you'), ('puffy', 'Your challenge inbox is full')}
     assert any('Theron tried to challenge you' in str(p[2]) for p in pushes[-2:])
 
 
@@ -1974,7 +1974,7 @@ def test_a_full_challenge_inbox_is_told(pc, fakes, hub, pushes):
     forge.check_mailbox(threads=False)
     hub.put('challenges/full/cobra.puffy.json', {'fromName': 'Theron', 'title': 'Demonberry', 'at': 3})
     forge.check_mailbox(threads=False)                              # tried again right away: not told twice
-    assert [p[1:3] for p in pushes] == [('Your challenge inbox is full', 'Theron tried to challenge you. Beat or remove some so new ones can come in.')]
+    assert [p[1:3] for p in pushes] == [('Your challenge inbox is full', 'Theron tried to challenge you')]
 
 
 def test_a_player_challenge_is_told_once(pc, fakes, hub, pushes):
@@ -1991,4 +1991,4 @@ def test_a_player_challenge_is_told_once(pc, fakes, hub, pushes):
     forge.check_mailbox(threads=False)
     hub.put('challenges/cobra.puffy.abc1234/challenge.json', {**doc, 'tried': 90000})
     forge.check_mailbox(threads=False)
-    assert [p[1:3] for p in pushes] == [('Cobra challenged you to beat 114,684', 'Demonberry · Hard 1.5x')]
+    assert [p[1:3] for p in pushes] == [('Cobra challenged you', '')]

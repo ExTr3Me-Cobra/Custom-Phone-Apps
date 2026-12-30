@@ -1048,7 +1048,7 @@ BRANCH = 'main'
 REQUEST_ID = re.compile(r'[A-Za-z0-9_-]{4,40}')
 SONG_ID = re.compile(r'[A-Za-z0-9_-]{4,64}')
 MAX_LIBRARY_AUDIO = 40_000_000     # bigger songs are not put in the library
-POLL_SECONDS = 2            # "nothing new" costs none of GitHub's hourly allowance, and an invite reaches the phones that much sooner
+POLL_SECONDS = 1            # "nothing new" costs none of GitHub's hourly allowance. Not faster: GitHub also limits calls a minute, and the phones share this key
 CONFLICT_PAUSE = 1.5               # GitHub says "someone else just changed the library": wait, try again
 STATUS_KEEP_HOURS = 24
 MAX_AT_ONCE = 3                    # requests worked on at the same time
@@ -1780,7 +1780,6 @@ PARTY_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})(?:\.([a-z0-9-]{1,
 FULL_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.json')
 FULL_AGAIN = 590                    # seconds before a player is told again that the same person found their inbox full
 PLAYER = re.compile(r'[a-z0-9-]{1,24}')
-LEVEL_NAMES = {'EASY': 'Easy', 'NORMAL': 'Normal', 'HARD': 'Hard', 'EXPERT': 'Expert', 'EXTREME': 'Extreme'}
 _PUSH_KEYS = {}
 PHONES_MOST = 5                      # phones told per player
 INVITES_A_MINUTE = 6                # invite notifications one player gets in a minute, whoever sends them
@@ -2103,11 +2102,7 @@ def check_challenges(folders: dict):
         if len([t for t in times if t > time.time() - 60]) >= INVITES_A_MINUTE:
             continue
         times.append(time.time())
-        level, _, fast = str(doc.get('key', '')).partition('@')
-        score = doc.get('score')
-        beat = f' to beat {int(score):,}' if isinstance(score, (int, float)) and 0 < score <= 5e7 else ''
-        push_to(to, f"{shown_name(frm, to, doc.get('fromName'))} challenged you{beat}",
-                str(doc.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(level, '') + (' 1.5x' if fast == '1.5' else ''), 'challenge-' + name)
+        push_to(to, f"{shown_name(frm, to, doc.get('fromName'))} challenged you", '', 'challenge-' + name)
     whole = check_full(dirs.get('full'), known is None) and whole
     _PUSH.update(chals=now, chals_tree=tree if whole else '?')
     if not whole:
@@ -2137,7 +2132,7 @@ def check_full(tree, first: bool) -> bool:
         doc = doc if isinstance(doc, dict) else {}
         _PUSH['said'][('full', name)] = time.time()
         push_to(to, 'Your challenge inbox is full',
-                f"{shown_name(frm, to, doc.get('fromName'))} tried to challenge you. Beat or remove some so new ones can come in.", 'full-' + frm)
+                f"{shown_name(frm, to, doc.get('fromName'))} tried to challenge you", 'full-' + frm)
     _PUSH.update(full=files, full_tree=tree if whole else '?')
     return whole
 
