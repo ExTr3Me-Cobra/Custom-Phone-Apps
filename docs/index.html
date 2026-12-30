@@ -868,7 +868,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 230;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 231;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2284,6 +2284,9 @@ async function soundMend(p) {
   if (!(await soundReady(() => play !== p || p.over)) || play !== p || p.over) return;
   shade(null); p.paused = false; p.stood = null; begin(at <= 0 ? 0 : Math.max(0, at - 600)); requestAnimationFrame(frame);
 }
+// THE SWITCH FOR BOUNTIES: false takes everything about them out of the game (colours, prices, stamps, forced ghost, winning, Cobra's list). What players already won
+// stays in their wallets, which go on showing while there is money in them. Nothing is deleted: true brings it all back as it was.
+const BOUNTIES_ON = true;
 // ---- Bounties: Cobra puts money on one of his scores. Whoever beats it first, playing alone against its ghost, has won it. Each is a folder in the library, bounties/<id>/:
 // run.json (the run to beat, as ghosts are written), bounty.json (song, difficulty, score, dollars; [off] once Cobra took it from his list) and won.json (who beat it, written once
 // and never over another's, so only the first one can win it). What a player has won stays in their wallet, whatever becomes of the song or of the list.
@@ -2307,7 +2310,7 @@ async function bountiesRead(t) {
 /** Draws again whatever is on the screen that shows bounties. */
 function bountyDraw() { if (picking || play) return; if ($('home').classList.contains('on') && !busy) listSongs(); else if ($('sheet').classList.contains('on') && current) bountySheet(current); if ($('settings').classList.contains('on')) bountyShow(); }
 /** The bounties to be seen on a song. One whose song got new tiles since cannot be won any more, and only shows if somebody had won it. */
-const bountiesOf = song => bounties.filter(b => !b.off && b.song === song.id && (b.win || b.levels === song.levelsHash || sameScores(song.levels || {}, b.levels)));
+const bountiesOf = song => !BOUNTIES_ON ? [] : bounties.filter(b => !b.off && b.song === song.id && (b.win || b.levels === song.levelsHash || sameScores(song.levels || {}, b.levels)));
 const bountyFor = (song, key) => bountiesOf(song).filter(b => b.key === key).sort((a, b) => !!a.win - !!b.win)[0] || null;
 const walletOf = who => Math.max(0, Math.round(100 * (bounties.reduce((sum, b) => sum + (b.win && b.win.who === who ? b.dollars : 0), 0) - payouts.reduce((sum, p) => sum + (p.who === who ? p.dollars : 0), 0))) / 100);
 /** Everyone has a wallet, but it only shows while there is money in it, and only to the player themselves and Cobra. */
@@ -2328,7 +2331,7 @@ function bountySheet(song) {
 }
 /** Cobra's own list, in Settings. */
 function bountyShow() {
-  $('bountySet').style.display = boss() ? '' : 'none'; $('walletSet').innerHTML = walletHtml(me()); if (!boss()) return;
+  $('bountySet').style.display = BOUNTIES_ON && boss() ? '' : 'none'; $('walletSet').innerHTML = walletHtml(me()); if (!BOUNTIES_ON || !boss()) return;
   const mine = bounties.filter(b => !b.off);
   $('bountyList').innerHTML = mine.length ? mine.map(b => `<div class="bCard${b.win ? ' paid' : ''}"><div><b>${esc(b.title)}</b><span class="dim">${esc(keyName(b.key))} · ${b.score.toLocaleString()}</span></div><span class="price">${moneyOf(b.dollars)}</span>${bills(5, '110px')}${b.win ? stampHtml(b) : ''}</div>${b.win ? `<div class="dim" style="margin-top:6px">${esc(shownName(b.win.who, b.win.name))} beat it with ${b.win.score.toLocaleString()}. Taking it off this list leaves the money in their wallet.</div>` : ''}<div style="display:flex;gap:10px;margin:8px 0 14px">${b.win ? '' : `<button class="line" data-cash="${b.id}" style="flex:1;margin:0">Change amount</button>`}<button class="line" data-off="${b.id}" style="flex:1;margin:0">Remove</button></div>`).join('')
     : '<div class="dim">Pick a song and difficulty where you hold the crown and put money on it. The first player to beat it wins the money. If you beat it yourself first, your new score is the one to beat.</div>';
@@ -2354,7 +2357,7 @@ async function bountyGhost(t, id, key, least) {
 }
 /** Cobra beat his own score: the bounties on it, as long as nobody has won them, now ask for the new one, against the new ghost. */
 async function bountyRaise(t) {
-  if (!boss() || bountyBusy || !mySave()) return; let news = false;
+  if (!BOUNTIES_ON || !boss() || bountyBusy || !mySave()) return; let news = false;
   for (const b of bounties) if (!b.off && !b.win && !t['bounties/' + b.id + '/won.json']) try {
     const run = await bountyGhost(t, b.song, b.key, b.score + 1), at = 'bounties/' + b.id + '/'; if (!run || !t[at + 'bounty.json']) continue;
     const doc = await (await gh('/contents/' + at + 'bounty.json', { raw: true })).json(); if (doc.off || doc.score >= run.score) continue;
@@ -2400,7 +2403,7 @@ async function bountyClaim(id, c) {
 /** A score that beats an open bounty wins it, however it was played: in a 1v1, for a challenge, or without a connection. So nobody but Cobra leads
  *  a song's difficulty while its bounty is open. [at]: when the score was set, since one from before the bounty is no win. */
 async function bountyCheck() {
-  if (boss()) return; const songs = await allSongs();
+  if (!BOUNTIES_ON || boss()) return; const songs = await allSongs();
   for (const b of bounties) { if (b.off || b.win || bountyOut[b.id]) continue;
     const song = songs.find(x => x.id === b.song), best = song && (song.best || {})[b.key]; if (!best || !(best.at > b.at) || !(best.score > b.score) || !bountiesOf(song).includes(b)) continue;
     bountyOut[b.id] = { who: me(), beat: b.score, score: best.score, at: best.at }; keep('bountyOut', bountyOut); }
@@ -2424,7 +2427,7 @@ async function bountyBeaten(p) {
 }
 /** The win, and then the wallet it went into. */
 function lootShow() {
-  const el = $('loot'); if (el.classList.contains('on') || (play && !play.over) || !lootNext.length) return; const b = lootNext.shift(), rnd = (a, c) => a + Math.random() * (c - a), all = walletOf(me());
+  if (!BOUNTIES_ON) return; const el = $('loot'); if (el.classList.contains('on') || (play && !play.over) || !lootNext.length) return; const b = lootNext.shift(), rnd = (a, c) => a + Math.random() * (c - a), all = walletOf(me());
   const back = `<div class="sun"></div>${bills(34)}` + Array.from({ length: 26 }, (_, k) => { const a = k * 0.2417 * 6.2832, far = rnd(170, 430); return `<i class="coin" style="font-style:normal;--x:${Math.round(Math.cos(a) * far)}px;--y:${Math.round(Math.sin(a) * far)}px;animation-delay:${(k * 0.075).toFixed(2)}s">$</i>`; }).join('');
   const count = (id, from, to) => { const began = performance.now(), step = now => { const at = $(id); if (!at) return; const f = Math.max(0, Math.min(1, (now - began - 500) / 1300)), v = from + (to - from) * (1 - Math.pow(1 - f, 3)); at.textContent = moneyOf(f < 1 ? Math.floor(v) : to); if (f < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); };
   const big = n => `font-size:${Math.min(92, Math.floor(560 / moneyOf(n).length))}px`, owner = esc(shownName(BOSS));
