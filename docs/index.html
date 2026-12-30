@@ -898,7 +898,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 245;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 246;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3843,6 +3843,12 @@ function diagTouch(p, ev, kind) {
   const L = diagOf(p); if (kind === 1) { L.on.add(ev.pointerId); L.downs++; } else if (!L.on.delete(ev.pointerId)) return;
   if (L.t.length < DIAG_TOUCH) { const late = Math.round(performance.now() - ev.timeStamp); L.t.push(Math.round(songNow()), kind, ev.pointerId % 1000, L.on.size, Math.round(100 * ev.clientX / W), Math.round(100 * ev.clientY / H), Math.max(-1, Math.min(9999, late)), L.was); } L.was = 2;
 }
+/** How a finger moved while it shook a held key (only on Cobra's own phone): for each key [its time, its length, shakes the game had counted before it, then the ms since the last spot and the spot, over and over]. All the spots the phone saw, also the ones between two pictures. */
+function diagShake(p, ev) {
+  if (!boss()) return; const L = diagOf(p), k = p.engine.tiles.find(k => k.state === HOLDING && k.pointer === ev.pointerId && !k.slide); if (!k || (L.shook = L.shook || 0) > 6000) return;
+  const all = L.w || (L.w = []); let one = all.find(x => x[0] === k.t && x.lane === k.lane); if (!one) { one = [k.t, k.hold, p.engine.wiggles || 0]; one.lane = k.lane; one.was = ev.timeStamp; all.push(one); }
+  const spots = ev.getCoalescedEvents ? ev.getCoalescedEvents() : []; for (const c of spots.length ? spots : [ev]) { one.push(Math.round((c.timeStamp - one.was) * 10) / 10, Math.round(c.clientX * 10) / 10); one.was = c.timeStamp; L.shook++; }
+}
 for (const [type, kind] of [['pointerdown', 1], ['pointerup', 0], ['pointercancel', 2]]) addEventListener(type, ev => { const p = play; if (p && p.source && !p.over && !p.eye && !p.show && ev.target === canvas) try { diagTouch(p, ev, kind); } catch (e) {} });
 // A finger the phone reports as a touch, but not as a tap: that is one the game never hears of.
 canvas.addEventListener('touchstart', ev => { const p = play; if (!p || !p.source || p.over || p.eye || p.show) return; const L = diagOf(p), n = ev.changedTouches.length; L.starts += n; setTimeout(() => { if (L.starts > L.downs) { if (L.lost.length < 100) L.lost.push([Math.round(songNow()), L.starts - L.downs]); L.downs = L.starts; } }, 60); }, { passive: true });
@@ -3852,7 +3858,7 @@ function diagDone() {
   try {
     const L = diagOf(p), s = duelStats(p), d = p.duel, ran = Math.max(1, L.last - L.from);
     diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.diff, rate: p.rate, how: p.show ? 'watching a bounty run' : p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
-      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), full: isFull(), w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost });
+      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), full: isFull(), w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost, w2: L.w, shakes: p.engine.wiggles || 0 });
     diagNew = true; localStorage.diagOwed = ++diagOwed; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
     diag('song', p.song.title + ' ' + p.diff + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches');
   } catch (e) { diag('error', 'the log of a song: ' + e); }
@@ -3941,7 +3947,7 @@ canvas.addEventListener('pointermove', ev => {
   const onLine = Math.abs(ev.clientY - H * p.line - slopeOf(p, songNow()) * (ev.clientX - W / 2)) <= reach;
   const now = touchTime(ev);
   p.engine.drag(ev.pointerId, onLine ? laneOf(flipOf(p, songNow()) < 0 ? W - ev.clientX : ev.clientX - swayOf(p, songNow())) : -1, now);
-  p.engine.wiggle(ev.pointerId, ev.clientX, now);
+  p.engine.wiggle(ev.pointerId, ev.clientX, now); try { diagShake(p, ev); } catch (e) {}
 });
 for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && (p.eyes || p.tape) && !p.over) eyeTouch(p, 2, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev)); if (p && p.pot && p.pot.id === ev.pointerId) return potThrow(p, ev, type === 'pointercancel'); if (p && !p.paused && !p.over && !p.show) p.engine.release(ev.pointerId, touchTime(ev)); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
