@@ -4,8 +4,9 @@ The game keeps its songs in a private GitHub repository. This program looks in t
 seconds for links a phone has asked for, finds the closest match on YouTube, downloads its sound and puts
 the song there. It can also split a song into instruments on the graphics card (Demucs).
 
-It only makes outgoing connections. Its status page (http://localhost:47707) can be opened on this PC
-alone: nothing on the home network or the internet can reach it.
+Its status page (http://localhost:47707) can be opened on this PC alone: nothing on the home network or the
+internet can reach it. Apart from that it has the hub (see "the hub" below): a small message point, also on
+this PC alone, that phones can only reach when the owner of this PC opens it with Tailscale Funnel.
 
 Nothing is sent anywhere except to YouTube (to find and fetch the song), Spotify (to read a link) and
 GitHub (the song library).
@@ -14,10 +15,14 @@ Run:  python forge.py            (the installer sets this up to start with Windo
       python forge.py --open     (the same, and shows its window; this is the Start menu shortcut)
       python forge.py --selftest  (splits a few seconds of generated sound, to prove the setup works)
 """
+import datetime
+import email.utils
 import hashlib
+import hmac
 import json
 import os
 import queue
+import random
 import re
 import secrets
 import shutil
@@ -224,6 +229,71 @@ def look(video: str) -> dict:
             'live': bool(info.get('is_live')) or info.get('live_status') in ('is_live', 'is_upcoming')}
 
 
+MAX_CLIP_SECONDS = 300      # no clip longer than five minutes
+MIN_SECONDS = 10            # nothing shorter than this can be played
+TOO_SHORT = 'That video is shorter than 10 seconds.'
+CLIP_VIDEO = re.compile(r'/@[\w.-]*/(?:video|photo)/(\d{5,25})/?')
+CLIP_SHORT = {'vm.tiktok.com': r'/(\w{5,20})/?', 'vt.tiktok.com': r'/(\w{5,20})/?',
+              'www.tiktok.com': r'/t/(\w{5,20})/?', 'tiktok.com': r'/t/(\w{5,20})/?'}
+
+
+class ClipError(RuntimeError):
+    """A clip that is not taken. The message is for the person to read."""
+
+
+def clip_url(url: str):
+    """The plain address of the TikTok a link points at, or None when it isn't a link to one. Share links
+    ("vm.tiktok.com/...") stay short here: only TikTok knows where they lead."""
+    try:
+        u = urllib.parse.urlparse(url.strip())
+        host = (u.hostname or '').lower()
+    except ValueError:
+        return None
+    if u.scheme not in ('http', 'https'):
+        return None
+    if host in ('tiktok.com', 'www.tiktok.com', 'm.tiktok.com'):
+        m = CLIP_VIDEO.fullmatch(u.path) or re.fullmatch(r'/v/(\d{5,25})(?:\.html)?/?', u.path)
+        if m:
+            return 'https://www.tiktok.com/@_/video/' + m.group(1)
+    m = re.fullmatch(CLIP_SHORT[host], u.path) if host in CLIP_SHORT else None
+    return ('https://www.tiktok.com/t/' if '/t/' in u.path else f'https://{host}/') + m.group(1) if m else None
+
+
+def link_clip(text: str):
+    """The TikTok named somewhere in a piece of shared text, or None."""
+    for word in [text.strip()] + re.findall(r'https?://[^\s<>"\']+', text):
+        url = clip_url(word) or clip_url('https://' + word if '://' not in word else word)
+        if url:
+            return url
+    return None
+
+
+def clip_name(info: dict):
+    """(title, artist) for a clip: the song it uses when that is known, else what its maker wrote."""
+    maker = str(info.get('channel') or info.get('uploader') or '').strip()
+    track = str(info.get('track') or '').strip()
+    if track and not re.match(r'(?i)(original sound|son original|sonido original|som original|originalton|promoted music)', track):
+        artists = info.get('artists') if isinstance(info.get('artists'), list) else []
+        return track[:200], (', '.join(str(a) for a in artists if a) or str(info.get('artist') or '') or maker)[:200]
+    words = re.sub(r'\s+', ' ', re.sub(r'[#@]\S+', ' ', str(info.get('title') or ''))).strip(' .\u2026-|')
+    if not words or 'tiktok' in words.lower():
+        words = 'Clip by ' + maker if maker else 'Clip'
+    return words[:200], maker[:200]
+
+
+def look_clip(url: str) -> dict:
+    """What a TikTok is: {'title', 'channel', 'duration', 'url'}."""
+    import yt_dlp
+    with yt_dlp.YoutubeDL(ydl_options()) as ydl:
+        if CLIP_VIDEO.fullmatch(urllib.parse.urlparse(url).path) is None:       # a share link: followed one step, and only to one clip
+            url = clip_url(str((ydl.extract_info(url, download=False, process=False) or {}).get('url') or '')) or ''
+            if CLIP_VIDEO.fullmatch(urllib.parse.urlparse(url).path) is None:
+                raise ClipError('That link does not lead to one video.')
+        info = ydl.extract_info(url, download=False) or {}
+    title, channel = clip_name(info)
+    return {'title': title, 'channel': channel, 'duration': info.get('duration'), 'url': url}
+
+
 def search(title: str, artist: str, seconds: float, say) -> dict:
     """The best matching YouTube result as {'id', 'title', 'channel', 'duration', 'url'}."""
     import yt_dlp
@@ -275,9 +345,10 @@ def source_of(cand: dict) -> dict:
             'seconds': seconds if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) else None}
 
 
-def download(url: str, folder: Path, say, m4a: bool = False) -> Path:
+def download(url: str, folder: Path, say, m4a: bool = False, clip: bool = False) -> Path:
     """The sound of a YouTube video, as YouTube stores it (no re-encoding, so nothing is lost).
-    m4a: take YouTube's AAC version when there is one, because iPhones cannot play the Opus one."""
+    m4a: take YouTube's AAC version when there is one, because iPhones cannot play the Opus one.
+    clip: a TikTok. What is heard in the video itself, not the bare song that TikTok lists beside it."""
     import yt_dlp
 
     def hook(d):
@@ -288,6 +359,8 @@ def download(url: str, folder: Path, say, m4a: bool = False) -> Path:
 
     wanted = 'bestaudio[ext=m4a][acodec^=mp4a]/bestaudio[ext=m4a]/bestaudio/best' if m4a else \
         'bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio/best'
+    if clip:
+        wanted = 'best[vcodec!=none][acodec!=none]/bestaudio/best'
     opts = {**ydl_options(), 'format': wanted, 'max_filesize': MAX_DOWNLOAD,
             'outtmpl': str(folder / 'song.%(ext)s'), 'progress_hooks': [hook], 'overwrites': True}
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -712,7 +785,9 @@ def to_m4a(song: Path, folder: Path, say) -> Path:
 
 class Job:
     def __init__(self, key: str, title: str, artist: str, seconds: float, upload: Path | None = None,
-                 split: bool = True, video: str | None = None, m4a: bool = False, source: str | None = None):
+                 split: bool = True, video: str | None = None, m4a: bool = False, source: str | None = None,
+                 clip: str | None = None):
+        self.clip = clip            # a TikTok: its own sound is the song
         self.video = video          # a YouTube video the phone named itself: no search, this one
         self.split = split          # False: the phone only wants the song, not its instruments
         self.m4a = m4a              # True: hand the song back as AAC in an .m4a file (for the web game)
@@ -727,6 +802,7 @@ class Job:
         self.result = None
         self.folder = home() / 'songs' / key
         self.started = time.time()
+        self.detail = ''            # what really went wrong, for the diagnostic log
 
     def say(self, message, progress=None):
         self.message, self.progress = message, progress
@@ -770,10 +846,10 @@ def cached(folder: Path):
 
 def run(job: Job):
     done = cached(job.folder)
-    if done and not job.upload and not job.video and not done.get('video'):
+    if done and not job.upload and not job.video and not job.clip and not done.get('video'):
         # Kept from before the sources were noted: the song is looked for afresh, so there is a choice of sources.
         done = None
-    if done and job.video and done.get('match'):
+    if done and (job.video or job.clip) and done.get('match'):
         job.title, job.artist = done['match'].get('title') or job.title, done['match'].get('channel') or job.artist
     if done and (done.get('split', True) or not job.split):
         os.utime(job.folder / 'done.json')
@@ -793,11 +869,31 @@ def run(job: Job):
         if job.upload:
             song = job.folder / ('song' + job.upload.suffix)
             shutil.move(str(job.upload), song)
+        elif job.clip:
+            job.say('Looking at the link')
+            try:
+                found = look_clip(job.clip)
+                if 0 < (found.get('duration') or 0) < MIN_SECONDS:
+                    raise ClipError(TOO_SHORT)
+                if (found.get('duration') or 0) > MAX_CLIP_SECONDS + 1:
+                    raise ClipError('That video is longer than 5 minutes.')
+                job.title, job.artist = found['title'], found['channel']
+                match = {k: found.get(k) for k in ('title', 'channel', 'duration', 'url')}
+                job.say('Downloading the song', 0)
+                song = download(found['url'], job.folder, job.say, job.m4a, clip=True)
+            except ClipError:
+                raise
+            except Exception as e:  # noqa: BLE001 - the details are for this PC's log, not for the phone
+                log('clip failed:', job.clip, '|', str(e)[:300])
+                job.detail = str(e)
+                raise RuntimeError('That link could not be fetched. It may be private, removed or blocked right now')
         elif job.video:
             job.say('Looking at the YouTube link')
             found = look(job.video)
             if found.get('live'):
                 raise RuntimeError('That is a live stream, not a song.')
+            if 0 < (found.get('duration') or 0) < MIN_SECONDS:
+                raise RuntimeError(TOO_SHORT)
             if (found.get('duration') or 0) > MAX_SECONDS:
                 raise RuntimeError('That video is longer than 10 minutes.')
             job.title, job.artist = found['title'], found['channel']
@@ -840,6 +936,7 @@ def worker():
             traceback.print_exc()
             text = str(e) or type(e).__name__
             text = re.sub(r'^ERROR: (\[[^\]]+\] )?[\w-]+: ', '', text)
+            job.detail = job.detail or str(e) or type(e).__name__
             job.state, job.error, job.message = 'error', text[:300], text[:300]
             log('failed:', job.title, '|', text[:300])
             shutil.rmtree(job.folder, ignore_errors=True)
@@ -923,6 +1020,10 @@ def jobs_for_link(text: str, split: bool):
             raise LinkError('That song is longer than 10 minutes.')
         return jobs, skipped
     video = link_video(text)
+    clip = None if video else link_clip(text)
+    if clip:
+        return [add_job(Job('clip-' + hashlib.sha1(clip.encode()).hexdigest()[:16] + '-m4a', 'Clip', '', 0, split=split,
+                            m4a=True, clip=clip))], 0
     if not video:
         raise LinkError('That is not a Spotify or YouTube link.')
     return [add_job(Job('ytv-' + re.sub(r'\W', '_', video) + '-m4a', 'YouTube song', '', 0, split=split, video=video,
@@ -950,7 +1051,7 @@ BRANCH = 'main'
 REQUEST_ID = re.compile(r'[A-Za-z0-9_-]{4,40}')
 SONG_ID = re.compile(r'[A-Za-z0-9_-]{4,64}')
 MAX_LIBRARY_AUDIO = 40_000_000     # bigger songs are not put in the library
-POLL_SECONDS = 5
+POLL_SECONDS = 1            # "nothing new" costs none of GitHub's hourly allowance. Not faster: GitHub also limits calls a minute, and the phones share this key (see pace)
 CONFLICT_PAUSE = 1.5               # GitHub says "someone else just changed the library": wait, try again
 STATUS_KEEP_HOURS = 24
 MAX_AT_ONCE = 3                    # requests worked on at the same time
@@ -1020,6 +1121,27 @@ def github(method: str, path: str, token: str, body=None, headers=None, timeout:
             return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read(1_000_000)
 
 
+_LEFT = {'share': 1.0, 'reset': 0.0}     # how much of this hour's allowance GitHub says is left (the phones use the same one), and when it is full again
+PACE = ((0.4, 1), (0.2, 3), (0.1, 8), (0.0, 20))     # with at least this share left: look every so many times POLL_SECONDS
+
+
+def note_left(headers: dict):
+    """Every answer from GitHub says how many questions this key has left for the hour."""
+    try:
+        most, left = float(headers['x-ratelimit-limit']), float(headers['x-ratelimit-remaining'])
+        if most > 0 and headers.get('x-ratelimit-resource', 'core') == 'core':
+            _LEFT.update(share=left / most, reset=float(headers['x-ratelimit-reset']))
+    except (KeyError, TypeError, ValueError):
+        pass
+
+
+def pace() -> float:
+    """Seconds until the next look at the library: longer when the hour's allowance runs low, so the phones get what is left."""
+    if time.time() >= _LEFT['reset']:
+        return POLL_SECONDS
+    return POLL_SECONDS * next(times for share, times in PACE if _LEFT['share'] >= share)
+
+
 def gh(method: str, path: str, body=None, etag=None, timeout: float = 30):
     """A call about the library. Returns (status, headers, the JSON answer or None) for answers this
     program knows what to do with (2xx, 304, 404, 409, 422) and raises GitHubError for the rest."""
@@ -1034,6 +1156,7 @@ def gh(method: str, path: str, body=None, etag=None, timeout: float = 30):
     except Exception as e:  # noqa: BLE001 - no network, GitHub down, a time-out
         log('github could not be reached:', type(e).__name__)
         raise GitHubError('This PC could not reach GitHub. Is it online? It will keep trying.')
+    note_left(headers)
     if status == 401:
         raise GitHubError('GitHub did not accept the token. It may have expired: paste a new one.', 300)
     if status in (403, 429):
@@ -1304,6 +1427,14 @@ def handle_stems(reqid: str, doc: dict, tell, finish):
     finish('done', 'The instruments are in your library.')
 
 
+def plain_detail(text: str) -> str:
+    """What went wrong, without this PC's folders, internet addresses or keys."""
+    text = str(text).replace(str(home()), '~').replace(str(Path.home()), '~')
+    text = re.sub(r'gh[a-z]_\w+|github_pat_\w+', '(hidden)', text)
+    text = re.sub(r'\b\d{1,3}(?:\.\d{1,3}){3}\b|(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F:]*', '(address)', text)
+    return re.sub(r'\s+', ' ', text).strip()[:600]
+
+
 def handle_request(reqid: str, sha):
     """One request from a phone, start to finish. Raises GitHubError when GitHub got in the way
     (the request is then left where it is and tried again)."""
@@ -1314,6 +1445,8 @@ def handle_request(reqid: str, sha):
         doc = {'state': state, 'message': message, 'songs': songs, 'at': now_ms()}
         if error:
             doc['error'] = error
+        if known.get('detail'):                 # never shown in the game: it is there to look into problems with
+            doc['detail'] = known['detail']
         new = gh_write(path, json.dumps(doc).encode('utf-8'), f'{reqid}: {state}', replace=True, sha=known['sha'])
         known['sha'] = new if isinstance(new, str) else None
 
@@ -1357,6 +1490,8 @@ def handle_request(reqid: str, sha):
             time.sleep(0.5)
         if job.state != 'done' or not job.result:
             failed.append(f'{job.title} ({job.error or "it took too long"})')
+            if job.detail:
+                known['detail'] = (known.get('detail', '') + plain_detail(job.detail) + ' ')[:1500]
             continue
         if not many:
             tell('working', 'Saving to your library')
@@ -1577,7 +1712,7 @@ def check_mailbox(threads: bool = True) -> float:
             if _BOX['for'] != (repo, token):    # a new token or repository: forget what was known
                 _BOX.update(etag=None, repo_ok=None, tries={}, given_up=set(), trouble=None)
                 _BOX['for'] = (repo, token)
-                _PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={}, chals=None, chals_tree=None)
+                _PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={}, chals=None, chals_tree=None, names=None, names_tree=None, seen={})
         # One question answers "has anything in the library changed since last time?". While nothing
         # has, GitHub answers "no" for free (it does not count against the hourly allowance).
         status, headers, top = gh('GET', gh_path('') + '?ref=' + BRANCH, etag=_BOX['etag'])
@@ -1592,6 +1727,10 @@ def check_mailbox(threads: bool = True) -> float:
                     raise GitHubError('The token can read the library but not change it. It needs '
                                       '"Contents: Read and write".', 300)
             top = top if status == 200 and isinstance(top, list) else []
+            now = sorted((str(e.get('name')), str(e.get('sha'))) for e in top if isinstance(e, dict))
+            if HUB and now != _BOX.get('top'):
+                HUB.changed()                   # the phones hear it from here, whoever changed it
+            _BOX['top'] = now
             waiting = any(isinstance(e, dict) and e.get('type') == 'dir' and e.get('name') == 'requests' for e in top)
             found = gh_list('requests')[0] if waiting else {}
             with _BOX_LOCK:
@@ -1624,6 +1763,11 @@ def check_mailbox(threads: bool = True) -> float:
                 raise
             except Exception as e:  # noqa: BLE001 - tidying must never stop the mailbox
                 log('looking for deleted songs failed:', type(e).__name__, str(e)[:120])
+        try:
+            send_missed()                       # what was kept from someone who had left after all
+            send_held()                         # what waited for a song to end
+        except Exception as e:  # noqa: BLE001
+            log('held notifications failed:', type(e).__name__, str(e)[:120])
         if _CLEAN['next'] is not None and time.time() >= _CLEAN['next']:
             _CLEAN['next'] = time.time() + 600      # should it not work out: again in ten minutes
             try:
@@ -1638,7 +1782,7 @@ def check_mailbox(threads: bool = True) -> float:
             clean_old_status()
             tidy()
         LIBRARY.update(ok=True, message='Connected.', at=time.time())
-        return POLL_SECONDS
+        return pace()
     except GitHubError as e:
         LIBRARY.update(ok=False, message=e.message, at=time.time())
         _BOX['etag'] = None
@@ -1661,8 +1805,10 @@ def check_mailbox(threads: bool = True) -> float:
 
 PUSH_SITE = 'https://extr3me-cobra.github.io'     # who is sending, as the phone makers ask
 DUEL_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24})')
+PARTY_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})(?:\.([a-z0-9-]{1,24}))?\.([a-z0-9]{6,24})')      # a 1v1v1: the host, and one or two players
+FULL_NAME = re.compile(r'([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.json')
+FULL_AGAIN = 590                    # seconds before a player is told again that the same person found their inbox full
 PLAYER = re.compile(r'[a-z0-9-]{1,24}')
-LEVEL_NAMES = {'EASY': 'Easy', 'NORMAL': 'Normal', 'HARD': 'Hard', 'EXPERT': 'Expert', 'EXTREME': 'Extreme'}
 _PUSH_KEYS = {}
 PHONES_MOST = 5                      # phones told per player
 INVITES_A_MINUTE = 6                # invite notifications one player gets in a minute, whoever sends them
@@ -1741,13 +1887,26 @@ def deliver(sub: dict, payload: dict, key_file: str) -> int:
         session.close()
 
 
-def push_to(who: str, title: str, body: str, tag: str) -> int:
-    """Tells every phone of a player. Never raises. Returns how many phones took it."""
+def push_to(who: str, title: str, body: str, tag: str, only: str | None = None) -> int:
+    """Tells every phone of a player ([only]: just that one). Never raises. Returns how many phones took it."""
     keys = push_keys()
     if not keys:
         return 0
-    sent = 0
+    sent, there = 0, None
     for name, sub in list(_PUSH['subs'].get(who, {}).items()):
+        if only is not None and name != only:
+            continue
+        if own_popup(sub):
+            if there is None:
+                there = in_game(who)
+            if there:                           # they have the game open: it shows its own popup
+                _PUSH.setdefault('seen', {})[(who, name, tag)] = {'say': (title, body), 'at': there, 'look': time.time() + 20}
+                log('notification for', who, 'not sent: they are in the game')
+                continue
+        if _PUSH.setdefault('busy', {}).get((who, name), (None, 0))[1] > time.time():     # in the middle of a song: it is told afterwards
+            _PUSH.setdefault('held', {})[(who, name, tag)] = (title, body)
+            log('notification for', who, 'waits until their song is over')
+            continue
         try:
             code = deliver(sub, {'title': title, 'body': body, 'tag': tag, 'open': '1v1'}, keys[0])
         except Exception as e:  # noqa: BLE001
@@ -1767,6 +1926,122 @@ def push_to(who: str, title: str, body: str, tag: str) -> int:
     return sent
 
 
+HERE_FRESH = 160           # seconds: a phone with the game on screen renews its mark every two minutes
+
+
+def own_popup(sub) -> bool:
+    """An iPhone puts every notification on the screen, even over the open game. Other phones keep it to themselves then (see sw.js),
+    and only use it to look at once, so they are still told."""
+    host = urllib.parse.urlsplit(str(sub.get('endpoint'))).hostname or ''
+    return host.endswith('push.apple.com')
+
+
+def in_game(who: str):
+    """The mark a player's phone keeps while the game is on its screen, the branch online/<player> (see hereBeat in the web app).
+    Gives its name while it is fresh, '' when they are not in the game, or it cannot be told. A phone on the hub needs no mark: 'hub'."""
+    if HUB and HUB.online(who):
+        return 'hub'
+    try:
+        status, headers, doc = gh('GET', '/git/matching-refs/heads/online/' + who)
+        for ref in doc if status == 200 and isinstance(doc, list) else []:
+            if ref.get('ref') != 'refs/heads/online/' + who:
+                continue
+            sha = str(ref['object']['sha'])
+            _, headers, note = gh('GET', '/git/commits/' + sha)
+            stamp = lambda text: datetime.datetime.strptime(text, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc).timestamp()
+            try:
+                now = email.utils.parsedate_to_datetime(headers.get('date') or headers.get('Date')).timestamp()
+            except (TypeError, ValueError, AttributeError):
+                now = time.time()
+            return sha if now - stamp(note['committer']['date']) < HERE_FRESH else ''
+    except Exception as e:  # noqa: BLE001 - when in doubt the phone is told
+        log('could not see who is in the game:', type(e).__name__)
+    return ''
+
+
+def send_missed():
+    """A phone that is closed the hard way leaves its mark behind for a while. So whoever was taken to be in the game is looked at
+    again: a mark renewed or taken away since means they were there, and one that just grew old means they were not, and are told now."""
+    seen = _PUSH.setdefault('seen', {})
+    for key in [k for k, v in seen.items() if v['look'] <= time.time()]:
+        who, name, tag = key
+        v = seen[key]
+        if v['at'] == 'hub':                    # on the hub a phone says something every few seconds
+            seen.pop(key)
+            if not HUB or not HUB.heard_since(who, v['look'] - 20):
+                _PUSH.setdefault('held', {})[key] = v['say']
+            continue
+        status, _, doc = gh('GET', '/git/matching-refs/heads/online/' + who)
+        mark = next((str(r['object']['sha']) for r in doc if r.get('ref') == 'refs/heads/online/' + who), None) if status == 200 and isinstance(doc, list) else None
+        if mark != v['at']:                     # renewed, or left the usual way
+            seen.pop(key)
+        elif in_game(who):
+            v['look'] = time.time() + 20
+        else:
+            seen.pop(key)
+            _PUSH.setdefault('held', {})[key] = v['say']
+
+
+SONG_MOST = 20 * 60        # no song keeps a phone quiet for longer than this
+
+
+def read_busy():
+    """Which phones are in the middle of a song (push/busy/<player>/<phone>.json: {"for": ms left, "at": when it was said})."""
+    old, now = _PUSH.setdefault('busy', {}), {}
+    for who in gh_dir('push/busy')[1]:
+        if not PLAYER.fullmatch(who):
+            continue
+        for name, sha in gh_dir('push/busy/' + who)[0].items():
+            was = old.get((who, name))
+            if was and was[0] == sha:
+                now[(who, name)] = was
+                continue
+            doc = gh_read(f'push/busy/{who}/{name}')[0]
+            left = doc.get('for') if isinstance(doc, dict) else 0
+            said = doc.get('at') if isinstance(doc, dict) else 0
+            left = min(SONG_MOST, left / 1000) if isinstance(left, (int, float)) and left > 0 else 0
+            if not isinstance(said, (int, float)) or said / 1000 + left < time.time() - 120:
+                left = 0                        # from an earlier day (two minutes: clocks differ a little)
+            now[(who, name)] = (sha, time.time() + left if left else 0)
+    _PUSH['busy'] = now
+
+
+def send_held():
+    """Notifications that waited for a song to end go out now, unless the 1v1 they are about is gone."""
+    held = _PUSH.setdefault('held', {})
+    for key in list(held):
+        who, name, tag = key
+        if _PUSH.setdefault('busy', {}).get((who, name), (None, 0))[1] > time.time():
+            continue
+        title, body = held.pop(key)
+        about = tag[len('duel-'):] if tag.startswith('duel-') else None
+        state = _PUSH['state'] or {}
+        if about is None or 'duels/' + about in state or 'parties/' + about in state:
+            push_to(who, title, body, tag, only=name)
+
+
+def shown_name(who: str, viewer: str, was) -> str:
+    """The name [viewer] sees player [who] by, by what Cobra set last in the game's settings (mod/names.json), as nameFor in the web
+    app has it. [was]: the name that came with the invite, for when nothing is set. Phones may have written that one before a change."""
+    mod = _PUSH.get('names')
+    if isinstance(mod, dict):
+        if who == 'cobra':
+            seen = mod.get('seen') if isinstance(mod.get('seen'), dict) else {}
+            return 'Cobra' if viewer == 'cobra' or seen.get(viewer) == 'Cobra' else 'Theron'
+        names = mod.get('names') if isinstance(mod.get('names'), dict) else {}
+        if isinstance(names.get(who), str) and names[who].strip():
+            return names[who].strip()[:24]
+    return str(was or who)[:24]
+
+
+def read_names(tree):
+    """Keeps the names Cobra set at hand. [tree]: the mark of the library's mod folder, None when there is none."""
+    if tree == _PUSH.get('names_tree'):
+        return
+    doc = gh_read('mod/names.json')[0] if tree else None
+    _PUSH.update(names=doc if isinstance(doc, dict) else None, names_tree=tree)
+
+
 def check_push(top: list):
     """Looks at the 1v1s in the library and tells the phones what is new. [top] is the library's top folder."""
     keys = push_keys()
@@ -1777,6 +2052,9 @@ def check_push(top: list):
         doc, sha = gh_read('push/key.json')
         if not isinstance(doc, dict) or doc.get('key') != keys[1]:
             gh_write('push/key.json', json.dumps({'key': keys[1]}).encode(), 'Cobra Keys: notification key', replace=True, sha=sha)
+        # Tells the phones that this helper sends an iPhone nothing while its game is open (see in_game): they need not say when a song is going.
+        if gh_read('push/here.json')[0] is None:
+            gh_write('push/here.json', b'{"here": 1}', 'Cobra Keys: the helper knows who is in the game')
         _PUSH['key_ok'] = True
     # Which phones take notifications.
     if 'push' in folders and folders['push'] != _PUSH['subs_tree']:
@@ -1791,39 +2069,44 @@ def check_push(top: list):
                 if isinstance(doc, dict) and push_address_ok(doc.get('endpoint')) and isinstance(doc.get('keys'), dict):
                     docs[sha] = doc
                     subs.setdefault(who, {})[name] = {'endpoint': doc['endpoint'], 'keys': {'p256dh': str(doc['keys'].get('p256dh', '')), 'auth': str(doc['keys'].get('auth', ''))}}
+        read_busy()
         _PUSH.update(subs=subs, sub_docs=docs, subs_tree=folders['push'])
+    read_names(folders.get('mod'))
     check_challenges(folders)
     # The 1v1s. The first look after starting only notes what is there: nothing from before is announced.
     first = _PUSH['state'] is None
-    if not first and folders.get('duels') == _PUSH['duels_tree']:
+    trees = (folders.get('duels'), folders.get('parties'))
+    if not first and trees == _PUSH['duels_tree']:
         return
     old, new = _PUSH['state'] or {}, {}
     clean = True
-    for name, tree in (gh_dir('duels')[1] if 'duels' in folders else {}).items():
-        m = DUEL_NAME.fullmatch(name)
+    found = [(kind, name, tree) for kind in ('duels', 'parties') if kind in folders for name, tree in gh_dir(kind)[1].items()]
+    for kind, name, tree in found:
+        m = (DUEL_NAME if kind == 'duels' else PARTY_NAME).fullmatch(name)
         if not m:
             continue
-        was = old.get(name)
+        key = kind + '/' + name
+        was = old.get(key)
         if was and was['tree'] == tree:
-            new[name] = was
+            new[key] = was
             continue
         try:
-            now = push_duel(name, m.group(1), m.group(2), tree, was, first)
+            now = push_duel(kind, name, [who for who in m.groups()[:-1] if who], tree, was, first)
         except GitHubError:
             clean = False                       # GitHub got in the way: this 1v1 is looked at again next round
             if was:
-                new[name] = was
+                new[key] = was
             continue
         except Exception as e:  # noqa: BLE001 - one odd 1v1 in the library never stops the others
             log('a 1v1 could not be read:', type(e).__name__)
             now = {'tree': tree, 'files': {}, 'invite': {}, 'ready': {}}
         if now:
-            new[name] = now
+            new[key] = now
     cut = time.time() - 600
     for key in [k for k, at in _PUSH['said'].items() if at < cut]:
         del _PUSH['said'][key]
     _PUSH['invited'] = {who: [t for t in times if t > time.time() - 60] for who, times in _PUSH.get('invited', {}).items()}
-    _PUSH.update(state=new, duels_tree=folders.get('duels') if clean else None)
+    _PUSH.update(state=new, duels_tree=trees if clean else None)
     if not clean:
         _BOX['etag'] = None                     # looked at again on the next round, changed or not
 
@@ -1835,7 +2118,8 @@ def check_challenges(folders: dict):
     if known is not None and tree == _PUSH.get('chals_tree'):
         return
     now, whole = set(), True
-    for name in (gh_dir('challenges')[1] if tree else {}):
+    dirs = gh_dir('challenges')[1] if tree else {}
+    for name in dirs:
         m = DUEL_NAME.fullmatch(name)
         if not m:
             continue
@@ -1857,35 +2141,69 @@ def check_challenges(folders: dict):
         if len([t for t in times if t > time.time() - 60]) >= INVITES_A_MINUTE:
             continue
         times.append(time.time())
-        level, _, fast = str(doc.get('key', '')).partition('@')
-        score = doc.get('score')
-        beat = f' to beat {int(score):,}' if isinstance(score, (int, float)) and 0 < score <= 5e7 else ''
-        push_to(to, f"{str(doc.get('fromName') or frm)[:24]} challenged you{beat}",
-                str(doc.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(level, '') + (' 1.5x' if fast == '1.5' else ''), 'challenge-' + name)
+        push_to(to, f"{shown_name(frm, to, doc.get('fromName'))} challenged you", '', 'challenge-' + name)
+    whole = check_full(dirs.get('full'), known is None) and whole
     _PUSH.update(chals=now, chals_tree=tree if whole else '?')
     if not whole:
         _BOX['etag'] = None
 
 
-def push_duel(name: str, frm: str, to: str, tree: str, was, first: bool):
-    """Looks at one 1v1 that changed and tells the phones. Returns what is now known of it (None: not a 1v1 yet)."""
-    files = gh_dir('duels/' + name)[0]
+def check_full(tree, first: bool) -> bool:
+    """Challenges that found their player's inbox full (challenges/full/<from>.<to>.json): that player is told who tried. False: look again."""
+    if tree == _PUSH.get('full_tree'):
+        return True
+    old = _PUSH.get('full') or {}
+    files = gh_dir('challenges/full')[0] if tree else {}
+    whole = True
+    for name, sha in files.items():
+        m = FULL_NAME.fullmatch(name)
+        if first or not m or old.get(name) == sha:
+            continue
+        frm, to = m.group(1), m.group(2)
+        if time.time() - _PUSH['said'].get(('full', name), 0) < FULL_AGAIN:
+            continue
+        try:
+            doc = gh_read('challenges/full/' + name)[0]
+        except GitHubError:
+            files[name] = old.get(name)         # looked at again on the next round
+            whole = False
+            continue
+        doc = doc if isinstance(doc, dict) else {}
+        _PUSH['said'][('full', name)] = time.time()
+        push_to(to, 'Your challenge inbox is full',
+                f"{shown_name(frm, to, doc.get('fromName'))} tried to challenge you", 'full-' + frm)
+    _PUSH.update(full=files, full_tree=tree if whole else '?')
+    return whole
+
+
+def push_duel(kind: str, name: str, seats: list, tree: str, was, first: bool):
+    """Looks at one 1v1 ([kind] 'duels') or 1v1v1 ('parties') that changed and tells the phones. [seats]: who sent it, then who is invited.
+    Returns what is now known of it (None: not a match yet)."""
+    path = kind + '/' + name
+    files = gh_dir(path)[0]
     if 'invite.json' not in files:
         return None
     now = {'tree': tree, 'files': files, 'invite': (was or {}).get('invite'), 'ready': dict((was or {}).get('ready', {}))}
     if not isinstance(now['invite'], dict):
-        doc = gh_read(f'duels/{name}/invite.json')[0]
+        doc = gh_read(path + '/invite.json')[0]
         now['invite'] = doc if isinstance(doc, dict) else {}
     inv = now['invite']
-    song = str(inv.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(str(inv.get('key', '')).split('@')[0], '')
-    mode = {'battle': 'Battle 1v1', 'climb': 'Speed Climb 1v1'}.get(str(inv.get('mode')), '1v1')
-    names = {frm: str(inv.get('fromName') or frm)[:24], to: str(inv.get('toName') or to)[:24]}
+    frm, tos = seats[0], seats[1:]
+    mode = {'battle': 'Battle ', 'climb': 'Speed Climb '}.get(str(inv.get('mode')), '') + ('Free-For-All' if kind == 'parties' else '1v1')
+
+    def called(who, viewer):                    # in a 1v1v1 each player has their own names for the others
+        if kind == 'parties':
+            names = inv.get('names') if isinstance(inv.get('names'), dict) else {}
+            own = names.get(viewer) if isinstance(names.get(viewer), dict) else {}
+            return shown_name(who, viewer, own.get(who))
+        return shown_name(who, viewer, inv.get('fromName' if who == frm else 'toName'))
+
     became = []
-    for who in (frm, to):
+    for who in seats:
         sha = files.get(who + '.json')
         if sha == (was or {}).get('files', {}).get(who + '.json'):
             continue
-        doc = gh_read(f'duels/{name}/{who}.json')[0] if sha else None
+        doc = gh_read(f'{path}/{who}.json')[0] if sha else None
         ready = bool(isinstance(doc, dict) and doc.get('ready'))
         if ready and not now['ready'].get(who):
             became.append(who)
@@ -1893,19 +2211,127 @@ def push_duel(name: str, frm: str, to: str, tree: str, was, first: bool):
     if first:
         return now
     if _PUSH['state'] is not None:
-        _PUSH['state'][name] = now              # remembered before anything is sent, so nothing is ever sent twice
+        _PUSH['state'][path] = now              # remembered before anything is sent, so nothing is ever sent twice
     if not was:
-        times = _PUSH.setdefault('invited', {}).setdefault(to, [])
-        if len([t for t in times if t > time.time() - 60]) < INVITES_A_MINUTE:
-            times.append(time.time())
-            push_to(to, f'{names[frm]} invited you to a {mode}', song, 'duel-' + name)
+        for to in tos:
+            times = _PUSH.setdefault('invited', {}).setdefault(to, [])
+            if len([t for t in times if t > time.time() - 60]) < INVITES_A_MINUTE:
+                times.append(time.time())
+                push_to(to, f'{called(frm, to)} invited you to a {mode}', '', 'duel-' + name)
     for who in became:
-        other = to if who == frm else frm
-        if now['ready'].get(other) or time.time() - _PUSH['said'].get((name, who), 0) < READY_AGAIN:
-            continue                            # they are both there already, or it was said a moment ago
+        others = [o for o in seats if o != who and not now['ready'].get(o)]
+        if not others or time.time() - _PUSH['said'].get((name, who), 0) < READY_AGAIN:
+            continue                            # they are all there already, or it was said a moment ago
         _PUSH['said'][(name, who)] = time.time()
-        push_to(other, f'{names[who]} is ready for your {mode}', song + '. Open Cobra Keys and ready up.', 'duel-' + name)
+        for other in others:
+            push_to(other, f'{called(who, other)} is ready for your {mode}', '', 'duel-' + name)
     return now
+
+
+# Players without a phone. Twice a day, at times that differ from day to day, each of them has the game open for an hour:
+# their mark is kept in the library just as a phone keeps its own (see hereBeat in the web app). They never join a match,
+# and are never there while both players of REGULAR_SHY are: they leave when the second one comes, and come back once that has been over for a while.
+REGULARS = ('clyde', 'jason')
+REGULAR_FOR = 60 * 60                       # how long a visit lasts
+REGULAR_HOURS = (9.5, 23.0)                 # a visit begins between these hours of the PC's own clock
+REGULAR_APART = 3 * 3600                    # and the two of a day begin at least this far apart
+REGULAR_BEAT = 120                          # as often as a phone renews its mark
+REGULAR_SHY = ('cobra', 'puffy')
+REGULAR_AFTER = 5 * 60                      # how long after those two were last there together
+MARK_GONE = 5 * 60                          # a mark older than this counts as gone, on the phones too
+
+
+def visits(who: str, day: datetime.date) -> list:
+    """When a day's two visits begin. Always the same for the same day, so a restart in between changes nothing."""
+    dice = random.Random(f'{who} {day.isoformat()}')
+    first, last = (int(h * 3600) for h in REGULAR_HOURS)
+    a = dice.randint(first, last - REGULAR_APART)
+    b = dice.randint(a + REGULAR_APART, last)
+    midnight = datetime.datetime.combine(day, datetime.time())
+    return [(midnight + datetime.timedelta(seconds=x)).timestamp() for x in (a, b)]
+
+
+def visiting(who: str, now: float) -> bool:
+    day = datetime.datetime.fromtimestamp(now).date()
+    return any(at <= now < at + REGULAR_FOR for at in visits(who, day))
+
+
+def regular_mark(who: str):
+    """Puts up a player's mark, or renews it."""
+    _, _, tree = gh('POST', '/git/trees', {'tree': [{'path': 'online', 'mode': '100644', 'type': 'blob', 'content': '.'}]})
+    status, _, note = gh('POST', '/git/commits', {'message': 'online', 'tree': tree['sha'], 'parents': []})
+    if status != 201:
+        return False
+    status, _, _ = gh('PATCH', '/git/refs/heads/online/' + who, {'sha': note['sha'], 'force': True})
+    if status in (404, 409, 422):
+        status, _, _ = gh('POST', '/git/refs', {'ref': 'refs/heads/online/' + who, 'sha': note['sha']})
+    return status in (200, 201)
+
+
+HUB = None                              # the running hub, or None (see "the hub" below)
+_REGULARS_WAKE = threading.Event()      # one of REGULAR_SHY came or went on the hub: looked at now
+
+
+def both_there(seen: dict, now: float) -> bool:
+    """Whether everyone of REGULAR_SHY has the game open: on the hub, or by a mark at GitHub (a phone on the hub may keep none). [seen] keeps what GitHub said, so asking again costs nothing while nothing changes.
+    Raises when it cannot be told."""
+    away = [who for who in REGULAR_SHY if not (HUB and HUB.has(who))]
+    if not away:
+        return True
+    status, headers, doc = gh('GET', '/git/matching-refs/heads/online/', etag=seen.get('etag'))
+    if status == 200 and isinstance(doc, list):
+        seen['etag'] = headers.get('etag') or headers.get('ETag')
+        seen['marks'] = {str(r.get('ref'))[len('refs/heads/online/'):]: str(r['object']['sha']) for r in doc}
+    elif status != 304:
+        raise GitHubError('The online marks could not be read.')
+    for who in away:
+        sha = seen['marks'].get(who)
+        if not sha:
+            return False
+        dates = seen.setdefault('dates', {})
+        if sha not in dates:
+            _, _, note = gh('GET', '/git/commits/' + sha)
+            made = datetime.datetime.strptime(note['committer']['date'], '%Y-%m-%dT%H:%M:%SZ')
+            if len(dates) > 200:
+                dates.clear()
+            dates[sha] = made.replace(tzinfo=datetime.timezone.utc).timestamp()
+        if now - dates[sha] >= MARK_GONE:
+            return False
+    return True
+
+
+def regulars_step(on: dict, seen: dict, now: float):
+    """[on]: player -> when their mark was last renewed. A mark a stopped helper left behind goes out by itself after five minutes."""
+    due = [who for who in REGULARS if visiting(who, now)]
+    if due and both_there(seen, now):
+        seen['both'] = now
+    if now - max(seen.get('both', 0), HUB.both_at if HUB else 0) < REGULAR_AFTER:
+        due = []
+    try:
+        for who in REGULARS:
+            if who in due:
+                if now - on.get(who, 0) >= REGULAR_BEAT - 5:
+                    on[who] = now               # an attempt counts, so trouble does not make it ask again and again
+                    regular_mark(who)
+            elif who in on:
+                gh('DELETE', '/git/refs/heads/online/' + who)
+                on.pop(who)
+    finally:
+        if HUB:                                 # phones on the hub do not look at the marks
+            HUB.guests = {who: at for who, at in on.items() if who in due}
+            HUB.soon(HUB.tell_who)
+
+
+def regulars():
+    on, seen = {}, {}
+    while True:
+        try:
+            if library_config()[1] and (_LEFT['share'] >= 0.2 or time.time() >= _LEFT['reset']):
+                regulars_step(on, seen, time.time())
+        except Exception as e:  # noqa: BLE001 - tried again in a moment
+            log('online marks:', type(e).__name__)
+        _REGULARS_WAKE.wait(5)
+        _REGULARS_WAKE.clear()
 
 
 def mailbox():
@@ -1914,6 +2340,499 @@ def mailbox():
         wait = check_mailbox()
         _WAKE.wait(wait)
         _WAKE.clear()
+
+
+# ------------------------------------------------------------------ the hub
+#
+# Phones with the game open can keep a line to this PC, so they hear at once what they would otherwise have to
+# keep asking GitHub for: "you were invited", "someone is ready", "something in the library changed", and who is
+# online. Nothing else goes through it, and none of it is taken at its word: a message only makes a phone look in
+# the library, which stays the one place where an invite is. Without the hub everything works as it always did.
+#
+# It listens on this PC alone, on a port of its own. The owner opens it to the internet with Tailscale Funnel:
+#     tailscale funnel --bg --https=8443 http://127.0.0.1:47717          (open)
+#     tailscale funnel --https=8443 off                                  (close)
+# This program never runs either: it only asks "tailscale funnel status", and puts the address in the library
+# (push/hub.json) while the way is open. Anyone on the internet can then knock, so whoever does not prove within
+# seconds that they have the game's key is sent away. The key itself is never sent: the hub gives a number used
+# once, and the phone answers with an HMAC made from it and the key. Keys and internet addresses are never logged.
+# Everyone has the same key, so the hub knows that a player is one of the group, and takes their word for which one.
+
+HUB_ON = True               # False: no hub at all. The web app has the same switch
+HUB_PORT = int(os.environ.get('COBRA_HUB_PORT') or 47717)
+HUB_FUNNEL = 8443           # the port Funnel is asked for. 443 may be in use by something else on this PC, and is left alone
+HUB_FILE = 'push/hub.json'
+HUB_ORIGINS = [PUSH_SITE]
+HUB_MESSAGE = 512           # bytes: the longest a message may be
+HUB_PHONES = 60             # phones at once, all together
+HUB_SAME = 5                # and for one player
+HUB_KNOCKING = 20           # connections that have not logged in yet, all together
+HUB_KNOCKING_ONE = 4        # and from one address
+HUB_TRIES = 20              # logins from one address in a minute that came to nothing, before it is sent away unheard
+HUB_LOGIN = 6               # seconds to log in
+HUB_IDLE = 40               # seconds without a word (a phone says something every eight)
+HUB_BURST, HUB_RATE = 30, 2     # messages one phone may send at once, and a second after that
+HUB_ALL_BURST, HUB_ALL_RATE = 200, 40     # the same for everyone together
+HUB_LOOK = 5                # seconds between looks at the online marks of phones that are not on the hub
+
+
+class Bucket:
+    """Allows so many at once and so many a second after that."""
+
+    def __init__(self, burst: float, rate: float):
+        self.most, self.rate, self.left, self.at = burst, rate, burst, time.monotonic()
+
+    def take(self) -> bool:
+        now = time.monotonic()
+        self.left, self.at = min(self.most, self.left + (now - self.at) * self.rate), now
+        if self.left < 1:
+            return False
+        self.left -= 1
+        return True
+
+
+def hub_proof(key: str, side: str, first: str, second: str, who: str) -> str:
+    """What shows that one has the key, without showing the key. [side]: 'phone' or 'hub', so neither can be sent the other's back."""
+    return hmac.new(key.encode(), f'cobra-hub-1|{side}|{first}|{second}|{who}'.encode(), hashlib.sha256).hexdigest()
+
+
+def hub_message(text):
+    """A message from a phone as a dict when it is exactly one of the known kinds, else None."""
+    if not isinstance(text, str) or len(text) > HUB_MESSAGE:
+        return None
+    try:
+        doc = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    word = lambda k, shape: isinstance(doc.get(k), str) and re.fullmatch(shape, doc[k])
+    mark = type(doc.get('m')) is int and doc['m'] in (0, 1)
+    kind, keys = doc.get('t'), set(doc)
+    if kind == 'login':
+        good = keys == {'t', 'who', 'c', 'mac', 'm'} and word('who', PLAYER) and word('c', r'[0-9a-f]{32}') and word('mac', r'[0-9a-f]{64}') and mark
+    elif kind == 'ping':
+        good = keys == {'t', 'm'} and mark
+    elif kind == 'news' and doc.get('k') == 'lib':
+        good = keys == {'t', 'k'}
+    elif kind == 'news' and doc.get('k') in ('invite', 'ready'):
+        good = keys == {'t', 'k', 'd'} and bool(hub_seats(doc['d']))
+    else:
+        good = False
+    return doc if good else None
+
+
+def hub_seats(folder) -> list:
+    """The players of a match, from the name of its folder in the library."""
+    kind, _, name = folder.partition('/') if isinstance(folder, str) else ('', '', '')
+    shape = {'duels': DUEL_NAME, 'parties': PARTY_NAME}.get(kind)
+    m = shape.fullmatch(name) if shape else None
+    return [who for who in m.groups()[:-1] if who] if m else []
+
+
+class Hub:
+    """The listener. Everything about its phones happens in its own thread; the rest of the program talks to it through
+    changed(), online() and heard_since()."""
+
+    def __init__(self, port: int = 0):
+        self.port, self.loop, self.up, self.stop = port, None, False, None
+        self.phones = {}            # connection -> {'who', 'm': it keeps a mark at GitHub as well, 'bucket'}
+        self.knocking = {}          # connection -> the address it came from, unreadable
+        self.tries, self.salt = {}, secrets.token_bytes(16)
+        self.all = Bucket(HUB_ALL_BURST, HUB_ALL_RATE)
+        self.heard, self.left = {}, {}      # player -> when they last said something, and when they left
+        self.marks, self.marks_at = {}, 0   # player -> when their mark at GitHub was made, and when that was last looked at
+        self.guests, self.both_at = {}, 0   # REGULARS who are there -> when that was last renewed; and when REGULAR_SHY were last there together
+        self.refused = self.woke = 0
+        self.said = None
+
+    # -- asked by the rest of the program
+    def online(self, who: str) -> bool:
+        """Whether a phone of this player has the game open, and said something in the last seconds."""
+        return any(p['who'] == who for p in list(self.phones.values())) and time.time() - self.heard.get(who, 0) < 20
+
+    def has(self, who: str) -> bool:
+        return any(p['who'] == who for p in list(self.phones.values()))
+
+    def heard_since(self, who: str, when: float) -> bool:
+        return self.heard.get(who, 0) > when
+
+    def changed(self):
+        """Something in the library changed: every phone is told."""
+        self.soon(lambda: self.tell(list(self.phones), {'t': 'news', 'k': 'lib'}))
+
+    def soon(self, what):
+        try:
+            if self.up:
+                self.loop.call_soon_threadsafe(what)
+        except RuntimeError:            # it stopped this moment
+            pass
+
+    # -- in its own thread
+    def tell(self, phones, doc):
+        from websockets.asyncio.server import broadcast
+        if phones:
+            broadcast(phones, json.dumps(doc, separators=(',', ':')))
+
+    def fresh(self) -> bool:
+        """Whether this PC would notice a change in the library within seconds. Only then may phones look less often themselves."""
+        return bool(LIBRARY['ok']) and time.time() - (LIBRARY['at'] or 0) < 15
+
+    def far(self):
+        """Players with the game open whose phone is not on the hub, by their marks at GitHub. None: it is not known just now."""
+        if time.time() - self.marks_at > 30:
+            return None
+        own = {}
+        for p in self.phones.values():
+            own[p['who']] = own.get(p['who'], 0) or p['m']
+        return sorted(who for who, at in list(self.marks.items())
+                      if who not in REGULARS and self.by_mark(who) and not own.get(who))       # (those need nobody's mark)
+
+    def by_mark(self, who: str) -> bool:
+        at = self.marks.get(who, 0)
+        return time.time() - at < MARK_GONE and at > self.left.get(who, 0)
+
+    def who_message(self) -> dict:
+        now = time.time()
+        if all(self.has(who) or self.by_mark(who) for who in REGULAR_SHY):
+            self.both_at = now                  # the same message that says the second one came takes the others off
+        there = {who for who, at in list(self.guests.items()) if now - at < MARK_GONE and now - self.both_at >= REGULAR_AFTER}
+        return {'t': 'on', 'who': sorted({p['who'] for p in self.phones.values()} | there), 'far': self.far()}
+
+    def tell_who(self):
+        """Tells the phones who is online, when that changed."""
+        doc = self.who_message()
+        if doc != self.said:
+            self.said = doc
+            self.tell(list(self.phones), doc)
+
+    def source(self, request) -> str:
+        """Where a connection comes from, only to tell a flood from the rest. Kept in memory, and unreadable."""
+        import ipaddress
+        text = ','.join(request.headers.get_all('X-Forwarded-For')).split(',')[-1].strip()       # Funnel fills this in
+        try:
+            ip = ipaddress.ip_address(text)
+            text = str(ipaddress.ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
+        except ValueError:
+            text = 'here'
+        return hmac.new(self.salt, text.encode(), hashlib.sha256).hexdigest()[:16]
+
+    def knock(self, ws, request):
+        """Before a connection is even made: is there room, and does it come from a page of the game?"""
+        if request.path != '/':
+            return ws.respond(404, '')
+        if request.headers.get_all('Origin') not in [[o] for o in HUB_ORIGINS]:
+            return ws.respond(403, '')
+        src, now = self.source(request), time.monotonic()
+        for key in [k for k, times in self.tries.items() if not times or times[-1] < now - 60]:
+            del self.tries[key]
+        for other in [w for w, (_, at) in self.knocking.items() if w.state.name == 'CLOSED' or at < now - 2 * HUB_LOGIN - 2]:
+            del self.knocking[other]            # broke off before it got as far as logging in
+        times = self.tries[src] = [t for t in self.tries.get(src, []) if t > now - 60]
+        if len(times) >= HUB_TRIES:
+            return ws.respond(429, '')
+        waiting = [where for where, _ in self.knocking.values()]
+        if len(self.phones) + len(waiting) >= HUB_PHONES + HUB_KNOCKING or len(waiting) >= HUB_KNOCKING or waiting.count(src) >= HUB_KNOCKING_ONE or len(self.tries) > 2000:
+            return ws.respond(503, '')
+        times.append(now)                   # taken back when the login is good
+        self.knocking[ws] = (src, now)
+        return None
+
+    async def login(self, ws):
+        """The player's name when they have the key. Only one try for each connection, and its number is never used again."""
+        first = secrets.token_hex(16)
+        await ws.send(json.dumps({'t': 'hello', 'v': 1, 'n': first}))
+        doc = hub_message(await ws.recv())
+        key = library_config()[1]
+        if not doc or doc['t'] != 'login' or not key:
+            return None
+        if not hmac.compare_digest(doc['mac'], hub_proof(key, 'phone', first, doc['c'], doc['who'])):
+            return None
+        times = self.tries.get(self.knocking.get(ws, ('',))[0])
+        if times:
+            times.pop()
+        await ws.send(json.dumps({'t': 'ok', 'mac': hub_proof(key, 'hub', doc['c'], first, doc['who']), 'fresh': self.fresh()}))
+        return doc
+
+    async def phone(self, ws):
+        import asyncio
+        try:
+            try:
+                doc = await asyncio.wait_for(self.login(ws), HUB_LOGIN)
+            finally:
+                self.knocking.pop(ws, None)
+            if not doc:
+                self.refused += 1
+                return await ws.close(4003, 'no')
+            who = doc['who']
+            if len(self.phones) >= HUB_PHONES:
+                return await ws.close(4009, 'full')
+            same = [w for w, p in self.phones.items() if p['who'] == who]
+            if len(same) >= HUB_SAME:
+                return await ws.close(4009, 'full')
+            me = self.phones[ws] = {'who': who, 'm': doc['m'], 'bucket': Bucket(HUB_BURST, HUB_RATE)}
+            self.heard[who] = time.time()
+            self.tell([ws], self.who_message())
+            self.tell_who()
+            if who in REGULAR_SHY:
+                _REGULARS_WAKE.set()
+            while True:
+                text = await asyncio.wait_for(ws.recv(), HUB_IDLE)
+                doc = hub_message(text)
+                if not doc or doc['t'] == 'login':
+                    return await ws.close(1008, 'not understood')
+                if not me['bucket'].take():
+                    return await ws.close(1008, 'too much')
+                self.heard[who] = time.time()
+                if not self.all.take():
+                    continue
+                if doc['t'] == 'ping':
+                    me['m'] = doc['m']
+                    self.tell([ws], {'t': 'pong', 'fresh': self.fresh()})
+                    continue
+                if doc['k'] != 'lib':
+                    seats = hub_seats(doc['d'])
+                    if who not in seats:
+                        return await ws.close(1008, 'not understood')
+                    self.tell([w for w, p in self.phones.items() if w is not ws and p['who'] in seats], doc)
+                self.wake()
+        except (asyncio.TimeoutError, TimeoutError):
+            await ws.close(1008, 'too slow')
+        except Exception as e:  # noqa: BLE001 - the line broke, or one odd phone: never the others' trouble
+            if type(e).__name__ == 'ConnectionClosedOK' and ws in self.phones:
+                self.heard[self.phones[ws]['who']] = time.time()       # left the usual way
+        finally:
+            gone = self.phones.pop(ws, None)
+            if gone:
+                self.left[gone['who']] = time.time()
+                for known in (self.left, self.heard):
+                    for old in sorted(known, key=known.get)[:-200]:
+                        del known[old]
+                self.tell_who()
+
+    def wake(self):
+        """This PC looks in the library now, so notifications go out at once. Not while GitHub asked it to wait."""
+        if LIBRARY['ok'] and time.monotonic() - self.woke > 0.3:
+            self.woke = time.monotonic()
+            _WAKE.set()
+
+    async def serve(self):
+        import asyncio
+        import logging
+        from websockets.asyncio.server import serve
+        quiet = logging.getLogger('cobra-hub')      # the library would write down addresses
+        quiet.addHandler(logging.NullHandler())
+        quiet.propagate = False
+        quiet.setLevel(logging.CRITICAL + 1)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if os.name == 'nt' and hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind(('127.0.0.1', self.port))         # this PC alone
+        except OSError:
+            sock.close()
+            raise
+        self.port, self.loop, self.stop = sock.getsockname()[1], asyncio.get_running_loop(), asyncio.Event()
+        async with serve(self.phone, sock=sock, process_request=self.knock, origins=HUB_ORIGINS, max_size=HUB_MESSAGE, max_queue=8,
+                         compression=None, open_timeout=HUB_LOGIN, ping_interval=None, close_timeout=2, server_header=None, logger=quiet):
+            self.up = True
+            try:
+                while not self.stop.is_set():
+                    try:
+                        await asyncio.wait_for(self.stop.wait(), 2)
+                    except (asyncio.TimeoutError, TimeoutError):
+                        self.tell_who()             # marks grow old by themselves
+            finally:
+                self.up = False
+
+    def run(self):
+        """Keeps the hub going for as long as the helper runs."""
+        import asyncio
+        while True:
+            try:
+                asyncio.run(self.serve())
+                return
+            except Exception as e:  # noqa: BLE001 - the helper goes on without it
+                log('the hub could not run:', type(e).__name__)
+            self.phones.clear()
+            self.knocking.clear()
+            time.sleep(30)
+
+    def look_marks(self, know: dict):
+        """Who has the game open without being on the hub: phones with an older version, or that cannot reach it. Costs nothing while nothing changes."""
+        status, headers, doc = gh('GET', '/git/matching-refs/heads/online/', etag=know.get('etag'))
+        if status == 200 and isinstance(doc, list):
+            marks, dates = {}, {}
+            for ref in doc[:60]:
+                name, sha = str(ref.get('ref'))[len('refs/heads/online/'):], str((ref.get('object') or {}).get('sha'))
+                if not PLAYER.fullmatch(name) or not re.fullmatch(r'[0-9a-f]{40,64}', sha):
+                    continue
+                at = know.get('dates', {}).get(sha)
+                if at is None:
+                    if any(p['who'] == name and p['m'] for p in list(self.phones.values())):
+                        at = time.time()        # its own phone is on the hub and says it keeps this mark: no need to ask
+                    else:
+                        _, head, note = gh('GET', '/git/commits/' + sha)
+                        at = mark_date(note, head)
+                marks[name] = dates[sha] = at
+            know.update(etag=headers.get('etag'), dates=dates)
+            self.marks = marks
+        if status in (200, 304):
+            self.marks_at = time.time()
+        self.soon(self.tell_who)
+
+    def watch_marks(self):
+        know = {}
+        while True:
+            wait = HUB_LOOK
+            try:
+                if self.phones:
+                    self.look_marks(know)
+            except GitHubError as e:
+                know.clear()
+                wait = max(e.wait, 30)
+            except Exception as e:  # noqa: BLE001
+                know.clear()
+                log('the online marks could not be read:', type(e).__name__)
+                wait = 30
+            time.sleep(wait)
+
+
+HUB_STATE = {'words': 'Off.', 'open': False}
+
+
+def mark_date(note, headers) -> float:
+    """When a mark was made, by this PC's clock."""
+    made = datetime.datetime.strptime(note['committer']['date'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc).timestamp()
+    try:
+        return made + time.time() - email.utils.parsedate_to_datetime(headers.get('date') or headers.get('Date')).timestamp()
+    except (TypeError, ValueError, AttributeError):
+        return made
+
+
+def tailscale_exe():
+    """The tailscale program, or None."""
+    at = shutil.which('tailscale')
+    if not at and os.name == 'nt':
+        at = os.path.join(os.environ.get('ProgramFiles') or r'C:\Program Files', 'Tailscale', 'tailscale.exe')
+    return at if at and os.path.isfile(at) else None
+
+
+HUB_HOST = re.compile(r'[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,4}\.ts\.net')
+
+
+def hub_target(url, port: int) -> bool:
+    return re.fullmatch(r'(?:http://)?(?:127\.0\.0\.1|localhost):' + str(port) + '/?', str(url)) is not None
+
+
+def funnel_json(doc, port: int) -> str:
+    """The name this PC has on the internet when Funnel brings port 8443 to the hub, else ''. From "tailscale funnel status --json"."""
+    if not isinstance(doc, dict):
+        return ''
+    more = doc.get('Foreground')
+    for part in [doc, *(more.values() if isinstance(more, dict) else [])]:
+        web, allowed = (part.get('Web') or {}, part.get('AllowFunnel') or {}) if isinstance(part, dict) else ({}, {})
+        for at, site in web.items():
+            host, _, on = str(at).lower().rpartition(':')
+            root = ((site or {}).get('Handlers') or {}).get('/') or {}
+            if on == str(HUB_FUNNEL) and allowed.get(at) is True and HUB_HOST.fullmatch(host) and hub_target(root.get('Proxy'), port):
+                return host
+    return ''
+
+
+def funnel_text(text: str, port: int) -> str:
+    """The same from the words of "tailscale funnel status", for a version without --json."""
+    host = ''
+    for line in str(text).splitlines():
+        m = re.match(r'\s*https://([^\s/:]+)(?::(\d+))?/?\s*\((.*)\)', line)
+        if m:
+            host = m.group(1).lower() if m.group(2) == str(HUB_FUNNEL) and m.group(3).strip().lower() == 'funnel on' and HUB_HOST.fullmatch(m.group(1).lower()) else ''
+            continue
+        m = re.match(r'\s*\|--\s+/\s+proxy\s+(\S+)', line)
+        if m and host and hub_target(m.group(1), port):
+            return host
+    return ''
+
+
+def ask_funnel(port: int):
+    """Only asks Tailscale how things stand; nothing here changes anything. The name, '' when the way is closed, None when it cannot be told."""
+    exe = tailscale_exe()
+    if not exe:
+        return ''
+    for more in (['--json'], []):
+        try:
+            r = subprocess.run([exe, 'funnel', 'status', *more], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15,
+                               stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode:
+            continue
+        if not more:
+            return funnel_text(r.stdout, port)
+        try:
+            return funnel_json(json.loads(r.stdout or '{}'), port)
+        except ValueError:
+            continue
+    return None
+
+
+def publish_hub(host: str):
+    """Puts the hub's address in the private library, or takes it away when there is none."""
+    doc, sha = gh_read(HUB_FILE)
+    if host:
+        want = {'v': 1, 'host': host, 'port': HUB_FUNNEL}
+        if doc != want:
+            gh_write(HUB_FILE, json.dumps(want).encode(), 'Cobra Keys: the hub is open', replace=True, sha=sha)
+    elif sha:
+        gh_delete(HUB_FILE, sha, 'Cobra Keys: the hub is closed')
+
+
+def keep_hub():
+    """Starts the hub, and keeps its address in the library right."""
+    global HUB
+    why = '' if HUB_ON else 'Switched off.'
+    if not why:
+        try:
+            import websockets.asyncio.server  # noqa: F401
+        except Exception:  # noqa: BLE001 - not installed, or too old
+            why = 'Not installed. Run the installer again to get it.'
+    if not why:
+        HUB = Hub(HUB_PORT)
+        threading.Thread(target=HUB.run, daemon=True).start()
+        threading.Thread(target=HUB.watch_marks, daemon=True).start()
+        time.sleep(2)
+    known, unsure = None, 0             # what the library says now: not known yet
+    while True:
+        host = ''
+        if not why and HUB.up:
+            host = ask_funnel(HUB.port)
+            unsure = unsure + 1 if host is None else 0
+            if host is None:            # Tailscale did not answer: a moment's trouble does not send the phones away
+                host = known if known and unsure < 4 else ''
+        HUB_STATE.update(open=bool(host), words=why or ('It could not start: its port is in use.' if not HUB.up else 'Open for phones.' if host
+                                                        else 'Running, but not open to the internet, so phones use GitHub as before.'))
+        if host != known and library_config()[1]:
+            try:
+                publish_hub(host)
+                if known is not None or host:
+                    log('the hub is', 'open for phones' if host else 'closed')
+                known = host
+            except GitHubError:
+                pass                    # tried again on the next round
+            except Exception as e:  # noqa: BLE001
+                log('the hub address could not be saved:', type(e).__name__)
+        time.sleep(30)
+
+
+def hub_line() -> str:
+    """How the hub stands, for the status page."""
+    if HUB is None or not HUB.up or not HUB_STATE['open']:
+        return HUB_STATE['words']
+    n = len(HUB.phones)
+    return f"{HUB_STATE['words']} {n} phone{'' if n == 1 else 's'} connected." + (
+        ' Turned away because their key is not the one of this PC: ' + str(HUB.refused) + '.' if HUB.refused else '')
 
 
 # ------------------------------------------------------------------ talking to the phone
@@ -1931,7 +2850,8 @@ input,button{font:inherit;border-radius:8px;border:1px solid #2a3a31;background:
 placeholder="Paste a GitHub token here"> <button>Save</button></form>
 <small>The token lets this PC put songs in your private library. Make one on GitHub: Settings &gt; Developer settings &gt;
 Fine-grained tokens, for that one repository only, with the permission "Contents: Read and write".
-Saving an empty box forgets the token.</small></div>%JOBS%
+Saving an empty box forgets the token.</small></div>
+<div class=card><small>Hub for phones</small><br>%HUB%</div>%JOBS%
 <p><small>Leave this program running. The game works from anywhere.</small></p>
 <script>setInterval(function(){var a=document.activeElement;if(!a||a.tagName!='INPUT')location.reload()},3000)</script>"""
 
@@ -2014,7 +2934,7 @@ class Handler(BaseHTTPRequestHandler):
             html = (PAGE.replace('%NAME%', esc(socket.gethostname()))
                     .replace('%DEVICE%', esc(device_guess()))
                     .replace('%NOTE%', f'<div class=card><b class=bad>{esc(note)}</b></div>' if note else '')
-                    .replace('%REPO%', esc(library_config()[0])).replace('%LIBRARY%', library_line())
+                    .replace('%REPO%', esc(library_config()[0])).replace('%LIBRARY%', library_line()).replace('%HUB%', esc(hub_line()))
                     .replace('%JOBS%', rows or '<div class=card><small>No songs asked for yet.</small></div>'))
             body = html.encode('utf-8')
             self.send_response(200)
@@ -2370,7 +3290,7 @@ class Window:
         """Fills in the window from how things stand now."""
         where = f'This PC: {socket.gethostname()}'
         self.where.configure(text=where + (f'  -  splitting runs on {self.device}' if self.device else ''))
-        self.repo.configure(text=f'Song library for the web game (GitHub: {library_config()[0]})')
+        self.repo.configure(text=f'Song library for the web game (GitHub: {library_config()[0]})\nHub for phones: {hub_line()}')
         words, good = library_words()
         self.library.configure(text=words, fg=GREEN if good else WHITE if good is None else ORANGE)
         text = job_lines()
@@ -2558,7 +3478,7 @@ def keep_ytdlp_fresh():
         if not os.path.isfile(uv):
             return
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-        r = subprocess.run([uv, 'pip', 'install', '--python', sys.executable, '-U', 'yt-dlp[default]'],
+        r = subprocess.run([uv, 'pip', 'install', '--python', sys.executable, '-U', 'yt-dlp[default,curl-cffi]'],
                            capture_output=True, stdin=subprocess.DEVNULL, creationflags=flags, timeout=600)
         log('yt-dlp update:', 'ok' if r.returncode == 0 else r.stderr.decode('utf-8', 'replace')[-200:])
         if r.returncode == 0:                   # a failed update is tried again the next time the helper starts
@@ -2641,6 +3561,8 @@ def main():
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=keep_ytdlp_fresh, daemon=True).start()
     threading.Thread(target=mailbox, daemon=True).start()
+    threading.Thread(target=keep_hub, daemon=True).start()
+    threading.Thread(target=regulars, daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log(f'Cobra Keys Forge is running. Status page: http://localhost:{PORT}')
     if show:

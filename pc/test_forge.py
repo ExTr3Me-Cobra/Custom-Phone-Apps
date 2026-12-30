@@ -5,6 +5,7 @@ Run: python -m pytest pc/test_forge.py   (needs numpy and ffmpeg; uses a stand-i
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -225,6 +226,11 @@ class Fakes:
     def look(self, video):
         return {'id': video, 'title': 'Never Gonna', 'channel': 'Rick', 'duration': 212, 'url': 'https://www.youtube.com/watch?v=' + video}
 
+    clip_seconds = 45
+
+    def look_clip(self, url):
+        return {'title': 'Big Tune', 'channel': 'Maker', 'duration': self.clip_seconds, 'url': url}
+
     def search(self, title, artist, seconds, say):
         if title in self.fail_titles:
             raise RuntimeError('No good match on YouTube for this song.')
@@ -235,7 +241,7 @@ class Fakes:
                     {'video': vid + '-live', 'title': title + ' (Live)', 'channel': artist, 'seconds': 250},
                     {'video': vid + '-vid', 'title': title + ' (Official Video)', 'channel': 'Vevo', 'seconds': None}]}
 
-    def download(self, url, folder, say, m4a=False):
+    def download(self, url, folder, say, m4a=False, clip=False):
         self.downloads.append((url, m4a))
         say('Downloading the song', 0.5)
         (folder / self.gives).write_bytes(self.sound.get(url, b'SOUND of ' + url.encode()))
@@ -271,7 +277,7 @@ def pc(tmp_path, monkeypatch):
 
     def no_network(*a, **k):
         raise AssertionError('a test tried to reach the network')
-    for name in ('spotify_get', 'search', 'look', 'download', 'github'):
+    for name in ('spotify_get', 'search', 'look', 'look_clip', 'download', 'github'):
         monkeypatch.setattr(forge, name, no_network)
     p = Pc(tmp_path)
     yield p
@@ -282,7 +288,7 @@ def pc(tmp_path, monkeypatch):
 @pytest.fixture
 def fakes(pc, monkeypatch):
     f = Fakes()
-    for name in ('look', 'search', 'download', 'run_ffmpeg', 'add_job', 'silent_share'):
+    for name in ('look', 'look_clip', 'search', 'download', 'run_ffmpeg', 'add_job', 'silent_share'):
         monkeypatch.setattr(forge, name, getattr(f, name))
     return f
 
@@ -454,6 +460,62 @@ def test_youtube_and_unknown_links(pc, monkeypatch):
     assert s == 400 and '10 minutes' in got['error']
 
 
+def test_clip_links():
+    plain = 'https://www.tiktok.com/@_/video/7106798200794926362'
+    for url in ('https://www.tiktok.com/@some.one_1/video/7106798200794926362?is_from_webapp=1&x=2', 'https://m.tiktok.com/v/7106798200794926362.html',
+                'https://tiktok.com/@a/photo/7106798200794926362', 'look at this https://www.tiktok.com/@a/video/7106798200794926362 wow'):
+        assert forge.link_clip(url) == plain, url
+    assert forge.link_clip('https://vm.tiktok.com/ZTR45GpSF/') == 'https://vm.tiktok.com/ZTR45GpSF'
+    assert forge.link_clip('https://www.tiktok.com/t/ZTRC5xgJp/?a=b') == 'https://www.tiktok.com/t/ZTRC5xgJp'
+    for url in ('https://www.tiktok.com/@someone', 'https://www.tiktok.com/@someone/live', 'https://www.tiktok.com/music/x-123456', 'https://tiktok.com.evil.com/@a/video/7106798200794926362',
+                'https://evil.com/@a/video/7106798200794926362', 'file://www.tiktok.com/@a/video/7106798200794926362', 'https://vm.tiktok.com/', 'hello'):
+        assert forge.link_clip(url) is None, url
+
+
+def test_clip_names():
+    assert forge.clip_name({'track': 'Big Fun', 'artists': ['A', 'B'], 'uploader': 'x'}) == ('Big Fun', 'A, B')
+    assert forge.clip_name({'track': 'original sound - x', 'title': 'So good #fyp  @bob', 'channel': 'Xavier'}) == ('So good', 'Xavier')
+    assert forge.clip_name({'title': 'TikTok video #123', 'uploader': 'x'}) == ('Clip by x', 'x')
+    assert forge.clip_name({}) == ('Clip', '')
+
+
+def test_a_clip_becomes_a_song(pc, fakes):
+    fakes.gives = 'song.mp4'
+    link = {'link': 'https://www.tiktok.com/@a/video/7106798200794926362', 'split': False}
+    for turn in range(2):               # the second time it is still here
+        job = pc.json('POST', '/jobs', pc.code, link)[1]['jobs'][0]
+        assert job['state'] == 'done' and job['song'] == 'song.m4a' and job['title'] == 'Big Tune' and job['artist'] == 'Maker' and job['seconds'] == 45
+        assert not job.get('video') and 'source' not in job and len(fakes.downloads) == 1
+
+
+@pytest.mark.parametrize('seconds,ok', [(300, True), (302, False)])
+def test_a_clip_has_a_longest_length(pc, fakes, seconds, ok):
+    fakes.clip_seconds = seconds
+    job = pc.json('POST', '/jobs', pc.code, {'link': 'https://vm.tiktok.com/ZTR45GpSF/'})[1]['jobs'][0] if ok else None
+    if not ok:
+        job = pc.json('POST', '/jobs', pc.code, {'link': 'https://vm.tiktok.com/ZTR45GpSF/', 'split': False})[1]['jobs'][0]
+        assert job['state'] == 'error' and job['error'] == 'That video is longer than 5 minutes.' and not fakes.downloads
+    else:
+        assert fakes.downloads
+
+
+@pytest.mark.parametrize('seconds,ok', [(7, False), (10, True), (None, True)])
+def test_a_clip_has_a_shortest_length(pc, fakes, seconds, ok):
+    fakes.clip_seconds = seconds
+    job = pc.json('POST', '/jobs', pc.code, {'link': 'https://vm.tiktok.com/ZTR45GpSF/', 'split': False})[1]['jobs'][0]
+    assert bool(fakes.downloads) is ok
+    if not ok:
+        assert job['state'] == 'error' and job['error'] == 'That video is shorter than 10 seconds.'
+
+
+def test_a_clip_that_fails_says_so_plainly(pc, fakes, monkeypatch):
+    def down(url):
+        raise RuntimeError('ERROR: [TikTok] 123: Your IP address is blocked')
+    monkeypatch.setattr(forge, 'look_clip', down)
+    job = pc.json('POST', '/jobs', pc.code, {'link': 'https://vm.tiktok.com/ZTR45GpSF/', 'split': False})[1]['jobs'][0]
+    assert job['state'] == 'error' and 'could not be fetched' in job['error'] and 'iktok' not in job['error'].lower()
+
+
 def test_the_web_gets_m4a_and_android_keeps_opus(pc, fakes):
     """YouTube handed over Opus: for the web game it is converted to AAC in .m4a; for Android it is left alone."""
     fakes.gives = 'song.webm'
@@ -530,6 +592,13 @@ class FakeGitHub:
                 if self.sha(data) == rest[len('/git/blobs/'):]:
                     return 200, {}, json.dumps({'encoding': 'base64', 'content': base64.encodebytes(data).decode()}).encode()
             return 404, {}, b'{"message": "Not Found"}'
+        if rest.startswith('/git/matching-refs/heads/online/') and method == 'GET':
+            who = rest.rsplit('/', 1)[1]
+            on = getattr(self, 'online', {})
+            return 200, {}, json.dumps([{'ref': 'refs/heads/online/' + w, 'object': {'sha': o[0]}} for w, o in on.items() if w.startswith(who)]).encode()
+        if rest.startswith('/git/commits/') and method == 'GET' and any(o[0] == rest.rsplit('/', 1)[1] for o in getattr(self, 'online', {}).values()):
+            at = next(o[1] for o in self.online.values() if o[0] == rest.rsplit('/', 1)[1])
+            return 200, {}, json.dumps({'committer': {'date': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(at))}}).encode()
         assert rest.startswith('/contents'), rest
         name = rest[len('/contents'):].split('?')[0].lstrip('/')
         deep = name + '/' if name else ''
@@ -789,6 +858,26 @@ def test_trouble_with_github_never_stops_the_helper(pc, fakes, hub):
     assert forge.LIBRARY['ok'] is True and hub.get('status/wait.json')['state'] == 'done' and 'requests/wait.json' not in hub.files
     # The token was never written to the log or shown on the page.
     assert TOKEN not in pc.log() and TOKEN[-12:] not in pc.log() and TOKEN not in pc.ask('GET', '/')[2].decode()
+
+
+def test_the_pc_looks_less_often_when_the_allowance_runs_low(pc, fakes, hub, monkeypatch):
+    """The phones use the same key. What is left of the hour is theirs first; once it is full again the PC is as quick as before."""
+    left, reset, limit = [5000], [time.time() + 900], '5000'
+
+    def answer(*a, **k):
+        status, headers, data = hub(*a, **k)
+        return status, {**headers, 'x-ratelimit-limit': limit, 'x-ratelimit-remaining': str(left[0]), 'x-ratelimit-reset': str(int(reset[0]))}, data
+    monkeypatch.setattr(forge, 'github', answer)
+    monkeypatch.setattr(forge, '_LEFT', {'share': 1.0, 'reset': 0.0})
+    waits = []
+    for n in (5000, 2100, 1900, 900, 400, 1):
+        left[0] = n
+        waits.append(forge.check_mailbox(threads=False) / forge.POLL_SECONDS)
+    assert waits == [1, 1, 3, 8, 20, 20]
+    reset[0] = time.time() - 1                                           # a new hour
+    assert forge.check_mailbox(threads=False) == forge.POLL_SECONDS
+    forge.note_left({}), forge.note_left({'x-ratelimit-limit': 'x', 'x-ratelimit-remaining': '1'})       # answers that say nothing change nothing
+    assert forge.pace() == forge.POLL_SECONDS
 
 
 def test_no_token_means_no_calls(pc, fakes, monkeypatch):
@@ -1344,9 +1433,43 @@ SUB = {'endpoint': 'https://fcm.googleapis.com/fcm/send/abc', 'keys': {'p256dh':
 def pushes(hub, monkeypatch):
     sent = []
     monkeypatch.setattr(forge, 'push_keys', hub.real_push_keys)
-    forge._PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={})
+    forge._PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={}, busy={}, held={})
     monkeypatch.setattr(forge, 'deliver', lambda sub, payload, key: (sent.append((sub['endpoint'], payload['title'], payload['body'])), 201)[1])
     return sent
+
+
+def test_a_phone_in_a_song_is_told_afterwards(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    hub.put('push/subs/puffy/tablet.json', {**SUB, 'endpoint': 'https://fcm.googleapis.com/fcm/send/tablet'})
+    hub.put('push/busy/puffy/phone1.json', {'for': 100000, 'at': time.time() * 1000})
+    forge.check_mailbox(threads=False)
+    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
+    hub.put('duels/cobra.puffy.gone123/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Gone', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert [p[0][-6:] for p in pushes] == ['tablet', 'tablet']                 # the phone that is not in a song hears at once
+    hub.files.pop('duels/cobra.puffy.gone123/invite.json')                      # taken back during the song
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 2
+    hub.put('push/busy/puffy/phone1.json', {'for': 0, 'at': time.time() * 1000})        # the song was left early
+    forge.check_mailbox(threads=False)
+    forge.check_mailbox(threads=False)
+    assert pushes[2:] == [(SUB['endpoint'], 'Cobra invited you to a 1v1', '')]
+    # The song simply runs out: nothing more is written, and the time says so.
+    hub.put('push/busy/puffy/phone1.json', {'for': 60000, 'at': time.time() * 1000})
+    hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 5})
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 4 and pushes[3][0].endswith('tablet')
+    real = time.time
+    monkeypatch.setattr(forge.time, 'time', lambda: real() + 61)
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 5 and pushes[4][0] == SUB['endpoint'] and 'is ready' in pushes[4][1]
+    # One left behind from long ago keeps nobody quiet.
+    monkeypatch.setattr(forge.time, 'time', real)
+    hub.put('push/busy/puffy/phone1.json', {'for': 90000, 'at': (real() - 9000) * 1000})
+    hub.put('duels/cobra.puffy.new1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'New', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 7
 
 
 def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, monkeypatch):
@@ -1358,17 +1481,18 @@ def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, mon
     forge.check_mailbox(threads=False)
     assert pushes == []
     assert len(hub.get('push/key.json')['key']) > 80 and (forge.home() / 'push-key.pem').exists()      # the public half is in the library, the private half stays here
+    assert hub.get('push/here.json') == {'here': 1}                         # the phones may leave out what they say about songs going on
     key = hub.get('push/key.json')['key']
     # A new invite: the invited player's phone is told, and nobody else's.
     hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
     forge.check_mailbox(threads=False)
-    assert pushes == [('https://fcm.googleapis.com/fcm/send/abc', 'Cobra invited you to a 1v1', 'Fuel · Hard')]
+    assert pushes == [('https://fcm.googleapis.com/fcm/send/abc', 'Cobra invited you to a 1v1', '')]
     forge.check_mailbox(threads=False)
     assert len(pushes) == 1                                                  # said once
     # The invited player readies up first: the one who sent the invite is told.
     hub.put('duels/cobra.puffy.abc1234/puffy.json', {'ready': 123})
     forge.check_mailbox(threads=False)
-    assert pushes[-1] == ('https://fcm.googleapis.com/fcm/send/cobra', 'Puffy is ready for your 1v1', 'Fuel · Hard. Open Cobra Keys and ready up.') and len(pushes) == 2
+    assert pushes[-1] == ('https://fcm.googleapis.com/fcm/send/cobra', 'Puffy is ready for your 1v1', '') and len(pushes) == 2
     # The other one readies up too: both are there, so nothing more is said. Nor when their files change while they connect.
     hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 124})
     forge.check_mailbox(threads=False)
@@ -1389,6 +1513,92 @@ def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, mon
     forge.check_mailbox(threads=False)
     assert pushes[-1][:2] == ('https://fcm.googleapis.com/fcm/send/abc', 'Cobra is ready for your 1v1') and len(pushes) == 3
     assert hub.get('push/key.json')['key'] == key                           # the key is made once
+
+
+def test_nobody_in_the_game_gets_a_notification(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', {**SUB, 'endpoint': 'https://web.push.apple.com/puffy'})
+    hub.put('push/subs/luis/phone1.json', {**SUB, 'endpoint': 'https://fcm.googleapis.com/fcm/send/luis'})
+    forge.check_mailbox(threads=False)
+    clock = [time.time()]
+    monkeypatch.setattr(forge.time, 'time', lambda: clock[0])
+    invite = lambda who, n: hub.put(f'duels/cobra.{who}.abc123{n}/invite.json', {'fromName': 'Cobra', 'toName': who, 'title': 'Fuel', 'key': 'HARD'})
+    look = lambda s=0: (clock.__setitem__(0, clock[0] + s), forge.check_mailbox(threads=False))
+    # An iPhone with the game open: nothing, and still nothing once its mark was renewed or taken away. (Someone with a longer name is someone else.)
+    hub.online = {'puffy': ('a' * 40, clock[0] - 100), 'puffy2': ('f' * 40, clock[0])}
+    invite('puffy', 1); look()
+    hub.online['puffy'] = ('b' * 40, clock[0]); look(25); look(200)
+    assert pushes == []
+    hub.online['puffy'] = ('b' * 40, clock[0]); invite('puffy', 2); look(); del hub.online['puffy']; look(25); look(300)
+    assert pushes == []
+    # The game was closed the hard way: the mark just grows old, and the phone is told after all, once.
+    hub.online['puffy'] = ('c' * 40, clock[0]); invite('puffy', 3); look(); look(25)
+    assert pushes == []
+    look(150); look(30)
+    assert len(pushes) == 1
+    # Not in the game: told at once. An old mark is no mark. Other phones keep quiet by themselves, and are always told.
+    invite('puffy', 4); look()
+    assert len(pushes) == 2
+    hub.online['luis'] = ('d' * 40, clock[0]); invite('luis', 1); look()
+    assert len(pushes) == 3
+
+
+def test_notifications_use_the_names_set_in_settings(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    for who in ('puffy', 'luis', 'cobra'):
+        hub.put(f'push/subs/{who}/phone1.json', {**SUB, 'endpoint': 'https://fcm.googleapis.com/fcm/send/' + who})
+    hub.put('mod/names.json', {'seen': {'puffy': 'Cobra'}, 'names': {'puffy': 'Puff Man'}})
+    forge.check_mailbox(threads=False)
+    said = lambda: (pushes[-1][0].rsplit('/', 1)[1], pushes[-1][1])
+    # What the sender's phone wrote is old: the settings win, for each player their own.
+    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Theron', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert said() == ('puffy', 'Cobra invited you to a 1v1')
+    hub.put('duels/cobra.luis.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Luis', 'title': 'Fuel', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert said() == ('luis', 'Theron invited you to a 1v1')
+    hub.put('duels/cobra.puffy.abc1234/puffy.json', {'ready': 100})
+    forge.check_mailbox(threads=False)
+    assert said() == ('cobra', 'Puff Man is ready for your 1v1')
+    # A change in the settings counts from the next notification on.
+    hub.put('mod/names.json', {'seen': {'luis': 'Cobra'}})
+    hub.put('challenges/cobra.luis.new12345/run.json', {})
+    hub.put('challenges/cobra.luis.new12345/challenge.json', {'fromName': 'Theron', 'title': 'Fuel', 'key': 'HARD', 'score': 500})
+    hub.put('challenges/full/cobra.puffy.json', {'fromName': 'Cobra', 'title': 'Fuel', 'at': 2})
+    forge.check_mailbox(threads=False)
+    got = {(a.rsplit('/', 1)[1], b) for a, b, _ in pushes[-2:]}
+    assert got == {('luis', 'Cobra challenged you'), ('puffy', 'Your challenge inbox is full')}
+    assert any('Theron tried to challenge you' in str(p[2]) for p in pushes[-2:])
+
+
+def test_phones_are_told_about_1v1v1s(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    for who in ('puffy', 'luis', 'cobra'):
+        hub.put(f'push/subs/{who}/phone1.json', {**SUB, 'endpoint': 'https://fcm.googleapis.com/fcm/send/' + who})
+    forge.check_mailbox(threads=False)
+    told = lambda: sorted((a.rsplit('/', 1)[1], b) for a, b, _ in pushes)
+    # Both invited players are told, each with the name they know the host by.
+    d = 'parties/cobra.puffy.luis.abc1234/'
+    hub.put(d + 'invite.json', {'party': 1, 'names': {'puffy': {'cobra': 'Cobra'}, 'luis': {'cobra': 'Theron', 'puffy': 'Puffy'}, 'cobra': {'puffy': 'Puff'}}, 'title': 'Fuel', 'key': 'HARD', 'mode': 'battle'})
+    forge.check_mailbox(threads=False)
+    assert told() == [('luis', 'Theron invited you to a Battle Free-For-All'), ('puffy', 'Cobra invited you to a Battle Free-For-All')]
+    # One is ready: the other two hear of it. The second one: only the one still missing. The last one: nobody.
+    pushes.clear()
+    hub.put(d + 'puffy.json', {'ready': 1})
+    forge.check_mailbox(threads=False)
+    assert told() == [('cobra', 'Puff is ready for your Battle Free-For-All'), ('luis', 'Puffy is ready for your Battle Free-For-All')]
+    pushes.clear()
+    hub.put(d + 'luis.json', {'ready': 2})
+    forge.check_mailbox(threads=False)
+    assert told() == [('cobra', 'luis is ready for your Battle Free-For-All')]
+    hub.put(d + 'cobra.json', {'ready': 3})
+    forge.check_mailbox(threads=False)
+    assert len(pushes) == 1
+    # With a bot there is one invited player.
+    pushes.clear()
+    hub.put('parties/cobra.puffy.def5678/invite.json', {'party': 1, 'names': {'puffy': {'cobra': 'Cobra'}}, 'bots': ['bot:1'], 'title': 'Numb', 'key': 'NORMAL@climb', 'mode': 'climb'})
+    forge.check_mailbox(threads=False)
+    assert told() == [('puffy', 'Cobra invited you to a Speed Climb Free-For-All')]
 
 
 def test_a_phone_that_stopped_taking_notifications_is_forgotten(pc, fakes, hub, pushes, monkeypatch):
@@ -1467,7 +1677,7 @@ def test_an_odd_1v1_in_the_library_does_not_stop_the_others(pc, fakes, hub, push
     hub.put('duels/bbb.puffy.broken2/invite.json', {'fromName': 5, 'title': ['x'], 'key': None})
     hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
     assert forge.check_mailbox(threads=False) == forge.POLL_SECONDS and forge.LIBRARY['ok'] is True
-    assert ('https://fcm.googleapis.com/fcm/send/abc', 'Cobra invited you to a 1v1', 'Fuel · Hard') in pushes
+    assert ('https://fcm.googleapis.com/fcm/send/abc', 'Cobra invited you to a 1v1', '') in pushes
     n = len(pushes)
     forge.check_mailbox(threads=False)
     assert len(pushes) == n                                                  # and nothing is said twice
@@ -1492,10 +1702,10 @@ def test_an_invite_is_not_sent_twice_when_github_stumbles_half_way(pc, fakes, hu
         return real(folder)
     monkeypatch.setattr(forge, 'gh_dir', stumble)
     forge.check_mailbox(threads=False)
-    assert [p[2] for p in pushes] == ['One · Hard']
+    assert len(pushes) == 1
     monkeypatch.setattr(forge, 'gh_dir', real)
     forge.check_mailbox(threads=False)
-    assert sorted(p[2] for p in pushes) == ['One · Hard', 'Two · Hard']        # the second one arrives, the first is not repeated
+    assert len(pushes) == 2        # the second one arrives, the first is not repeated
 
 
 def test_the_code_cannot_be_found_by_trying_them_all(pc):
@@ -1775,6 +1985,20 @@ def test_a_speed_climb_is_called_that_in_its_notifications(pc, fakes, hub, pushe
     assert [p[1] for p in pushes] == ['Cobra invited you to a Speed Climb 1v1', 'Cobra is ready for your Speed Climb 1v1']
 
 
+def test_a_full_challenge_inbox_is_told(pc, fakes, hub, pushes):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', SUB)
+    hub.put('challenges/full/zedd.puffy.json', {'fromName': 'Zedd', 'at': 1})
+    forge.check_mailbox(threads=False)
+    assert not pushes                                               # from before the helper started
+    hub.put('challenges/full/cobra.puffy.json', {'fromName': 'Theron', 'title': 'Demonberry', 'at': 2})
+    forge.check_mailbox(threads=False)
+    forge.check_mailbox(threads=False)
+    hub.put('challenges/full/cobra.puffy.json', {'fromName': 'Theron', 'title': 'Demonberry', 'at': 3})
+    forge.check_mailbox(threads=False)                              # tried again right away: not told twice
+    assert [p[1:3] for p in pushes] == [('Your challenge inbox is full', 'Theron tried to challenge you')]
+
+
 def test_a_player_challenge_is_told_once(pc, fakes, hub, pushes):
     pytest.importorskip('py_vapid')
     hub.put('push/subs/puffy/phone1.json', SUB)
@@ -1789,4 +2013,566 @@ def test_a_player_challenge_is_told_once(pc, fakes, hub, pushes):
     forge.check_mailbox(threads=False)
     hub.put('challenges/cobra.puffy.abc1234/challenge.json', {**doc, 'tried': 90000})
     forge.check_mailbox(threads=False)
-    assert [p[1:3] for p in pushes] == [('Cobra challenged you to beat 114,684', 'Demonberry · Hard 1.5x')]
+    assert [p[1:3] for p in pushes] == [('Cobra challenged you', '')]
+
+
+# ------------------------------------------------------------------ the hub for phones
+
+def _on(check, secs=5):
+    end = time.time() + secs
+    while time.time() < end:
+        if check():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class Line:
+    """A phone's line to the hub."""
+
+    def __init__(self, port, origin=forge.PUSH_SITE, source='100.64.0.1', path='/'):
+        from websockets.sync.client import connect
+        self.ws = connect(f'ws://127.0.0.1:{port}{path}', origin=origin, additional_headers={'X-Forwarded-For': source}, open_timeout=5, proxy=None)
+        self.hello = self.get()
+
+    def get(self, secs=3):
+        return json.loads(self.ws.recv(timeout=secs))
+
+    def say(self, **doc):
+        self.ws.send(json.dumps(doc))
+
+    def proof(self, who='sam', key=TOKEN, m=0):
+        c = 'c' * 32
+        return {'t': 'login', 'who': who, 'c': c, 'm': m, 'mac': forge.hub_proof(key, 'phone', self.hello['n'], c, who)}
+
+    def login(self, who='sam', **more):
+        self.say(**self.proof(who, **more))
+        ok = self.get()
+        assert ok['t'] == 'ok' and ok['mac'] == forge.hub_proof(TOKEN, 'hub', 'c' * 32, self.hello['n'], who)
+        self.ok = ok
+        self.until('on')
+        return self
+
+    def until(self, kind, secs=3, **want):
+        """The next message of a kind, whatever comes before it."""
+        end = time.time() + secs
+        while True:
+            doc = self.get(max(0.01, end - time.time()))
+            if doc['t'] == kind and all(doc.get(k) == v for k, v in want.items()):
+                return doc
+
+    def closed(self, secs=5):
+        """The code the hub hung up with."""
+        from websockets.exceptions import ConnectionClosed
+        end = time.time() + secs
+        while time.time() < end:
+            try:
+                self.ws.recv(timeout=max(0.01, end - time.time()))
+            except ConnectionClosed as e:
+                return e.rcvd.code if e.rcvd else 0
+            except TimeoutError:
+                break
+        return None
+
+
+@pytest.fixture
+def line(hub, monkeypatch):
+    import threading
+    pytest.importorskip('websockets')
+    h = forge.Hub(0)
+    threading.Thread(target=h.run, daemon=True).start()
+    assert _on(lambda: h.up)
+    monkeypatch.setattr(forge, 'HUB', h)
+    forge.LIBRARY.update(ok=True, at=time.time())
+    forge._WAKE.clear()
+    h.gh = hub
+    yield h
+    h.loop.call_soon_threadsafe(h.stop.set)
+    assert _on(lambda: not h.up)
+
+
+def _turned_away(port, **more):
+    from websockets.exceptions import InvalidStatus
+    try:
+        got = Line(port, **more)
+    except InvalidStatus as e:
+        assert not e.response.body
+        return e.response.status_code
+    got.ws.close()
+    return None
+
+
+def test_the_hub_lets_in_only_who_has_the_key(line, capsys):
+    a = Line(line.port)
+    assert set(a.hello) == {'t', 'v', 'n'} and len(a.hello['n']) == 32
+    a.login('sam')
+    assert a.ok['fresh'] is True and line.online('sam') and not line.online('puffy')
+    wrong = Line(line.port)
+    wrong.say(**wrong.proof(key='github_pat_somebody_elses_key'))
+    assert wrong.closed() == 4003
+    # An answer that was good once is worth nothing on another connection, nor twice on its own.
+    old = a.proof('sam')
+    again = Line(line.port)
+    assert again.hello['n'] != a.hello['n']
+    again.say(**old)
+    assert again.closed() == 4003
+    a.say(**old)
+    assert a.closed() == 1008
+    # An answer made for one name does not do for another, and the hub's own proof is no login.
+    other = Line(line.port)
+    other.say(**{**other.proof('sam'), 'who': 'cobra'})
+    assert other.closed() == 4003
+    back = Line(line.port)
+    back.say(t='login', who='sam', c='c' * 32, m=0, mac=forge.hub_proof(TOKEN, 'hub', back.hello['n'], 'c' * 32, 'sam'))
+    assert back.closed() == 4003
+    # Without logging in nothing is heard, and nothing is listened to.
+    mute = Line(line.port)
+    mute.say(t='news', k='lib')
+    assert mute.closed() == 4003 and not forge._WAKE.is_set()
+    assert _on(lambda: not line.phones and not line.knocking) and line.refused == 5
+    words = capsys.readouterr().out + ((forge.home() / 'forge.log').read_text() if (forge.home() / 'forge.log').exists() else '')
+    assert TOKEN not in words and '100.64.0.1' not in words
+
+
+def test_the_hub_answers_only_pages_of_the_game(line):
+    assert _turned_away(line.port, origin='https://evil.example') == 403
+    assert _turned_away(line.port, origin=None) == 403
+    assert _turned_away(line.port, path='/library-token') == 404
+    assert _turned_away(line.port, path='/..%2fconfig.json') == 404
+    # An ordinary browser visit gets nothing of the status page either.
+    for path in ('/', '/jobs', '/show'):
+        try:
+            with urllib.request.urlopen(f'http://127.0.0.1:{line.port}{path}', timeout=5) as r:
+                raise AssertionError(r.status)
+        except urllib.error.HTTPError as e:
+            assert e.code in (403, 404) and b'Cobra' not in e.read()
+
+
+def test_the_hub_hangs_up_on_what_it_does_not_know(line):
+    odd = ['', 'x', '[]', '1', 'null', '{"t":"run","cmd":"dir"}', '{"t":"ping"}', '{"t":"ping","m":2}', '{"t":"ping","m":true}', '{"t":"ping","m":0,"x":1}',
+           '{"t":"news","k":"score"}', '{"t":"news","k":"lib","d":"x"}', '{"t":"news","k":"ready","d":"duels/../x"}', '{"t":"news","k":"ready","d":["duels"]}',
+           '{"t":"news","k":"ready","d":"songs/sam.puffy.abc1234"}', '[' * 400, '{"t":["ping"],"m":0}',
+           '{"t":"news","k":"ready","d":"duels/luis.puffy.abc1234"}']       # a match this player is not in
+    for i, text in enumerate(odd):
+        a = Line(line.port, source=f'100.64.1.{i}').login('sam')
+        a.ws.send(text)
+        assert a.closed() == 1008, text
+    a = Line(line.port).login('sam')
+    a.ws.send(b'{"t":"ping","m":0}')            # bytes, not words
+    assert a.closed() == 1008
+    a = Line(line.port).login('sam')
+    a.ws.send('{"t":"ping","m":0,"x":"' + 'y' * 5000 + '"}')
+    assert a.closed() == 1009                   # too big: not even read
+    b = Line(line.port)
+    b.ws.send('z' * 100_000)
+    assert b.closed() in (1009, 0)
+    assert Line(line.port).login('sam').ok        # and it goes on for everyone else
+
+
+def test_the_hub_survives_a_flood(line, monkeypatch):
+    good = Line(line.port, source='100.64.9.9').login('puffy')
+    a = Line(line.port).login('sam')
+    try:
+        for _ in range(500):
+            a.say(t='news', k='lib')
+    except Exception:  # noqa: BLE001 - it is cut off while still talking
+        pass
+    assert a.closed() == 1008
+    good.say(t='ping', m=0)
+    assert good.until('pong')['fresh'] is True
+    # Knocking without logging in: four from one address, twenty in all, and never in the way of who is inside.
+    held = [Line(line.port, source='100.64.2.2') for _ in range(forge.HUB_KNOCKING_ONE)]
+    assert _turned_away(line.port, source='100.64.2.2') == 503
+    held += [Line(line.port, source=f'100.64.3.{i}') for i in range(forge.HUB_KNOCKING - len(held))]
+    assert _turned_away(line.port, source='100.64.4.4') == 503
+    good.say(t='ping', m=0)
+    assert good.until('pong')
+    for h in held:
+        h.ws.close()
+    assert _on(lambda: not line.knocking)
+    # Wrong keys over and over: after twenty in a minute the address is not heard any more. Others still are.
+    for _ in range(forge.HUB_TRIES):
+        w = Line(line.port, source='100.64.5.5')
+        w.say(**w.proof(key='wrong_wrong_wrong_wrong'))
+        assert w.closed() == 4003
+    assert _turned_away(line.port, source='100.64.5.5') == 429
+    # Logging in properly often (the app opened and closed) does not count.
+    for _ in range(forge.HUB_TRIES + 5):
+        Line(line.port, source='100.64.6.6').login('luis').ws.close()
+    # Half a handshake, or rubbish, takes no place for long.
+    for i in range(30):
+        s = socket.create_connection(('127.0.0.1', line.port))
+        s.sendall(b'GET / HTTP/1.1\r\nHost: x\r\nOrigin: ' + forge.PUSH_SITE.encode() + b'\r\nX-Forwarded-For: 100.65.0.' + str(i).encode() + b'\r\n\r\n')
+        s.close()
+    assert Line(line.port, source='100.64.7.7').login('sam').ok
+
+
+def test_the_hub_has_room_for_so_many(line, monkeypatch):
+    monkeypatch.setattr(forge, 'HUB_PHONES', 7)
+    phones = [Line(line.port, source=f'100.64.0.{i}').login('sam') for i in range(forge.HUB_SAME)]
+    more = Line(line.port)
+    more.say(**more.proof('sam'))
+    assert more.closed() == 4009                # five phones of one player are enough
+    phones += [Line(line.port, source=f'100.64.1.{i}').login(f'p{i}') for i in range(2)]
+    more = Line(line.port)
+    more.say(**more.proof('zed'))
+    assert more.closed() == 4009
+    phones[0].ws.close()
+    assert _on(lambda: len(line.phones) == 6)
+    assert Line(line.port).login('zed').ok
+
+
+def test_the_hub_does_not_wait_for_the_silent(line, monkeypatch):
+    monkeypatch.setattr(forge, 'HUB_LOGIN', 0.5)
+    monkeypatch.setattr(forge, 'HUB_IDLE', 1)
+    assert Line(line.port).closed() == 1008
+    a = Line(line.port).login('sam')
+    began = time.time()
+    assert a.closed() == 1008 and time.time() - began < 3
+    assert _on(lambda: not line.phones)
+
+
+def test_invites_and_changes_reach_the_right_phones(line):
+    cobra, puffy, luis = (Line(line.port, source=f'100.64.0.{i}').login(w) for i, w in enumerate(('cobra', 'puffy', 'luis')))
+    forge._WAKE.clear()
+    cobra.say(t='news', k='invite', d='duels/cobra.puffy.abc1234')
+    assert puffy.until('news') == {'t': 'news', 'k': 'invite', 'd': 'duels/cobra.puffy.abc1234'}
+    assert _on(forge._WAKE.is_set)              # this PC looks at once, so the notification goes out at once
+    # The library changed, whoever did it: everyone hears it, once for each change.
+    line.gh.put('songs/x/meta.json', {'id': 'x'})
+    forge.check_mailbox(threads=False)
+    for p in (cobra, puffy, luis):
+        assert p.until('news') == {'t': 'news', 'k': 'lib'}
+    forge.check_mailbox(threads=False)
+    forge._BOX['etag'] = None
+    forge.check_mailbox(threads=False)          # asked again in full, but nothing is different
+    luis.say(t='ping', m=0)
+    assert luis.get()['t'] == 'pong'            # and neither the invite nor a second change came to this phone
+    # While GitHub wants to be left alone, no phone can make this PC ask.
+    forge.LIBRARY.update(ok=False)
+    time.sleep(0.4)
+    forge._WAKE.clear()
+    cobra.say(t='news', k='lib')
+    cobra.say(t='ping', m=0)
+    assert cobra.until('pong')['fresh'] is False and not forge._WAKE.is_set()
+
+
+def test_the_hub_knows_who_is_on_and_who_is_not_on_the_hub(line):
+    know, gh = {}, line.gh
+    a = Line(line.port).login('sam')
+    line.look_marks(know)
+    assert a.until('on', far=[])['who'] == ['sam']
+    gh.online = {'old': ('a' * 40, time.time() - 5), 'gone': ('b' * 40, time.time() - 400)}
+    line.look_marks(know)
+    assert a.until('on', far=['old'])           # a phone with an older version: marks are needed
+    b = Line(line.port).login('old')
+    assert a.until('on')['who'] == ['old', 'sam']
+    b.ws.close()
+    assert a.until('on', who=['sam'])['far'] == []      # it was here and left; its mark from before says nothing
+    gh.online['old'] = ('c' * 40, time.time() + 2)      # and is back without the hub
+    line.look_marks(know)
+    assert a.until('on', far=['old'])
+    line.marks_at = 0                           # GitHub has not said for a while: not known, which is something else than nobody
+    assert a.until('on', secs=5)['far'] is None
+    # A player with two phones: the one on the hub keeps no mark, so the mark is of the other one.
+    line.marks, line.marks_at = {'sam': time.time()}, time.time()
+    assert line.far() == ['sam']
+    a.say(t='ping', m=1)
+    a.until('pong')
+    assert line.far() == []
+
+
+def test_a_notification_waits_for_someone_who_is_on_the_hub(line, monkeypatch):
+    sent, held = [], forge._PUSH
+    monkeypatch.setattr(forge, 'push_keys', lambda: ('k', 'p'))
+    monkeypatch.setattr(forge, 'deliver', lambda sub, doc, key: sent.append(doc['title']) or 201)
+    monkeypatch.setitem(held, 'subs', {'sam': {'a.json': {'endpoint': 'https://web.push.apple.com/x'}}})
+    for name in ('seen', 'held', 'busy'):
+        monkeypatch.setitem(held, name, {})
+    monkeypatch.setitem(held, 'state', {'duels/n1': {}, 'duels/n2': {}})
+    a = Line(line.port).login('sam')
+    assert forge.push_to('sam', 'one', '', 'duel-n1') == 0 and not sent
+    now = time.time()
+    a.say(t='ping', m=0)                        # still there
+    a.until('pong')
+    monkeypatch.setattr(forge.time, 'time', lambda: now + 21)
+    line.heard['sam'] = now + 5
+    forge.send_missed()
+    forge.send_held()
+    assert not sent and not held['seen']
+    # Closed the hard way right after: nothing more is heard, so they are told after all, once.
+    line.heard['sam'] = now + 20
+    assert forge.push_to('sam', 'two', '', 'duel-n2') == 0
+    monkeypatch.setattr(forge.time, 'time', lambda: now + 50)
+    for _ in range(3):
+        forge.send_missed()
+        forge.send_held()
+    assert sent == ['two']
+
+
+FUNNEL_ON = '''
+# Funnel on:
+#     - https://some-pc.tail0a1b2.ts.net:8443
+
+https://some-pc.tail0a1b2.ts.net (tailnet only)
+|-- /        proxy http://127.0.0.1:7420
+|-- /lo/wake proxy http://127.0.0.1:7421
+
+https://some-pc.tail0a1b2.ts.net:8443 (Funnel on)
+|-- / proxy http://127.0.0.1:47717
+'''
+
+
+def _config(port=8443, to='http://127.0.0.1:47717', funnel=True, path='/'):
+    host = 'some-pc.tail0a1b2.ts.net'
+    return {'TCP': {'443': {'HTTPS': True}, str(port): {'HTTPS': True}},
+            'Web': {host + ':443': {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:7420'}}}, f'{host}:{port}': {'Handlers': {path: {'Proxy': to}}}},
+            **({'AllowFunnel': {f'{host}:{port}': True}} if funnel else {})}
+
+
+def test_the_address_is_only_taken_when_funnel_brings_our_port():
+    host = 'some-pc.tail0a1b2.ts.net'
+    assert forge.funnel_json(_config(), 47717) == host
+    assert forge.funnel_json({'Foreground': {'x': _config()}}, 47717) == host
+    for doc in (_config(funnel=False), _config(to='http://127.0.0.1:7420'), _config(port=10000), _config(path='/x'), {}, None, [], {'Web': None}):
+        assert forge.funnel_json(doc, 47717) == '', doc
+    assert forge.funnel_text(FUNNEL_ON, 47717) == host
+    assert forge.funnel_text(FUNNEL_ON.replace('8443 (Funnel on)', '8443 (tailnet only)'), 47717) == ''
+    assert forge.funnel_text(FUNNEL_ON.replace('47717', '7420'), 47717) == ''
+    assert forge.funnel_text(FUNNEL_ON.split('https://some-pc.tail0a1b2.ts.net:8443 (')[0], 47717) == ''
+    assert forge.funnel_text('No serve config', 47717) == ''
+
+
+def test_tailscale_is_only_ever_asked(monkeypatch, tmp_path):
+    asked = []
+
+    def run(args, **more):
+        asked.append(args[1:])
+        old = '--json' in args and len(asked) == 1
+        return subprocess.CompletedProcess(args, 1 if old else 0, FUNNEL_ON if '--json' not in args else json.dumps(_config()), '')
+
+    monkeypatch.setattr(forge, 'tailscale_exe', lambda: '/usr/bin/tailscale')
+    monkeypatch.setattr(forge.subprocess, 'run', run)
+    assert forge.ask_funnel(47717) == forge.ask_funnel(47717) == 'some-pc.tail0a1b2.ts.net'
+    assert asked == [['funnel', 'status', '--json'], ['funnel', 'status'], ['funnel', 'status', '--json']]
+    monkeypatch.setattr(forge, 'tailscale_exe', lambda: None)
+    assert forge.ask_funnel(47717) == ''
+
+
+def test_the_address_goes_in_the_library_and_out_again(hub):
+    forge.publish_hub('some-pc.tail0a1b2.ts.net')
+    assert hub.get('push/hub.json') == {'v': 1, 'host': 'some-pc.tail0a1b2.ts.net', 'port': 8443}
+    forge.publish_hub('some-pc.tail0a1b2.ts.net')
+    assert len(hub.commits) == 1                # nothing new, nothing written
+    forge.publish_hub('')
+    forge.publish_hub('')
+    assert 'push/hub.json' not in hub.files and len(hub.commits) == 2
+
+
+@pytest.mark.parametrize('how', ['off', 'missing'])
+def test_the_helper_runs_without_the_hub(hub, monkeypatch, how):
+    hub.put('push/hub.json', {'v': 1, 'host': 'x', 'port': 8443})
+    monkeypatch.setattr(forge, 'HUB', None)
+    if how == 'off':
+        monkeypatch.setattr(forge, 'HUB_ON', False)
+    else:
+        monkeypatch.setitem(sys.modules, 'websockets.asyncio.server', None)
+
+    class Enough(Exception):
+        pass
+
+    def stop(secs):
+        raise Enough
+
+    monkeypatch.setattr(forge.time, 'sleep', stop)
+    with pytest.raises(Enough):
+        forge.keep_hub()
+    assert forge.HUB is None and 'push/hub.json' not in hub.files and 'phones' not in forge.hub_line()
+    forge.check_mailbox(threads=False)
+    assert forge.LIBRARY['ok'] and forge.in_game('sam') == ''
+
+
+# ---- the players without a phone
+
+def test_two_visits_a_day_at_times_that_differ():
+    day, seen = forge.datetime.date(2027, 1, 1), set()
+    for n in range(400):
+        on = day + forge.datetime.timedelta(days=n)
+        times = {who: forge.visits(who, on) for who in forge.REGULARS}
+        assert times == {who: forge.visits(who, on) for who in forge.REGULARS}        # a restart changes nothing
+        assert times['clyde'] != times['jason']
+        for who, (a, b) in times.items():
+            assert b - a >= forge.REGULAR_APART - 3600                                 # (an hour for the clocks changing)
+            for at in (a, b):
+                assert 9 <= forge.datetime.datetime.fromtimestamp(at).hour <= 23
+                assert forge.visiting(who, at) and forge.visiting(who, at + 3599)
+                assert not forge.visiting(who, at - 1) and not forge.visiting(who, at + 3600)
+                seen.add(forge.datetime.datetime.fromtimestamp(at).strftime('%H:%M'))
+    assert len(seen) > 500
+
+
+class Marks:
+    """The online marks on GitHub, for the players without a phone and the ones with one."""
+
+    def __init__(self):
+        self.refs, self.made, self.calls, self.now, self.free = {}, {}, [], 0, 0
+
+    def put(self, who):
+        sha = f'{len(self.made):040x}'
+        self.made[sha], self.refs['heads/online/' + who] = self.now, sha
+
+    def gh(self, method, path, body=None, etag=None, timeout=30):
+        self.calls.append((method, path))
+        if path == '/git/matching-refs/heads/online/':
+            tag = repr(sorted(self.refs.items()))
+            if etag == tag:
+                self.free += 1
+                return 304, {}, None
+            return 200, {'etag': tag}, [{'ref': 'refs/' + r, 'object': {'sha': s}} for r, s in self.refs.items()]
+        if path == '/git/trees':
+            return 201, {}, {'sha': 'tree'}
+        if path == '/git/commits':
+            assert body == {'message': 'online', 'tree': 'tree', 'parents': []}
+            sha = f'{len(self.made):040x}'
+            self.made[sha] = self.now
+            return 201, {}, {'sha': sha}
+        if method == 'GET':
+            at = forge.datetime.datetime.fromtimestamp(self.made[path.rsplit('/', 1)[1]], forge.datetime.timezone.utc)
+            return 200, {}, {'committer': {'date': at.strftime('%Y-%m-%dT%H:%M:%SZ')}}
+        name = body['ref'][5:] if path == '/git/refs' else path[len('/git/refs/'):]
+        if method == 'POST':
+            assert name not in self.refs
+        elif name not in self.refs:
+            return 422, {}, {}
+        if method == 'DELETE':
+            self.refs.pop(name)
+            return 204, {}, None
+        self.refs[name] = body['sha']
+        return 201 if method == 'POST' else 200, {}, {}
+
+
+def test_a_visit_keeps_the_mark_up_for_an_hour(monkeypatch):
+    marks, on, seen, renewed = Marks(), {}, {}, set()
+    monkeypatch.setattr(forge, 'gh', marks.gh)
+    start = int(forge.visits('clyde', forge.datetime.date(2027, 1, 5))[0])
+    for t in range(-60, 3700, 5):
+        marks.now = start + t
+        if t % 120 == 0:
+            marks.put('cobra')                  # one of the two alone changes nothing
+        forge.regulars_step(on, seen, marks.now)
+        assert ('heads/online/clyde' in marks.refs) == (0 <= t < 3600)
+        renewed.add(marks.refs.get('heads/online/clyde'))
+    assert 29 <= len(renewed) <= 34
+    assert marks.free > 600                     # looking costs nothing while nothing changes
+
+
+def test_nobody_comes_while_cobra_and_puffy_are_both_there(monkeypatch):
+    marks, on, seen = Marks(), {}, {}
+    monkeypatch.setattr(forge, 'gh', marks.gh)
+    start = int(forge.visits('jason', forge.datetime.date(2027, 1, 5))[0])
+    for t in range(0, 3600, 5):
+        marks.now = start + t
+        if t % 120 == 0:
+            marks.put('cobra')
+            if 1200 <= t < 1800:
+                marks.put('puffy')              # comes at 20 minutes, and is closed the hard way: the last mark stays, and grows old
+        forge.regulars_step(on, seen, marks.now)
+        up = 'heads/online/jason' in marks.refs
+        if t < 1200:
+            assert up
+        elif t < 1680 + forge.MARK_GONE + forge.REGULAR_AFTER - 10:
+            assert not up, t
+        elif t > 1680 + forge.MARK_GONE + forge.REGULAR_AFTER + 10:
+            assert up, t
+
+
+def test_nobody_comes_when_it_cannot_be_told_who_is_there(monkeypatch):
+    marks = Marks()
+    monkeypatch.setattr(forge, 'gh', lambda *a, **k: (404, {}, None) if 'matching' in a[1] else marks.gh(*a, **k))
+    with pytest.raises(forge.GitHubError):
+        forge.regulars_step({}, {}, forge.visits('jason', forge.datetime.date(2027, 1, 5))[0] + 5)
+    assert not marks.refs
+
+
+# ---- the two together: who is on the hub, and the players without a phone
+
+def _visit(line, monkeypatch, who='jason'):
+    """A visit under way at GitHub's stand-in, by the real clock. Gives a function that takes one step."""
+    marks, on, seen = Marks(), {}, {}
+    monkeypatch.setattr(forge, 'gh', marks.gh)
+    monkeypatch.setattr(forge, 'visiting', lambda w, now: w == who)
+
+    def step(ahead=0):
+        marks.now = time.time() + ahead
+        forge.regulars_step(on, seen, marks.now)
+
+    return marks, step
+
+
+def test_a_visit_shows_on_the_hub_like_anyone_else(line, monkeypatch):
+    marks, step = _visit(line, monkeypatch)
+    a = Line(line.port).login('cobra')
+    know = {}
+    line.look_marks(know)
+    step()
+    line.look_marks(know)
+    # Just a name in the list, exactly like a player with a phone on the hub, and nobody has to keep a mark for it.
+    assert a.until('on', who=['cobra', 'jason']) == {'t': 'on', 'who': ['cobra', 'jason'], 'far': []}
+    Line(line.port).login('luis')
+    assert a.until('on') == {'t': 'on', 'who': ['cobra', 'jason', 'luis'], 'far': []}
+    monkeypatch.setattr(forge, 'visiting', lambda w, now: False)
+    step()                                      # the hour is over
+    assert a.until('on') == {'t': 'on', 'who': ['cobra', 'luis'], 'far': []}
+
+
+@pytest.mark.parametrize('second', ['hub', 'mark'])
+def test_a_visit_ends_when_the_second_of_the_two_comes(line, monkeypatch, second):
+    marks, step = _visit(line, monkeypatch)
+    a, know = Line(line.port).login('cobra'), {}
+    line.look_marks(know)
+    step()
+    assert a.until('on', who=['cobra', 'jason']) and 'heads/online/jason' in marks.refs
+    forge._REGULARS_WAKE.clear()
+    if second == 'hub':
+        b = Line(line.port).login('puffy')
+        assert a.until('on')['who'] == ['cobra', 'puffy']      # in the very message that says puffy came
+        assert forge._REGULARS_WAKE.is_set()    # and the mark at GitHub goes now, not at the next look
+        assert not any(r.endswith(('cobra', 'puffy')) for r in marks.refs)
+    else:
+        marks.now = time.time() + 1
+        marks.put('puffy')                      # an older version, or no way to the hub
+        line.look_marks(know)
+        doc = a.until('on')
+        assert doc['who'] == ['cobra'] and doc['far'] == ['puffy']
+    step()
+    assert 'heads/online/jason' not in marks.refs
+    # Puffy leaves again: nobody is back until that has been over for a while.
+    if second == 'hub':
+        b.ws.close()
+        assert _on(lambda: not line.has('puffy'))
+    else:
+        marks.refs.pop('heads/online/puffy')
+        line.look_marks(know)
+    step()
+    assert 'heads/online/jason' not in marks.refs and 'jason' not in line.who_message()['who']
+    step(forge.REGULAR_AFTER + 10)
+    assert 'heads/online/jason' in marks.refs
+
+
+def test_nobody_comes_when_the_two_are_only_known_through_the_hub(line, monkeypatch):
+    marks, step = _visit(line, monkeypatch)
+    a, b = Line(line.port).login('cobra'), Line(line.port, source='100.64.0.2').login('puffy')
+    step()
+    assert not marks.refs and forge.both_there({}, time.time())
+    b.ws.close()
+    assert _on(lambda: not line.has('puffy')) and not forge.both_there({}, time.time())
+    marks.now = time.time()
+    marks.put('puffy')                          # one on the hub, the other by a mark
+    assert forge.both_there({}, time.time())
+    a.ws.close()
+    assert _on(lambda: not line.has('cobra')) and not forge.both_there({}, time.time())
+
+
+def test_a_visit_nobody_can_renew_goes_out_on_the_hub_too(line):
+    line.guests = {'clyde': time.time() - forge.MARK_GONE - 1}
+    assert 'clyde' not in line.who_message()['who']
