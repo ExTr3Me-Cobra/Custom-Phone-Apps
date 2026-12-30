@@ -935,7 +935,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 264;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 265;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2691,6 +2691,46 @@ function bestOfAll(e) {
   }
   return e.score + Math.ceil(most);
 }
+/**
+ * The highest score a level can give: whole runs are played by the game's own rules (Engine), every tile hit, every held one shaken as fast as counts, the
+ * gold bar caught, and then the moments at which the bonuses start are moved about for as long as that pays. The answer is a run that can really be played.
+ * [o]: { notes, size, rate, five, gold }. The number of runs is limited, not the time: every phone comes to the same answer.
+ */
+function topScore(o) {
+  // wait[k]: how many hits are made a Great on purpose before bonus k starts. early: where in their time taps land (-1 to 1). start: the same for the tap that starts a bonus.
+  const run = (gold, early, start, wait, shake) => {
+    const e = new Engine(o.notes, o.size, o.rate, o.five), P = e.perfectWithin, G = Math.min(e.greatWithin, P * 1.25), ev = [], later = []; e.goldStands = true; e.goldAt = o.gold; let k = 0, held = 0, last = -1e9;
+    if (o.gold != null) ev.push([Math.round(o.gold + gold * e.goldWithin), 0]);
+    e.tiles.forEach((t, i) => { ev.push([t.t - P * 0.98, 1, t, i]); if (!t.hold) return; ev.push([t.t + t.hold, 3]);
+      if (t.slide) { const n = t.path.length - 1; for (let j = 0; j < n; j++) ev.push([Math.max(t.t + P + 1, t.t + Math.floor(t.hold * (j + (early <= 0 ? 0.5 : 1)) / n)), 2, t, i, t.path[j + 1]]); }
+      else if (shake) for (let a = t.t + P + 1, x = 0; a < t.t + t.hold; a += 20, x = 20 - x) ev.push([a, 4, t, i, x]); });
+    ev.sort((a, b) => a[0] - b[0]);
+    const go = ([now, what, t, i, x]) => { if (now - last >= 5) { e.update(now); last = now; } const had = e.boostUntil; if (what === 0) e.jerk(now); else if (what === 1) e.tap(i, t.lane, now); else if (what === 2) e.drag(i, x, now); else if (what === 3) e.update(now); else e.wiggle(i, x, now); if (e.boostUntil > had && e.boostUntil > now) { k++; held = 0; } };
+    for (let i = 0; i < ev.length || later.length;) {
+      if (later.length && (i >= ev.length || later[0][0] <= ev[i][0])) { go(later.shift()); continue; } const v = ev[i++]; if (v[1] !== 1) { go(v); continue; }
+      let at = early * 0.98 * P; if (e.cleanHits + later.length >= 24 && !(v[0] < e.boostUntil && e.mult >= 4)) { if (held < (wait[k] || 0)) { held++; at = G; } else at = start * 0.98 * P; }
+      const w = [Math.max(v[0], v[2].t + at), 1, v[2], v[3]]; let j = later.length; while (j && later[j - 1][0] > w[0]) j--; later.splice(j, 0, w); }
+    e.update(last + 3000); return [e.score, k]; };
+  let best = [0, [0, 0, 1, []], 0], runs = 0; const go = (...a) => { if (runs++ > 700) return; const r = run(...a, false); if (r[0] > best[0]) best = [r[0], a, r[1]]; };
+  for (const g of [-0.98, -0.5, 0, 0.5, 0.98]) for (const early of [-1, 0, 1]) for (const start of [-1, 1]) go(g, early, start, []);
+  for (let round = 0; round < 3 && runs < 700; round++) { const was = best[0];
+    for (let k = 0; k <= best[2] + 1; k++) for (const d of [0, 1, 2, 3, 5, 8, 12, 18, 26, 36, 50]) { const [g, early, start, w] = best[1], x = w.slice(); while (x.length < k) x.push(0); x[k] = d; if ((w[k] || 0) !== d) go(g, early, start, x); }
+    for (const g of [-0.98, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 0.98]) go(g, ...best[1].slice(1)); if (best[0] === was) break; }
+  return Math.max(best[0], run(...best[1], true)[0]);
+}
+/** The highest score possible on a song and difficulty (key as in the scores). Worked out beside the page once, then kept on this phone. */
+const topBusy = new Map();
+function scoreTop(song, key) {
+  const [diff] = key.split('@'), rate = FAST_KEY.test(key) ? 1.5 : 1, doc = song.levels || {}, notes = ((doc.levels || {})[diff] || []).filter(n => n[0] >= FIRST_TILE_MS); if (!notes.length) return Promise.resolve(null);
+  const id = TOP_V + ' ' + song.id + ' ' + key + ' ' + (song.levelsHash || ''), had = stored('tops', {})[id]; if (had) return Promise.resolve(had); if (topBusy.has(id)) return topBusy.get(id);
+  const e = new Engine(notes, KEY_SIZE[diff], rate, diff === 'EXTREME'), p = { song, rate, engine: e, beats: doc.beats || [], keySize: KEY_SIZE[diff], approach: fallMs(doc.beats || []) }; e.goldStands = true; if (notes.length >= 8) { e.goldAt = goldSpot(p); goldRoom(p); }
+  const o = { notes: [...e.tiles, ...(e.goldTile ? [e.goldTile] : [])].map(t => [t.t, t.lane, t.hold, t.to]), size: KEY_SIZE[diff], rate, five: diff === 'EXTREME', gold: e.goldAt };
+  const job = new Promise((ok, no) => { let man = null; const here = () => { try { ok(topScore(o)); } catch (x) { no(x); } };
+    try { const what = { KEY_SIZE, FOUR, FIVE, MID, MISS_COST, WRONG_COST, EXTRA_COST, PENDING, HIT, HOLDING, HELD, MISSED, SHAKE_MOST, SHAKE_SPARE }; man = new Worker(URL.createObjectURL(new Blob([Object.keys(what).map(k => 'const ' + k + ' = ' + JSON.stringify(what[k]) + ';').join('') + 'const lanesTo = ' + lanesTo + ';const standIn = ' + standIn + ';' + Engine + '\n' + topScore + '\nonmessage = m => postMessage(topScore(m.data));'], { type: 'text/javascript' }))); } catch (x) { return here(); }
+    man.onmessage = m => { man.terminate(); ok(m.data); }; man.onerror = () => { man.terminate(); here(); }; man.postMessage(o); }).then(n => { const all = stored('tops', {}), old = Object.keys(all); if (old.length > 60) delete all[old[0]]; all[id] = n; keep('tops', all); return n; }).finally(() => topBusy.delete(id));
+  topBusy.set(id, job); return job;
+}
+const TOP_V = 1;      // one more whenever the scoring, or the sum above, changes
 /** Has the sum done beside the game, so that no picture is ever late because of it. Where that cannot be, it is done here. The answer lands in p.autoMost. */
 let sumMan = null, sumFor = null;
 function autoAsk(p, now) {
@@ -2799,8 +2839,9 @@ async function showBounty(id, again) {
   const fresh = !el.classList.contains('on'); bountyAt = id; current = song; show('bounty'); if (fresh) window.scrollTo(0, 0); if (!song.decoded && !song.audio) soundSoon(song.id); el.classList.toggle('paid', !!b.win); if (fresh || !$('bountyBills').querySelector('i')) $('bountyBills').innerHTML = bills(18).replace(/^<div[^>]*>|<\/div>$/g, '');
   const row = (a, v) => `<div class="stat"><span>${a}</span><b>${v}</b></div>`, secs = Math.round(songMs(song) / (fast ? 1.5 : 1) / 1000), tiles = (((song.levels || {}).levels || {})[diff] || []).length;
   $('bountyHead').innerHTML = `<div style="display:flex;align-items:center;gap:14px">${bountyArt(song).replace('class="bArt" style="', 'class="bArt" style="width:76px;height:76px;')}<div style="flex:1;min-width:0"><h1>${esc(song.title)}</h1><div class="dim">${esc(song.artist)}</div></div></div><div id="bountyWorth"><span class="price">${moneyOf(b.dollars)}</span></div>`;
-  $('bountyBody').innerHTML = row('Score to beat', b.score.toLocaleString()) + (b.win ? row('Won by', esc(shownName(b.win.who, b.win.name))) + row('Winning score', b.win.score.toLocaleString()) : row('Your best', best ? best.score.toLocaleString() : 'Not played yet'))
+  $('bountyBody').innerHTML = row('Score to beat', b.score.toLocaleString()) + (b.win ? row('Won by', esc(shownName(b.win.who, b.win.name))) + row('Winning score', b.win.score.toLocaleString()) : '') + row('Highest score possible', '<span id="bountyTop">…</span>') + (b.win ? '' : row('Your best', best ? best.score.toLocaleString() : 'Not played yet'))
     + row('Difficulty', LABEL[diff] || diff) + row('Speed', fast ? '1.5x' : 'Normal') + row('Tiles', tiles.toLocaleString()) + row('Length', Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0')) + (b.tokens ? row('Unlocks for', tokenWord(b.tokens)) : '') + row('Posted', new Date(b.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }));
+  const top = $('bountyTop'); scoreTop(song, b.key).then(n => { if (n) top.textContent = Math.max(n, b.score, b.win ? b.win.score : 0).toLocaleString(); else top.closest('.stat').remove(); }).catch(() => { top.closest('.stat').remove(); });
   autoShow(!b.win); const go = $('bountyGo'); go.innerHTML = '';
   if (!b.win) { const x = document.createElement('button'); x.id = 'bountyPlay'; x.style.marginTop = '4px'; x.textContent = 'Play for ' + moneyOf(b.dollars); x.onclick = () => { prefs.fast = fast; bountyNext = id; startPlay(song, diff); }; go.appendChild(x); }
   const eye = showButton([b]); eye.style.marginTop = '12px'; go.appendChild(eye);
