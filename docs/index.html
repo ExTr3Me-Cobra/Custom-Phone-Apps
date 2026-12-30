@@ -509,6 +509,7 @@
   <button class="line" id="rate" style="margin-top:10px"></button>
   <div class="dim" id="ghostNote" style="display:none;margin-top:8px;line-height:1.45;font-size:13px"></div>
   <div id="sheetBounty"></div>
+  <button class="line" id="autoReset" aria-pressed="false" style="display:none;margin-top:10px"></button>
   <div id="diffs" style="margin-top:10px"></div>
   <div id="sources"></div>
   <div class="dim" id="sheetNote" style="margin-top:12px"></div>
@@ -871,7 +872,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 233;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 234;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2322,10 +2323,66 @@ const WALLET = px => `<svg viewBox="0 0 32 28" width="${px}" height="${px * 0.87
 const bills = (n, far) => `<div class="bills"${far ? ` style="--far:${far}"` : ''}>${Array.from({ length: n }, (_, k) => `<i${k % 2 ? ' class="note"' : ''} style="left:${(k * 61.8 + 4) % 94}%;font-size:${14 + k * 7 % 16}px;animation-duration:${(2.6 + k * 0.37 % 2).toFixed(2)}s;animation-delay:-${(k * 0.83 % 4).toFixed(2)}s">$</i>`).join('')}</div>`;
 const stampHtml = b => `<div class="stamp"><img src="${faceOf(b.win.who)}" alt="" title="${esc(shownName(b.win.who, b.win.name))}"><span>Bounty Complete</span></div>`;
 /** A song's page: the money comes down behind it, and the bounties on it are named. */
+// Auto reset: with it on, a run at a bounty starts over by itself once nothing the player could still do would beat the score. Only offered on a
+// song with an open bounty, to those who can win it.
+const autoReset = () => localStorage.autoReset === '1';
+function autoShow(on) {
+  const b = $('autoReset'), is = autoReset(); b.style.display = on ? '' : 'none'; b.setAttribute('aria-pressed', is); b.style.borderColor = is ? '#2ee66b' : '';
+  b.innerHTML = `Auto reset: ${is ? 'On' : 'Off'}<span class="dim" style="display:block;font-size:12.5px;font-weight:500;margin-top:3px">Starts over once the bounty is out of reach</span>`;
+}
+$('autoReset').onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; autoShow(true); };
+/**
+ * The most this run could still end with, never less than what is possible: every tile a Perfect, the streak never broken, the gold bar caught, held tiles
+ * shaken faster than a finger can, and the x2 and x4 bonuses started at whichever moments pay best. [slack] is how far a tap may lie from its tile: where
+ * that could move a tile into or out of a bonus, it is counted as inside.
+ */
+function bestStill(e, now) {
+  const slack = e.early + e.late, ev = []; let hits = 0;      // ev: [time, points at x1, whether it counts towards a bonus]
+  const streak = base => base * (100 + Math.min(e.combo + ++hits + 4, 100)) / 100, SHAKE = 0.2;      // points for each ms of shaking: 25 turns a second
+  for (let i = e.first; i < e.tiles.length; i++) {
+    const t = e.tiles[i], open = t.state === PENDING; if (t.extra || t.dead || !open && t.state !== HOLDING) continue;
+    if (open) ev.push([t.t, streak(100) + 1, 1]);
+    if (!t.hold) continue; const end = t.t + t.hold;
+    if (t.slide) { const steps = t.path.length - 1; for (let k = t.crossed; k < steps; k++) ev.push([t.t + t.hold * (k + 1) / steps, streak(60) + 1, 1]); }
+    else for (let at = open ? t.t : Math.max(t.t, now); at < end; at += 250) { const long = Math.min(250, end - at); ev.push([at + long, long * SHAKE + 8, 0]); }
+    ev.push([end, t.hold / 8 + 51, 0]);
+  }
+  ev.sort((a, b) => a[0] - b[0]); const n = ev.length; if (!n) return e.score;
+  const gFrom = (e.goldState === 1 ? e.goldFrom : e.goldAt == null || e.goldState ? Infinity : e.goldAt - e.goldWithin) - slack, gTo = (e.goldState === 1 ? e.goldUntil : e.goldAt == null || e.goldState ? -Infinity : e.goldAt + e.goldWithin + e.boostMs) + slack;
+  const sum = new Float64Array(n + 1), count = new Int32Array(n + 1), nth = [];      // sums of the points and of the hits that count, up to each one
+  for (let i = 0; i < n; i++) { const [t, pts, c] = ev[i]; sum[i + 1] = sum[i] + Math.ceil(pts * e.worth + 1) * (t >= gFrom && t <= gTo ? 2 : 1); count[i + 1] = count[i] + c; if (c) nth.push(i); }
+  const from = t => { let a = 0, b = n; while (a < b) { const m = a + b >> 1; if (ev[m][0] < t) a = m + 1; else b = m; } return a; };      // the first at or after t
+  // v0[i]: the most from i on without a bonus and nothing counted. two[i] / four[i]: the same from the hit i that starts x2 / x4, with what the bonus adds.
+  const v0 = new Float64Array(n + 1), two = new Float64Array(n), four = new Float64Array(n), best2 = new Float64Array(n + 1);      // best2[m]: the best of (sum up to a hit, and on with x2 from there) over all hits from m on
+  const plain = (i, need) => { const m = nth[count[i] + Math.max(1, need) - 1]; return Math.max(sum[n] - sum[i], m === undefined ? 0 : best2[m] - sum[i]); };
+  const after = until => { const a = from(until - slack); return [from(until + slack), v0[a]]; };
+  const inside = (m, until, need) => {      // x2 is running until then: either it runs out, or [need] more hits within it raise it to x4 at the best moment
+    const [end, rest] = after(until), start = m; let top = 2 * (sum[end] - sum[start]) + rest;
+    for (let k = count[start] + need - 1; k < nth.length && nth[k] < end; k++) top = Math.max(top, 2 * (sum[nth[k] + 1] - sum[start]) + four[nth[k]]);
+    return top; };
+  for (let i = n - 1; i >= 0; i--) {
+    if (ev[i][2]) { const until = ev[i][0] + e.boostMs, back = from(ev[i][0] - slack), [end, rest] = after(until);
+      four[i] = 4 * (sum[end] - sum[back]) + rest;
+      two[i] = 2 * (sum[i + 1] - sum[back]) + inside(i + 1, until, 25); }
+    best2[i] = Math.max(best2[i + 1], ev[i][2] ? sum[i + 1] + two[i] : 0);
+    v0[i] = plain(i, 25);
+  }
+  const more = now < e.boostUntil ? e.mult >= 4 ? (([end, rest]) => 4 * sum[end] + rest)(after(e.boostUntil)) : inside(0, e.boostUntil, Math.max(1, 25 - e.cleanHits)) : plain(0, 25 - e.cleanHits);
+  return e.score + Math.ceil(more);
+}
+/** Looks now and then, in a run at a bounty with Auto reset on, whether it can still be won. If not: a word about it, and from the start again. */
+function autoStep(p, now) {
+  if (!p.prize || !autoReset() || now < (p.autoAt || 0)) return false; const e = p.engine;
+  if (p.autoOff == null) p.autoOff = bestStill(e, now) <= p.prize.score;      // out of reach before the first tile (say, no gold bar on this phone): starting over would never end
+  p.autoAt = now + 1500 * p.rate; if (p.autoOff || !e.resolved || e.finished || bestStill(e, now) > p.prize.score) return false;
+  p.over = true; stopSound(); diag('run', 'auto reset at ' + e.score + ' of ' + p.prize.score);
+  shade('<h2>Bounty out of reach</h2><div class="dim">Starting over</div>', true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
+}
 function bountySheet(song) {
   const all = picking ? [] : bountiesOf(song), open = all.filter(b => !b.win), el = $('sheet'); el.classList.toggle('cash', !!all.length); el.classList.toggle('paid', !!all.length && !open.length);
   $('sheetBills').innerHTML = all.length ? bills(18).replace(/^<div[^>]*>|<\/div>$/g, '') : '';
   $('sheetBounty').innerHTML = all.map(b => `<button class="bCard${b.win ? ' paid' : ''}" data-b="${b.id}"><div><b>${b.win ? 'Claimed' : 'Bounty'} · ${esc(keyName(b.key))}</b><span class="dim">${b.win ? 'Won by ' + esc(shownName(b.win.who, b.win.name)) + ' with ' + b.win.score.toLocaleString() : 'Beat ' + esc(b.score.toLocaleString()) + ' first. Ghost always on'}</span></div><span class="price">${moneyOf(b.dollars)}</span>${bills(5, '110px')}</button>`).join('');
+  autoShow(open.length > 0 && !boss());
   for (const c of document.querySelectorAll('#sheetBounty [data-b]')) c.onclick = () => { const b = bounties.find(b => b.id === c.dataset.b), fast = b && /@1\.5$/.test(b.key); if (b && fast !== prefs.fast) { prefs.fast = fast; showSheet(song); } };      // to the speed this one is for
   for (const d of document.querySelectorAll('#diffs .diff[data-d]')) {
     const b = picking ? null : bountyFor(song, d.dataset.d + (prefs.fast ? '@1.5' : '')); d.classList.toggle('cash', !!b); d.classList.toggle('paid', !!(b && b.win)); for (const x of d.querySelectorAll('.price, .stamp, .bills')) x.remove(); if (!b) continue;
@@ -3075,6 +3132,7 @@ function frame() {
   if (bad > (p.bad || 0)) { p.bad = bad; if (prefs.buzz && navigator.vibrate) navigator.vibrate(35); if (prefs.duck) stumble(p); }
   draw(p, now);
   if (p.song.lesson == null && e.life <= 0) { runFailed(); return; }
+  if (p.prize && autoStep(p, now)) return;
   const lastTile = e.tiles.length ? e.tiles[e.tiles.length - 1] : null;
   if (now > p.totalMs + 300 || (e.finished && lastTile && now > lastTile.t + lastTile.hold + 2500 && now > p.totalMs - 4000)) { finish(); return; }
   requestAnimationFrame(frame);
