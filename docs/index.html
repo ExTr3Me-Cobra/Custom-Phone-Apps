@@ -585,6 +585,10 @@
   <div class="dim">A missed tile or a wrong tap makes the music dip and go dull for a moment, with a soft thud.</div>
   </div>
   <div class="set">
+  <label id="fullRow"><input type="checkbox" id="full" style="width:auto;margin-right:8px">Full screen while playing</label>
+  <div class="dim">Lets phones with a 120 Hz screen draw songs at up to 120 pictures a second. Off uses less battery.</div>
+  </div>
+  <div class="set">
   <label>Notifications</label>
   <div class="dim">This phone is told when someone invites you to a 1v1, and when the other player is ready and waiting for you.</div>
   <button class="line" id="pushSet" style="margin-top:8px">Turn on notifications</button>
@@ -680,6 +684,7 @@
   </div>
 </div>
 
+<canvas id="fastC" width="1" height="1" aria-hidden="true" style="position:fixed;inset:auto auto 0 0;width:1px;height:1px;opacity:.01;pointer-events:none"></canvas><!-- see fastOn -->
 <div id="game" class="screen">
   <canvas id="c"></canvas>
   <div id="lineSet" hidden style="position:absolute;left:16px;right:16px;top:calc(12px + var(--safe-top, env(safe-area-inset-top)));z-index:3;padding:14px;border-radius:14px;background:#0a0f0c;border:1px solid #2c4034;text-align:center">
@@ -700,7 +705,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, or for a Profile Highlight { proud, slot, other }
-const show = id => { if (!$(id).classList.contains('on')) diag('screen', id); if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
+const show = id => { if (!$(id).classList.contains('on')) diag('screen', id); if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); if (id !== 'game' && id !== 'room') fastOff();
   document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud));
   for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.bounty ? 'Pick a crown to put a bounty on' : picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.party ? (picking.climb ? 'Speed Climb ' : picking.battle ? 'Battle ' : '') + 'Free-For-All' : picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT', 'EXTREME'];      // Easy is only used by the tutorial
@@ -734,6 +739,7 @@ const prefs = {
   get barThick() { return Math.max(1, Math.min(24, +(localStorage.barThick || 12))); }, set barThick(v) { localStorage.barThick = v; },     // the gold bar and the purple ones, in pixels
   get sides() { return localStorage.barSides === '1'; }, set sides(v) { localStorage.barSides = v ? '1' : '0'; },      // they are caught by pressing both of their ends at once, not by a jerk
   get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
+  get full() { return localStorage.full !== '0'; }, set full(v) { localStorage.full = v ? '1' : '0'; },      // full screen while playing, for 120 pictures a second (see fastOn)
   get duck() { return localStorage.duck !== '0'; }, set duck(v) { localStorage.duck = v ? '1' : '0'; },      // on unless switched off
 };
 
@@ -892,7 +898,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 244;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 245;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2720,7 +2726,7 @@ async function startPlay(song, diff, plain, watch) {
   hush(); if (!queue.length) queueNotes = [];
   const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 has the speed its invite says
   const chal = song.lesson == null && !duel ? chalNext : null; chalNext = null;      // a Player Challenge: against the run that was sent, at its speed
-  matchLoads = !!duel; show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true);
+  matchLoads = !!duel; show('game'); fastOn(); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true);
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   if (!(await soundReady(() => duel && duel.off))) return;
@@ -3321,6 +3327,28 @@ function boostColor(clock, tileT, deep) {
   if (x > span) x = span * 2 - x;
   return hsv(88 + x, 0.8, deep ? 0.78 : 1);
 }
+// Browsers on Android hold a page to 60 pictures a second on a 120 Hz screen, but for the moments a finger drags. They let go of that for a page that
+// fills the whole screen and has a canvas in it, which they take for a game. So the game goes full screen as a song starts, stays so from one try to the
+// next, and leaves it on the way back to the menus. A browser only allows it right after a touch: for a match that is the touch that readies up, where the
+// game's own canvas is not in sight yet, hence the tiny one (fastC). A phone that gets no faster by it is left alone for three days, then tried again.
+const fastCan = () => /Android/.test(navigator.userAgent) && !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
+const fast = { on: false, slow: 0 }, isFull = () => !!document.fullscreenElement;
+function fastOn() {
+  if (isFull() || !fastCan() || !prefs.full || Date.now() < +(localStorage.fastNo || 0)) return; fast.slow = 0;
+  try { Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); } catch (e) {}
+}
+function fastOff() { if (!fast.on) return; fast.on = false; try { if (isFull()) Promise.resolve(document.exitFullscreen()).catch(() => {}); } catch (e) {} }
+document.addEventListener('fullscreenchange', () => {
+  const on = (document.querySelector('.screen.on') || {}).id, here = on === 'game' || on === 'room'; if (isFull()) { fast.on = true; if (!here) fastOff(); return; }
+  if (!fast.on) return; fast.on = false;
+  if (here && !document.hidden) dispatchEvent(new PopStateEvent('popstate'));      // the back button: the browser kept it for itself to leave the full screen, so the game does here what it always does at back
+});
+/** What the last seconds of a song in full screen say about this phone: how fast it can go, or that it gains nothing. */
+function fastSeen(fps) {
+  if (!fast.on) return; const top = phone.hzMax || 60;
+  if (fps > top * 1.15) { phone.hzMax = RATES.reduce((best, r) => Math.abs(r - fps) < Math.abs(best - fps) ? r : best, RATES[0]); keep('phone', phone); }
+  if (fps > 75) { fast.slow = 0; return; } if (++fast.slow === 5) { localStorage.fastNo = Date.now() + 3 * 864e5; diag('run', 'full screen gives no more than ' + Math.round(fps) + ' pictures a second'); }
+}
 /** Holds the game to the phone's own top rate (the highest it has ever been seen to redraw at). Every two seconds
  *  of play the pictures drawn are counted. Short of the top rate, the game is drawn a step less sharp, which is
  *  what costs a phone the most. If that did not help, something outside the game holds the rate down (a battery
@@ -3330,8 +3358,9 @@ function keepPace(p, clock) {
   const f = p.pace || (p.pace = { last: clock, n: 0, sum: 0, skip: 2 }), gap = clock - f.last; f.last = clock;
   if (gap > 0 && gap < 250) { f.n++; f.sum += gap; }
   if (f.sum < 2000) return;
-  const fps = f.n * 1000 / f.sum, top = phone.hzMax || 60; f.n = 0; f.sum = 0;
+  const fps = f.n * 1000 / f.sum; f.n = 0; f.sum = 0;
   if (f.skip > 0) { f.skip--; return; }      // the first seconds of a song, and the ones after a change, are not judged
+  fastSeen(fps); const top = phone.hzMax || 60;
   const note = () => { if (sharp || plainly) keep('paceKept', { sharp, plain: plainly, at: paceKept ? paceKept.at : Date.now() }); else localStorage.removeItem('paceKept'); };
   const set = to => { sharp = to; sessionStorage.sharp = to; resize(); f.skip = 1; }, bare = to => { plainly = to; f.skip = 1; };
   if (pace.tried) { const t = pace.tried; pace.tried = null; if (fps < top * 0.93 && fps < t.fps * (t.plain ? 1.04 : 1.08)) { if (t.plain) { pace.full = true; bare(false); } else { pace.stuck = true; set(t.was); } note(); return; } note(); }
@@ -3823,7 +3852,7 @@ function diagDone() {
   try {
     const L = diagOf(p), s = duelStats(p), d = p.duel, ran = Math.max(1, L.last - L.from);
     diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.diff, rate: p.rate, how: p.show ? 'watching a bounty run' : p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
-      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost });
+      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), full: isFull(), w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost });
     diagNew = true; localStorage.diagOwed = ++diagOwed; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
     diag('song', p.song.title + ' ' + p.diff + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches');
   } catch (e) { diag('error', 'the log of a song: ' + e); }
@@ -4823,7 +4852,7 @@ function showRoom(d) {
   if (held) { const r = room; roomWrite(r, { ready: held.ready, here: Date.now() }).catch(() => {}).then(() => { if (room === r) roomTick(); }); } else roomTick();
 }
 /** The button of the room: ready, or not any more. */
-async function roomReadyTap() { const r = room; if (!r || r.started) return; soundOn(); if (r.ready) return roomUnready(false);
+async function roomReadyTap() { const r = room; if (!r || r.started) return; soundOn(); if (r.ready) return roomUnready(false); fastOn();
     if (r.wish) { r.wish = false; return roomSay(); }
     if (!(await allSongs()).some(x => x.id === r.d.invite.song) || !(await soundHere(r.d.invite.song))) { if (room === r) { r.wish = true; r.has = false; roomSay(); songsWatch(); roomSong(r); } return; }      // this player is made ready when it has come
     if (room !== r || r.started || r.ready || document.hidden) return;      // the player moved on meanwhile
@@ -6692,6 +6721,8 @@ $('tutorial').onclick = tutorialStart;
 $('faceChange').onclick = () => showFace(false);
 if (!navigator.vibrate) $('buzzRow').closest('.set').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
+if (!fastCan()) $('fullRow').closest('.set').style.display = 'none';
+$('full').checked = prefs.full; $('full').onchange = ev => { prefs.full = ev.target.checked; localStorage.removeItem('fastNo'); };
 $('duck').checked = prefs.duck; $('duck').onchange = ev => { prefs.duck = ev.target.checked; };
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
