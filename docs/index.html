@@ -91,7 +91,7 @@
   #ballSet.nudge #ballR { border-radius: 22px; box-shadow: 0 0 0 2px #2ee66b, 0 0 16px rgba(46,230,107,.45); }      /* (steady: anything else that moves here would give a beat of its own) */
   @media (max-height: 600px) { #ballEx { display: none !important; } }
   .mode.climb { border-color: #ff3d5a; background: linear-gradient(100deg, #123a22, #3d3208 50%, #450d16); } .mode.climb b { color: #ffe27a; } .mode.climb small { color: #e2d3b4; }
-  #modes3 { display: flex; gap: 8px; margin: 2px 0 14px; } #sheet.picking #modes3 { display: none; }
+  #modes3 { display: flex; gap: 8px; margin: 14px 0 4px; } #sheet.picking #modes3 { display: none; }
   #modes3 button { flex: 1 1 0; min-width: 0; margin: 0; padding: 13px 2px; border: 2px solid #ff8a3c; border-radius: 14px; background: linear-gradient(135deg, #3a1505, #1d0b04); color: #ffb37a; font-size: 14px; font-weight: 800; line-height: 1.1; white-space: nowrap; opacity: .5; }
   #modes3 [data-mode="battle"] { border-color: #b04dff; background: linear-gradient(135deg, #2c0a45, #150520); color: #dcaaff; }
   #modes3 [data-mode="climb"] { border-color: #ff3d5a; background: linear-gradient(100deg, #123a22, #3d3208 50%, #450d16); color: #ffe27a; }
@@ -546,11 +546,11 @@
 </div>
 <div id="sheet" class="screen">
   <div class="top"><button class="plain" id="sheetBack">Back</button><button class="plain" id="remove">Delete</button></div>
-  <div id="modes3" role="tablist"><button role="tab" data-mode="">Traditional</button><button role="tab" data-mode="battle">Battle</button><button role="tab" data-mode="climb">Speed Climb</button></div>
   <h1 id="sheetTitle"></h1>
   <div style="display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0"><div class="dim" id="sheetArtist"></div>
   <div class="dim" id="sheetGenre" style="margin-top:6px"></div></div><button id="ghostBtn" title="Play against a ghost"></button></div>
   <button class="line" id="rate" style="margin-top:10px"></button>
+  <div id="modes3" role="tablist"><button role="tab" data-mode="">Traditional</button><button role="tab" data-mode="battle">Battle</button><button role="tab" data-mode="climb">Speed Climb</button></div>
   <div id="diffs" style="margin-top:10px"></div>
   <div id="sources"></div>
   <div class="dim" id="sheetNote" style="margin-top:12px"></div>
@@ -941,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 289;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 290;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
