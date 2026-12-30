@@ -790,7 +790,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 215;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 216;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -4883,7 +4883,7 @@ function rematch(p, d) {
     const next = { dir: d.dir.replace(/[^.]+$/, id), re: (d.re || 0) + 1, opp: d.opp, oppName: d.oppName, host: d.host, live: true, ch: d.ch, pc: d.pc, song: o.song.id, title: o.song.title, key: o.key, battle: d.battle, arms: o.arms, count: o.count, potato: !!(d.battle && o.potato),
       me: { state: 'playing' }, them: { state: 'playing', score: 0 }, lean: 0, lastAt: Date.now(), imgMe: img(me()), imgThem: img(d.opp) };
     play = null; duelLoading = duelNext = next; duelWire(next); startPlay(o.song, diffOf(o.key)); };
-  const agreed = () => { if (d.host && r.mine && r.theirs && !r.choose) { send({ rm: 'set' }); r.choose = true; draw(); } };
+  const agreed = () => { if (d.host && r.mine && r.theirs && !r.choose) { send({ rm: 'set', n: r.round }); r.choose = true; draw(); } };
   const yes = () => { soundOn(); r.mine = true; r.said = ''; send({ rm: 1, n: r.round }); draw(); agreed(); };
   const no = said => { const back = r.mine ? 1 : 0; reset(); r.round++; r.said = said; send({ rm: 0, n: r.round, back }); home(); draw(); };
   /** This player has chosen. The other phone answers "go" when it can play that, and only then does either begin. */
@@ -4900,30 +4900,31 @@ function rematch(p, d) {
     send({ rm: 'go', id: m.id }); start({ song, key: m.key, arms: armsOf(m.arms), count: Math.max(0, Math.min(ATK_MOST, Math.round(+m.count) || 0)), potato: m.potato === true }, m.id); };
   const hear = m => {
     if (m.rm === 1) { if ((+m.n || 0) < r.round) return; r.theirs = true; r.no = false; r.said = ''; draw(); agreed(); }
-    else if (m.rm === 0) { const asked = r.mine, had = r.theirs, chose = r.choose; r.round = Math.max(r.round, +m.n || 0); reset(); if (asked && !m.back) { r.no = true; r.said = d.oppName + ' declined the rematch.'; } else if (asked || had) r.said = d.oppName + (chose ? ' cancelled the rematch.' : ' took the rematch back.'); home(); draw(); }
+    else if (m.rm === 0) { if (+m.n <= r.round) return; const asked = r.mine, had = r.theirs, chose = r.choose; r.round = Math.max(r.round, +m.n || 0); reset(); if (asked && !m.back) { r.no = true; r.said = d.oppName + ' declined the rematch.'; } else if (asked || had) r.said = d.oppName + (chose ? ' cancelled the rematch.' : ' took the rematch back.'); home(); draw(); }
     else if (m.rm === 'bye') lost();
-    else if (m.rm === 'set' && !d.host) { if (r.mine) { r.theirs = r.choose = true; draw(); } }      // taken back meanwhile: their phone hears that too
+    else if (m.rm === 'set' && !d.host) { if (r.mine && (m.n == null || +m.n === r.round)) { r.theirs = r.choose = true; draw(); } }      // taken back meanwhile: their phone hears that too
     else if (m.rm === 'pick') theirPick(m);
     else if (m.rm === 'away') r.far = true; else if (m.rm === 'back') r.far = false;
     else if (m.rm === 'getting' && r.sent) { r.getting = true; draw(); }
     else if (m.rm === 'nosong' && r.sent) { r.said = d.oppName + ' does not have ' + r.sent.song.title + ' on their phone yet. Choose another song, or try again once it has downloaded there.'; r.sent = null; draw(); }
     else if (m.rm === 'go') { if (r.sent && r.sent.id === m.id) start(r.sent, m.id); else send({ left: 1, early: 1 }); } };
+  const invite = () => { shade(null); play = null; picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, climb: isClimb(d.key) }; duelSong(p.song, d.key, d.arms || [], d.count || 0, d.potato); };
   const draw = () => {
     const at = $('rematch'); if (!at || play !== p || moved) return; const line = t => t ? `<div class="dim" style="margin-bottom:6px">${esc(t)}</div>` : '', box = t => `<div style="padding:12px 14px;border:2px solid #2ee66b;border-radius:16px;background:rgba(46,230,107,.08)">${t}</div>`;
     const choice = '<button id="rmKeep" style="margin-top:10px">Keep Settings</button><button id="rmSong">Change Song</button>', off = '<button class="line" id="rmOff">Cancel rematch</button>';
-    at.innerHTML = d.bot ? (r.choose ? box('<b style="font-size:18px">Rematch</b>' + choice) : '<button id="rmYes">Rematch</button>') : r.gone ? line(r.said) + '<button id="rmInvite">Send a rematch invite</button>'
+    at.innerHTML = d.bot ? (r.choose ? box('<b style="font-size:18px">Rematch</b>' + choice) : '<button id="rmYes">Rematch</button>') : r.gone ? (r.ask ? box('<b style="font-size:18px">Rematch invite</b>' + choice + '<button class="line" id="rmOff">Cancel</button>') : line(r.said) + '<button id="rmInvite">Send a rematch invite</button>')
       : r.sent ? line(r.getting ? d.oppName + ' is downloading ' + r.sent.song.title : 'Starting the rematch') + off
       : r.choose ? (myPick ? box('<b style="font-size:18px">Rematch agreed. You choose</b>' + line(r.said) + choice + off) : box(`<b style="font-size:18px">Rematch agreed</b><div style="margin-top:4px">${r.getting ? 'Downloading the song ' + them + ' chose' : them + ' is choosing the song and settings'}</div>` + line(r.said) + off))
       : r.theirs && !r.mine ? box(`<b style="font-size:18px">${them} wants a rematch</b><button id="rmYes" style="margin-top:10px">Accept</button><button class="line" id="rmNo">Decline</button>`)
       : r.mine ? line(r.theirs ? 'Rematch agreed' : 'Waiting for ' + d.oppName + ' to accept the rematch') + off
       : line(r.said) + `<button id="rmYes"${r.no ? ' disabled style="opacity:.4"' : ''}>Rematch</button>`;
     const on = (id, f, wait = from) => { const b = $(id); if (b) b.onclick = () => { if (Date.now() - wait > 1000) f(); }; };      // no touch for a second, as with the button under it
-    const shown = r.choose ? (r.chooseAt = r.chooseAt || Date.now() - 600) : r.chooseAt = 0;      // a second tap on Accept must not land on a choice
-    on('rmYes', d.bot ? () => { soundOn(); r.choose = true; draw(); } : yes); on('rmNo', () => no('You declined the rematch.')); on('rmOff', () => no(''));
-    on('rmKeep', d.bot ? () => { soundOn(); play = null; botMatch(d.opp, p.song, d.key, d.battle, d.arms, d.count, d.potato); } : () => pick(p.song, d.key, d.arms || [], d.count || 0, d.potato), shown);
-    on('rmSong', () => { if (d.bot) { shade(null); play = null; } picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, potato: d.potato, climb: isClimb(d.key), ...(d.bot ? {} : { again: r }) }; showHome(); }, shown);
-    on('rmInvite', () => { shade(null); play = null; picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, climb: isClimb(d.key) }; duelSong(p.song, d.key, d.arms || [], d.count || 0, d.potato); });
-    if (r.choose || (r.theirs && !r.mine)) at.scrollIntoView({ block: 'nearest' }); };
+    const shown = r.choose || r.ask ? (r.chooseAt = r.chooseAt || Date.now() - 600) : r.chooseAt = 0;      // a second tap on Accept must not land on a choice
+    on('rmYes', d.bot ? () => { soundOn(); r.choose = true; draw(); } : yes); on('rmNo', () => no('You declined the rematch.')); on('rmOff', () => { if (r.gone) { r.ask = false; draw(); } else no(''); });
+    on('rmKeep', d.bot ? () => { soundOn(); play = null; botMatch(d.opp, p.song, d.key, d.battle, d.arms, d.count, d.potato); } : () => r.gone ? invite() : pick(p.song, d.key, d.arms || [], d.count || 0, d.potato), shown);
+    on('rmSong', () => { if (d.bot || r.gone) { shade(null); play = null; } picking = { them: { who: d.opp, name: d.oppName }, battle: d.battle, potato: d.potato, climb: isClimb(d.key), ...(d.bot || r.gone ? {} : { again: r }) }; showHome(); }, shown);
+    on('rmInvite', () => { r.ask = true; draw(); });
+    if (r.choose || r.ask || (r.theirs && !r.mine)) at.scrollIntoView({ block: 'nearest' }); };
   r.back = home; r.chosen = (song, key, arms, count, potato) => { show('game'); pick(song, key, arms, count, potato); };
   // The app went to the back. Once agreed that is fine for a while: picking a music file or copying a link does it. Before that, this player's wish for a rematch goes.
   r.off = () => { if (r.gone || moved) return; if (r.choose && !r.sent) send({ rm: 'away' }); else if (r.mine) no(''); };
@@ -5310,9 +5311,9 @@ function partyAgain(p, d) {
     r.sent = { id: m.id, song, key: m.key, arms: armsOf(m.arms), count: Math.max(0, Math.min(ATK_MOST, Math.round(+m.count) || 0)), potato: m.potato === true }; send({ rm: 'go', id: m.id }, 0); draw(); };
   r.hear = m => { if (moved || r.gone) return; const s = d.seats[m.f];
     if (m.rm === 1) { if ((+m.n || 0) >= r.round) { r.votes.add(m.f); draw(); agreed(); } }
-    else if (m.rm === 0) { const had = r.mine || r.votes.size; r.round = Math.max(r.round, +m.n || 0); reset(); if (had) r.said = s.name + ' does not want a rematch right now.'; home(); draw(); }
+    else if (m.rm === 0) { if (+m.n <= r.round) return; const had = r.mine || r.votes.size; r.round = Math.max(r.round, +m.n || 0); reset(); if (had) r.said = s.name + ' does not want a rematch right now.'; home(); draw(); }
     else if (m.rm === 'bye') { s.gone = true; r.lost(s); }
-    else if (m.f === 0 && m.rm === 'set') { if (r.mine) { r.choose = true; draw(); } }
+    else if (m.f === 0 && m.rm === 'set') { if (r.mine && (m.n == null || +m.n === r.round)) { r.choose = true; draw(); } }
     else if (m.f === 0 && m.rm === 'pick') theirs(m);
     else if (m.f === 0 && m.rm === 'start') { if (r.sent && r.sent.id === m.id) start(r.sent); }
     else if (d.host && r.sent && m.id === r.sent.id) { if (m.rm === 'nosong') { r.said = s.name + ' does not have ' + r.sent.song.title + ' on their phone yet. Choose another song, or try again once it has downloaded there.'; r.sent = null; draw(); } else if (m.rm === 'go') { r.going.add(m.f); if (people.every(o => r.going.has(o.i))) start(r.sent); } } };
@@ -5322,16 +5323,16 @@ function partyAgain(p, d) {
   const draw = () => {
     const at = $('rematch'); if (!at || play !== p || moved) return; const line = t => t ? `<div class="dim" style="margin-bottom:6px">${esc(t)}</div>` : '', box = t => `<div style="padding:12px 14px;border:2px solid #2ee66b;border-radius:16px;background:rgba(46,230,107,.08)">${t}</div>`;
     const choice = '<button id="rmKeep" style="margin-top:10px">Keep Settings</button><button id="rmSong">Change Song</button>', off = '<button class="line" id="rmOff">Cancel rematch</button>', wait = people.filter(s => !r.votes.has(s.i)).map(s => s.name), want = people.filter(s => r.votes.has(s.i)).map(s => s.name);
-    at.innerHTML = r.gone ? line(r.said) + '<button id="rmInvite">Send a rematch invite</button>' : alone ? (r.choose ? box('<b style="font-size:18px">Rematch</b>' + choice) : '<button id="rmYes">Rematch</button>')
+    at.innerHTML = r.gone ? (r.ask ? box('<b style="font-size:18px">Rematch invite</b>' + choice + '<button class="line" id="rmOff">Cancel</button>') : line(r.said) + '<button id="rmInvite">Send a rematch invite</button>') : alone ? (r.choose ? box('<b style="font-size:18px">Rematch</b>' + choice) : '<button id="rmYes">Rematch</button>')
       : r.choose ? (d.host ? r.sent ? line('Starting the rematch') + off : box('<b style="font-size:18px">Rematch agreed. You choose</b>' + line(r.said) + choice + off) : box(`<b style="font-size:18px">Rematch agreed</b><div style="margin-top:4px">${esc(r.getting || d.seats[0].name + ' is choosing the song and settings')}</div>` + line(r.said) + off))
       : r.mine ? line('Waiting for ' + andList(wait.length ? wait : [d.seats[0].name])) + off
       : line(r.said || (want.length ? andList(want) + (want.length > 1 ? ' want' : ' wants') + ' a rematch' : '')) + '<button id="rmYes">Rematch</button>';
-    const on = (id, f, since = from) => { const b = $(id); if (b) b.onclick = () => { if (Date.now() - since > 1000) f(); }; }, shown = r.choose ? (r.chooseAt = r.chooseAt || Date.now() - 600) : r.chooseAt = 0;
-    on('rmYes', () => { soundOn(); if (alone) r.choose = true; else { r.mine = true; r.said = ''; send({ rm: 1, n: r.round }); agreed(); } draw(); }); on('rmOff', no);
-    on('rmKeep', () => pick(p.song, d.key, d.arms, d.count, d.potato), shown);
+    const on = (id, f, since = from) => { const b = $(id); if (b) b.onclick = () => { if (Date.now() - since > 1000) f(); }; }, shown = r.choose || r.ask ? (r.chooseAt = r.chooseAt || Date.now() - 600) : r.chooseAt = 0;
+    on('rmYes', () => { soundOn(); if (alone) r.choose = true; else { r.mine = true; r.said = ''; send({ rm: 1, n: r.round }); agreed(); } draw(); }); on('rmOff', () => { if (r.gone) { r.ask = false; draw(); } else no(); });
+    on('rmKeep', () => { if (r.gone) { shade(null); play = null; picking = set(); partySong(p.song, d.key, d.arms || [], d.count || 0, d.potato); } else pick(p.song, d.key, d.arms, d.count, d.potato); }, shown);
     const two = [...d.seats.filter(s => s !== d.me && !s.bot), ...d.seats.filter(s => s.bot)].map(s => ({ who: s.who, name: s.name })), set = () => ({ party: two, them: { who: two[0].who, name: andList(two.map(o => o.name)) }, battle: d.battle, potato: d.potato, climb: isClimb(d.key) });
-    on('rmSong', () => { if (alone) { shade(null); play = null; } picking = { ...set(), ...(alone ? {} : { again: r }) }; showHome(); }, shown);
-    on('rmInvite', () => { shade(null); play = null; picking = set(); partySong(p.song, d.key, d.arms || [], d.count || 0, d.potato); }); };
+    on('rmSong', () => { if (alone || r.gone) { shade(null); play = null; } picking = { ...set(), ...(alone || r.gone ? {} : { again: r }) }; showHome(); }, shown);
+    on('rmInvite', () => { r.ask = true; draw(); }); if (r.ask) at.scrollIntoView({ block: 'nearest' }); };
   if (r.gone) partyClose(d); else if (alone) { clearInterval(d.beat); d.closed = true; }
   else { page = setInterval(() => { if (!$('game').classList.contains('on') && !(picking && picking.again === r)) { r.leave(); shade(null); if (play === p) play = null; } }, 1000); for (const m of d.asked.splice(0)) r.hear(m); }
   draw();
