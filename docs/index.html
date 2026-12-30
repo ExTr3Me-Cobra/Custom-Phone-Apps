@@ -195,6 +195,19 @@
   #shade { position: absolute; inset: 0; background: rgba(10,15,12,.97); display: none; flex-direction: column; align-items: center;
     justify-content: center; padding: 28px; text-align: center; gap: 8px; overflow-y: auto; }
   #shade.on { display: flex; }
+  /* the slot machine: something to do while a match loads */
+  #slots { width: 264px; margin: 0 auto; padding: 12px 12px 10px; border-radius: 22px; border: 3px solid #ffd23c; background: linear-gradient(#7a1230, #3a0718); box-shadow: 0 0 22px rgba(255,210,60,.28); text-align: center; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  #slots[hidden] { display: none; }
+  #game > #slots { position: absolute; left: 50%; bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 5vh); margin-left: -132px; z-index: 4; }
+  #room #slots { margin-top: 18px; }
+  #slots .reels { display: flex; gap: 8px; padding: 8px; border-radius: 14px; background: #12040a; }
+  #slots .reel { position: relative; flex: 1; height: 70px; border-radius: 10px; overflow: hidden; background: #f7f1e3; box-shadow: inset 0 0 0 2px #c9a227; }
+  #slots .reel i { position: absolute; left: 0; right: 0; top: 0; height: 4900px; background-repeat: repeat-y; background-position: center top; background-size: 70px auto; will-change: transform; }
+  #slots .reel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.45), transparent 26%, transparent 74%, rgba(0,0,0,.45)); }
+  #slots .said { height: 20px; margin: 8px 0 6px; font-size: 14px; font-weight: 700; line-height: 20px; color: #ffe9a8; white-space: nowrap; }
+  #slots button { margin: 0; height: 46px; padding: 0; background: #ffd23c; color: #3a2a00; font-weight: 800; font-size: 17px; }
+  #slots button:disabled { opacity: .55; }
+  #slots.won { animation: slotwin .28s linear 6 alternate; } @keyframes slotwin { to { border-color: #fff; box-shadow: 0 0 44px #ffd23c; } }
   #shade:has(.endTop) { padding-top: calc(env(safe-area-inset-top, 0px) + 74px); justify-content: safe center; }
   .endTop { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 10px; }
   .endTop button { flex: 0 1 auto; width: auto; margin: 0; padding: 10px 14px; font-size: 15px; min-height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; background: #131c17; }
@@ -573,6 +586,7 @@
   <button id="lineDone" hidden style="position:absolute;left:16px;right:16px;width:auto;margin:0;box-shadow:0 0 0 6px #0b120e;bottom:calc(16px + var(--safe-bottom, env(safe-area-inset-bottom)));z-index:3">Done</button>
   <div id="eyeBar" hidden><div id="eyeWho"></div><button id="eyeNext"></button><button id="eyeOut" aria-label="Pause"></button></div>
   <div id="shade"></div>
+  <div id="slots" hidden><div class="reels"><div class="reel"><i></i></div><div class="reel"><i></i></div><div class="reel"><i></i></div></div><div class="said"></div><button>Spin</button></div>
   <div id="gameFire" class="fireMark"></div>
 </div>
 
@@ -772,7 +786,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 213;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 214;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2082,7 +2096,7 @@ async function soundReady(gone) {
   $('wake').onclick = async () => { if (trying) return; trying = true; newSound(); await wake(1500); if (await clockMoves(700)) fine = true; trying = false; };
   while (!fine) { if (gone()) return false; if (!trying && ctx.state === 'running' && await clockMoves(150)) fine = true; else await new Promise(ok => setTimeout(ok, 80)); }
   if (gone()) return false;
-  shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>'); return true;
+  shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true); return true;
 }
 /** The sound clock stopped in the middle of a game: it is set right, and the song goes on from where it stood. */
 async function soundMend(p) {
@@ -2094,7 +2108,7 @@ async function startPlay(song, diff) {
   hush(); if (!queue.length) queueNotes = [];
   const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 has the speed its invite says
   const chal = song.lesson == null && !duel ? chalNext : null; chalNext = null;      // a Player Challenge: against the run that was sent, at its speed
-  show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>');
+  matchLoads = !!duel; show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true);
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   if (!(await soundReady(() => duel && duel.off))) return;
@@ -2103,13 +2117,13 @@ async function startPlay(song, diff) {
   try {
     if (!song.decoded && !song.audio && !(await soundHere(song.id))) {      // not among the songs kept on this phone
       const real = duel && (duel.party || !duel.bot); away = true;
-      shade('<h2>Loading</h2><div class="dim">Downloading the song</div>' + (real ? '' : '<button class="line" id="x">Back</button>'));
+      shade('<h2>Loading</h2><div class="dim">Downloading the song</div>' + (real ? '' : '<button class="line" id="x">Back</button>'), true);
       if (!real) $('x').onclick = () => { left = true; if (duel) showDuels(); else show('sheet'); };
     }
     let sound = song.decoded ? null : song.audio ? song.audio.slice(0) : await soundGet(song.id);
     if (left || (away && !$('game').classList.contains('on'))) return;
     if (!song.decoded && !sound) throw new Error('no sound');
-    if (away) { away = false; shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>'); }
+    if (away) { away = false; shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true); }
     buffer = song.decoded || await new Promise((ok, no) => ctx.decodeAudioData(sound, ok, no)); sound = null;
   } catch (e) {
     if ((duel && duel.off) || left) return;
@@ -2128,13 +2142,13 @@ async function startPlay(song, diff) {
   if (chal) ghost = { foe: { who: chal.c.from, name: chalName(chal.c) }, run: chal.run };
   else if (song.lesson == null && !duel && ghostOn()) try { ghost = await Promise.race([ghostFor(song, diff + (rate === 1 ? '' : '@1.5')), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
   if (rate !== 1 && !song.fast) {
-    shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>');
+    shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>', true);
     await new Promise(ok => setTimeout(ok, 30));
     song.fast = quicker(buffer, rate);
   }
   const climb = duel && isClimb(duel.key) ? climbOf((((song.levels || {}).levels || {})[diff] || []).filter(n => n[0] >= FIRST_TILE_MS), song.levels.beats || [], buffer.duration * 1000) : null;
   if (climb && (!climbSound || climbSound.of !== buffer)) {
-    shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>'); climbSound = null; await new Promise(ok => setTimeout(ok, 30));
+    shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>', true); climbSound = null; await new Promise(ok => setTimeout(ok, 30));
     climbSound = { of: buffer, sound: quicker(buffer, CLIMB_TOP, climb) }; }
   if (duel && duel.battle) await callReady();
   if (duel && duel.off) return;
@@ -2384,7 +2398,46 @@ function pause() {
   if (p.song.lesson != null && !localStorage.tutorialDone) $('quit').remove();   // the first tutorial has to be finished
 }
 function quit() { const chal = play && play.challenge; if (play) { play.over = true; stopSound(); } play = null; if (chal) showDuels(); else showHome(); }
-function shade(html) { const s = $('shade'); s.classList.toggle('on', html != null); s.innerHTML = html || ''; }
+function shade(html, loads) { const s = $('shade'); s.classList.toggle('on', html != null); s.innerHTML = html || ''; slots.show(loads && matchLoads ? $('game') : null); }
+let matchLoads = false;      // the song that is loading is for a 1v1 or a 1v1v1
+/** A slot machine to play with while a match loads. It is only for fun: nothing is bet, won or saved. The reels are moved by the browser itself,
+ *  so they keep turning while the song is being worked on. One machine stands in for every loading screen, so a spin goes on from one to the next. */
+const slots = (() => {
+  const CELL = 70, KINDS = ['bombs', 'ghosts', 'surge', 'tilt', 'drunk', 'roulette', 'call'], N = KINDS.length, at = [0, 3, 5]; let ready = false, spinning = false, wins = 0, spins = 0, timer = 0;
+  const box = () => $('slots'), said = t => { box().querySelector('.said').textContent = t; }, place = (k, turns) => `translateY(${-(turns * N + at[k]) * CELL}px)`;
+  function build() {
+    ready = true; const c = document.createElement('canvas'), x = c.getContext('2d'), Z = 2; c.width = CELL * Z; c.height = CELL * N * Z;
+    KINDS.forEach((kind, i) => { x.save(); x.scale(Z, Z); x.translate(CELL / 2, CELL * (i + 0.5)); x.fillStyle = '#1b2430'; x.beginPath(); x.arc(0, 0, 28, 0, 6.3); x.fill(); x.scale(42 / 24, 42 / 24); x.translate(-12, -12); x.lineCap = x.lineJoin = 'round';
+      for (const l of ATTACKS[kind].layers) if (l.line) { x.strokeStyle = l.color; x.lineWidth = l.line; x.stroke(l.path); } else { x.fillStyle = l.color; x.fill(l.path, 'evenodd'); } x.restore(); });
+    const url = `url(${c.toDataURL()})`; box().querySelectorAll('i').forEach((r, k) => { r.style.backgroundImage = url; r.style.transform = place(k, 1); });
+    said('Spin while you wait'); box().querySelector('button').onclick = spin;
+  }
+  function spin() {
+    if (spinning) return; spinning = true; spins++; box().classList.remove('won'); box().querySelector('button').disabled = true; said('Good luck');
+    const any = () => Math.floor(Math.random() * N), luck = Math.random(), a = any(); let end = [a, a, a];      // one in six is a jackpot, and about every third a pair
+    if (luck > 1 / 6) { const b = (a + 1 + Math.floor(Math.random() * (N - 1))) % N; if (luck < 0.5) end[Math.floor(Math.random() * 3)] = b; else { const rest = KINDS.map((_, i) => i).filter(i => i !== a && i !== b); end = [a, b, rest[Math.floor(Math.random() * rest.length)]]; } }
+    let left = 3; box().querySelectorAll('i').forEach((r, k) => {
+      const from = place(k, 8), was = at[k]; at[k] = end[k]; const to = place(k, 1), over = `translateY(${-(N + end[k]) * CELL + 9}px)`; r.style.transform = to;
+      const run = r.animate([{ transform: from, easing: 'cubic-bezier(.25,.5,.35,1)' }, { transform: over, offset: 0.9, easing: 'ease-out' }, { transform: to }], { duration: 800 + k * 380 }); let done = false;
+      const stop = () => { if (done) return; done = true; if (!--left) landed(end); }; run.onfinish = run.oncancel = stop; });
+  }
+  function landed(e) {
+    spinning = false; box().querySelector('button').disabled = false; const same = e[0] === e[1] && e[1] === e[2], pair = e[0] === e[1] || e[1] === e[2] || e[0] === e[2];
+    if (same) { wins++; box().classList.add('won'); if (navigator.vibrate && !box().hidden) navigator.vibrate([40, 40, 80]); }
+    said(same ? 'JACKPOT!' + (wins > 1 ? ' That makes ' + wins : '') : pair ? 'Two of a kind. So close' : ['Nothing this time', 'Try again', 'Not even close'][spins % 3]);
+  }
+  /** Puts the machine on the screen [where], or takes it away (null). It waits a moment first, so that a quick load does not make it flash by. */
+  return { show(where) {
+    if (!where) { clearTimeout(timer); timer = 0; box().hidden = true; return; }
+    if (box().parentNode !== where) where.appendChild(box());
+    if (box().hidden && !timer) timer = setTimeout(() => { timer = 0; if (!ready) build(); box().hidden = false; }, spinning ? 0 : 250);
+  } };
+})();
+/** On the ready up screen it is there while the song downloads, and while the phones are being linked. */
+function roomSlots(r) {
+  const all = r.party ? r.others.every(o => o.doc.ready && o.doc.here) : r.theirs.ready && r.theirs.here;
+  slots.show(!r.started && ((r.has === false && r.inLib) || (r.ready && all && !r.note)) ? $('room') : null);
+}
 
 /** The same song once more, against the same challenge if it was one. */
 function replay(p) { chalNext = p.challenge || null; startPlay(p.song, p.diff); }
@@ -3960,7 +4013,7 @@ async function roomSong(r) {
 }
 const roomLacks = r => r.has !== false ? '' : (r.inLib === false ? 'This song is not in the library yet. It downloads by itself the moment it is.' : 'This song is downloading to your phone.') + (r.wish ? ' You are ready as soon as it is here.' : '');
 function roomSay() {
-  const r = room; if (!r) return; if (r.party) return partySay(r); const theirs = !!r.theirs.ready;
+  const r = room; if (!r) return; roomSlots(r); if (r.party) return partySay(r); const theirs = !!r.theirs.ready;
   $('roomMe').classList.toggle('ready', r.ready); $('roomThem').classList.toggle('ready', theirs);
   $('roomReady').textContent = r.ready ? 'Not ready' : r.wish ? 'Cancel ready' : 'Ready up'; $('roomReady').className = r.ready || r.wish ? 'line' : '';
   const there = theirs && !!r.theirs.here, skipped = theirs && (r.theirs.skip || 0) > ((r.mine || {}).here || 0);
@@ -3990,7 +4043,7 @@ function roomClose(r) { for (const o of r.others || []) { try { if (o.ch) o.ch.c
 /** Takes this player's ready away: asked for, or because the app went to the back or closed. */
 function roomUnready(leaving) { const r = room; if (!r || r.started || !r.ready) return; r.ready = false; readyOn.delete(r.d.dir); r.note = leaving ? 'Your ready was taken away because you left the app.' : ''; roomClose(r); roomSay(); roomWrite(r, {}, leaving).catch(() => {}); }
 /** Going elsewhere in the app: the ready stays, only "I am on this screen" goes. */
-function roomLeave() { const r = room; if (!r) return; clearInterval(r.timer); roomClose(r); room = null; const held = readyOn.get(r.d.dir); if (held && !r.started) roomWrite(r, { ready: held.ready }).catch(() => {}); }
+function roomLeave() { const r = room; if (!r) return; slots.show(null); clearInterval(r.timer); roomClose(r); room = null; const held = readyOn.get(r.d.dir); if (held && !r.started) roomWrite(r, { ready: held.ready }).catch(() => {}); }
 /** The app went to the back or was closed: every ready of this player is taken away. */
 function allUnready() {
   const r = room, n = readyOn.size; if (r) r.wish = false;
@@ -4721,7 +4774,7 @@ async function duelLineUp(p) {
   }, 250);
   clearInterval(d.alive); d.lastAt = Date.now(); for (const m of (d.early || []).splice(0)) duelGot(m);      // what the other phone said while this one was loading
   if (d.live && !d.ended) {
-    shade(`<h2>${isClimb(d.key) ? 'Speed Climb' : d.battle ? 'Battle 1v1' : '1v1'}</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`);
+    shade(`<h2>${isClimb(d.key) ? 'Speed Climb' : d.battle ? 'Battle 1v1' : '1v1'}</h2><div class="dim">Waiting for ${esc(d.oppName)}</div>`, true);
     duelSend({ loaded: 1, ...KNOWS, rate: paceOf(p), ...dealt(d) }); await till(() => d.themLoaded, 60000);
     if (d.live && !d.themLoaded && !d.ended && !d.bot) { duelOff(d, true, d.oppName + ' could not get the song ready.'); return false; }
     if (d.host) duelSend({ go: 1, ...dealt(d) }); else await till(() => d.go, 3000);
@@ -5073,7 +5126,7 @@ async function partyLineUp(p, notes, gold) {
   if (d.host) for (const s of d.seats) if (s.bot) { partyBot(p, d, s, notes); s.loaded = true; }
   d.wired = true; for (const x of d.early.splice(0)) { partyGot(d, x); if (d.ended) return false; }
   if (d.seats.some(s => s.link)) {
-    shade(`<h2>${kindOf(d.key, d.battle, true)}</h2><div class="dim">Waiting for ${esc(andList(d.seats.filter(s => s !== d.me && !s.bot).map(s => s.name)))}</div>`);
+    shade(`<h2>${kindOf(d.key, d.battle, true)}</h2><div class="dim">Waiting for ${esc(andList(d.seats.filter(s => s !== d.me && !s.bot).map(s => s.name)))}</div>`, true);
     d.me.loaded = true; partySend(d, { loaded: 1, rate: paceOf(p) });
     await till(() => d.host ? d.seats.every(s => s.loaded) : d.go, 60000); if (d.ended || play !== p) return false;
     if (d.host ? !d.seats.every(s => s.loaded) : !d.go) { partyOff(d, true, andList(d.seats.filter(s => !s.loaded).map(s => s.name)) + ' could not get the song ready.'); return false; }
