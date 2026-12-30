@@ -899,7 +899,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 253;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 254;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3352,13 +3352,14 @@ let W = 0, H = 0, DPR = 1;
 // keep up with its own screen (see keepPace). Where that is not enough the game is drawn plainly: the same board, with
 // fewer sparks and no glow. What a phone turned out to need is remembered for three days, then it is tried again.
 const SHARP = [1, 0.8, 0.65, 0.5];
+if (localStorage.paceV !== '2') { localStorage.paceV = '2'; localStorage.removeItem('paceKept'); }      // (what 251 to 253 kept was too low)
 const paceKept = (() => { const k = stored('paceKept', null); return k && Date.now() - k.at < 3 * 864e5 && Date.now() >= k.at ? k : null; })();
 let sharp = Math.min(SHARP.length - 1, +sessionStorage.sharp || (paceKept && +paceKept.sharp) || 0), plainly = !!(paceKept && paceKept.plain), pace = { tried: null, stuck: false, full: false };
 const glowOf = n => plainly ? 0 : n, fewer = (n, less) => plainly ? less : n;
 function resize() {
   DPR = Math.min(3, window.devicePixelRatio || 1) * SHARP[sharp];
   W = canvas.clientWidth; H = canvas.clientHeight;
-  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR); if (side.back) { side.back.width = canvas.width; side.back.height = canvas.height; } sideHide();
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR); if (side.back && (side.back.width !== canvas.width || side.back.height !== canvas.height)) sideFresh(); else sideHide();
 }
 addEventListener('resize', resize);
 function rr(x, y, w, h, r) {
@@ -3384,12 +3385,17 @@ const loop=()=>{if(want){want=false;late=false;idle=0;postMessage(0)}else{late=t
 onmessage=e=>{const d=e.data;if(d.c){c=d.c;x=c.getContext('bitmaprenderer');return}if(d.b!==undefined)x.transferFromImageBitmap(d.b);if(!d.want)return;idle=0;
 if(late&&runs){late=false;want=false;postMessage(0)}else want=true;if(!runs){runs=true;late=false;requestAnimationFrame(loop)}};`;
 const sideCan = () => !side.dead && prefs.quick && /Android/.test(navigator.userAgent) && !!window.OffscreenCanvas && !!HTMLCanvasElement.prototype.transferControlToOffscreen && Date.now() >= +(localStorage.sideNo || 0);
+/** The canvas over the game's own keeps the size it had first: Samsung's browser shows a picture of any other size unstretched, in a corner over the old one. So a new size gets a new canvas and a new worker. */
+function sideFresh() {
+  if (!side.work) return; const old = $('sideC'), c = old.cloneNode(false), f = side.next; clearTimeout(side.timer); side.work.onmessage = side.work.onerror = null; side.work.terminate(); c.removeAttribute('width'); c.removeAttribute('height'); c.style.display = 'none'; old.replaceWith(c);
+  side.work = side.back = side.next = null; side.on = side.shown = false; if (f) requestAnimationFrame(f);
+}
 function sideStart() {
   if (side.on) return true; if (!sideCan()) return false;
   try {
-    if (!side.work) { side.back = new OffscreenCanvas(canvas.width || 1, canvas.height || 1); side.g = side.back.getContext('2d'); const off = $('sideC').transferControlToOffscreen(), url = URL.createObjectURL(new Blob([sideCode], { type: 'text/javascript' }));
+    if (!side.work) { side.back = new OffscreenCanvas(canvas.width || 1, canvas.height || 1); side.g = side.back.getContext('2d'); $('sideC').width = side.back.width; $('sideC').height = side.back.height; const off = $('sideC').transferControlToOffscreen(), url = URL.createObjectURL(new Blob([sideCode], { type: 'text/javascript' }));
       side.work = new Worker(url); side.work.onmessage = sideGo; side.work.onerror = ev => sideStop('failed: ' + ev.message, true); side.work.postMessage({ c: off }, [off]); }
-    side.on = true; side.slow = side.late = 0; side.back.width = canvas.width; side.back.height = canvas.height;
+    side.on = true; side.slow = side.late = 0;
   } catch (e) { sideStop('failed: ' + e.message, true); }
   return side.on;
 }
@@ -3425,7 +3431,7 @@ function rateSeen(fps) {
  *  saver, the browser): the sharpness is put back and left alone. A phone that is then still short of 60 has the trimmings
  *  taken away, and gets them back if that did not help either. */
 function keepPace(p, clock) {
-  const f = p.pace || (p.pace = { last: clock, n: 0, sum: 0, skip: 2 }), gap = clock - f.last; f.last = clock;
+  const f = p.pace || (p.pace = { last: clock, n: 0, sum: 0, skip: 2, short: 0 }), gap = clock - f.last; f.last = clock;
   if (gap > 0 && gap < 250) { f.n++; f.sum += gap; }
   if (f.sum < 2000) return;
   const fps = f.n * 1000 / f.sum; f.n = 0; f.sum = 0;
@@ -3435,6 +3441,10 @@ function keepPace(p, clock) {
   const set = to => { sharp = to; sessionStorage.sharp = to; resize(); f.skip = 1; }, bare = to => { plainly = to; f.skip = 1; };
   if (pace.tried) { const t = pace.tried; pace.tried = null; if (fps < top * 0.93 && fps < t.fps * (t.plain ? 1.04 : 1.08)) { if (t.plain) { pace.full = true; bare(false); } else { pace.stuck = true; set(t.was); } note(); return; } note(); }
   if (fps >= top * 0.93) return;
+  if (side.on) {      // the size of the picture stays as it is for the whole song: without the trimmings first, and if that is not enough, a little less sharp from the next song on
+    if (!plainly && !pace.full) { pace.tried = { plain: true, fps }; bare(true); } else if (!sharp && ++f.short === 4) { sharp = 1; sessionStorage.sharp = 1; note(); }
+    return;
+  }
   if (!pace.stuck && sharp < SHARP.length - 1) { pace.tried = { was: sharp, fps }; set(sharp + 1); }
   else if (!plainly && !pace.full && fps < Math.min(60, top) * 0.9) { pace.tried = { plain: true, fps }; bare(true); }
 }
