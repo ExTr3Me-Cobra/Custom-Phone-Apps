@@ -420,6 +420,10 @@
   .diff em { font-style: normal; font-weight: 800; font-size: 15px; }
   #faceRing { width: 260px; height: 260px; border-radius: 50%; overflow: hidden; margin: 18px auto 8px; background: #131c17; border: 3px solid #2ee66b; touch-action: none; flex: none; }
   #faceRing canvas { position: static; width: 100%; height: 100%; display: block; }
+  /* See skin: what is painted on a canvas in Samsung's browser is hidden on the element itself. */
+  .px { background-color: transparent !important; background-image: none !important; } .px, .pxb { isolation: isolate; } .pxb { border-color: transparent !important; } .pxp { position: relative; } .pxn { transition: none !important; } .pxo { overflow: clip !important; overflow-clip-margin: border-box; }
+  .pxt { -webkit-text-fill-color: transparent !important; text-shadow: none !important; } .pxt :not(.pxt) { -webkit-text-fill-color: currentcolor; } .pxw { -webkit-text-fill-color: transparent !important; }
+  canvas.cx { position: absolute !important; display: block !important; z-index: -1 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; max-width: none !important; max-height: none !important; min-width: 0 !important; border-radius: 0 !important; opacity: 1 !important; animation: none !important; transform: none !important; pointer-events: none !important; } canvas.cx.ring { z-index: auto !important; }
 </style>
 </head>
 <body>
@@ -899,7 +903,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 257;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 258;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -7193,6 +7197,131 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 for (const k of ['full', 'fastNo']) localStorage.removeItem(k);      // left by a setting that is gone
+// ---- Colors that Samsung's browser leaves alone. Its forced dark mode turns bright backgrounds and borders of a page dark, but not a picture (a canvas). So in that
+// browser alone, every element with a bright background or border gets a canvas behind its words, painted with the very colors its style asks for (cx: a canvas; px,
+// pxb, pxt, pxn: what is hidden of the element itself). It follows by itself: whatever changes on the page is looked at again before the next picture of the screen.
+const skin = { on: /SamsungBrowser/.test(navigator.userAgent), of: new WeakMap(), live: new Set(), ro: null, mo: null, timer: 0 };
+const skinNot = 'canvas, svg, svg *, video, input, select, option, textarea, script, style, link, br, #autoReset, #autoReset *';
+const skinRgb = s => { const m = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(s || ''); return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : null; };
+const skinLit = (s, least) => { const c = skinRgb(s); return !!c && Math.max(c[0], c[1], c[2]) * c[3] >= least; };
+/** Splits at the commas (or spaces) that stand outside every bracket. */
+function skinParts(s, at = ',') { const out = ['']; let deep = 0; for (const ch of s) { if (ch === '(') deep++; if (ch === ')') deep--; if (ch === at && !deep) out.push(''); else out[out.length - 1] += ch; } return out.map(x => x.trim()).filter(Boolean); }
+/** One gradient as the browser writes it: { kind, repeat, head, stops: [[color, place, unit], ...] }, or null for one that is not painted here. */
+function skinGrad(s) {
+  const m = /^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/.exec(s); if (!m) return null; const parts = skinParts(m[3]), head = /^(rgba?\(|transparent)/.test(parts[0]) ? '' : parts.shift(), stops = [];
+  for (const p of parts) { const bits = skinParts(p, ' '), col = bits.shift(); if (!skinRgb(col)) return null; if (!bits.length) stops.push([col, null, '%']); for (const b of bits) { const q = /^(-?[\d.]+)(%|px|deg)$/.exec(b); if (!q) return null; stops.push([col, +q[1], q[2]]); } }
+  return stops.length > 1 ? { kind: m[2], repeat: !!m[1], head, stops } : null;
+}
+function skinStops(stops, full) {
+  const at = stops.map(([c, n, u]) => [c, n == null ? null : u === '%' ? n / 100 : u === 'deg' ? n / 360 : n / full]); if (at[0][1] == null) at[0][1] = 0; if (at[at.length - 1][1] == null) at[at.length - 1][1] = 1;
+  for (let i = 1; i < at.length; i++) { if (at[i][1] == null) { let k = i; while (at[k][1] == null) k++; const from = at[i - 1][1], step = (at[k][1] - from) / (k - i + 1); for (let j = i; j < k; j++) at[j][1] = from + step * (j - i + 1); } at[i][1] = Math.max(at[i][1], at[i - 1][1]); }
+  return at;
+}
+function skinFill(x, q, w, h) {
+  const put = (gr, stops) => { let last = null; for (const [c, p] of stops) { if (p < 0) { last = c; continue; } if (last && p > 0) gr.addColorStop(0, last); last = null; gr.addColorStop(Math.min(1, p), c); } if (last) gr.addColorStop(0, last); return gr; };
+  const spot = s => { const m = /at (-?[\d.]+)% (-?[\d.]+)%/.exec(s); return m ? [w * m[1] / 100, h * m[2] / 100] : [w / 2, h / 2]; };
+  if (q.kind === 'linear') {
+    const m = /^(-?[\d.]+)deg/.exec(q.head), to = { 'to right': 90, 'to left': 270, 'to top': 0, 'to bottom': 180 }[q.head], a = (m ? +m[1] : to == null ? 180 : to) * Math.PI / 180, dx = Math.sin(a), dy = -Math.cos(a), len = Math.abs(w * dx) + Math.abs(h * dy), cx = w / 2, cy = h / 2;
+    return put(x.createLinearGradient(cx - dx * len / 2, cy - dy * len / 2, cx + dx * len / 2, cy + dy * len / 2), skinStops(q.stops, len));
+  }
+  const [cx, cy] = spot(q.head); if (q.kind === 'conic') { const st = skinStops(q.stops, 1), end = st[st.length - 1][1], all = []; for (let k = 0; k < (q.repeat && end > 0 ? Math.ceil(1 / end) : 1); k++) for (const [c, p] of st) if (k * end + p <= 1) all.push([c, k * end + p]); return put(x.createConicGradient(-Math.PI / 2, cx, cy), all); }
+  const r = Math.max(1, Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy))); return put(x.createRadialGradient(cx, cy, 0, cx, cy, r), skinStops(q.stops, r));
+}
+/** What an element looks like by its own style, read while nothing of it is hidden. Null: nothing that needs painting. */
+function skinRead(el) {
+  const f = getComputedStyle(el), v = {}; if (f.display === 'contents') return null;
+  v.fade = /background|border|all/.test(f.transitionProperty) && f.transitionDuration.split(',').some(t => parseFloat(t) > 0); v.words = f.webkitBackgroundClip === 'text' || f.backgroundClip === 'text';
+  const layers = f.backgroundImage === 'none' ? [] : skinParts(f.backgroundImage).map(skinGrad); if (layers.includes(null)) return v.fade ? { none: true, fade: true } : null;
+  v.color = f.backgroundColor; v.layers = layers; v.pulse = /partyCallKnob/.test(f.animationName); v.moves = /cashFlow|shine\b/.test(f.animationName); v.size = skinParts(f.backgroundSize)[0];
+  v.back = skinLit(v.color, 60) || v.pulse || layers.some(q => q.stops.some(([c]) => skinLit(c, q.kind === 'conic' ? 40 : 30)));
+  v.edge = [['Top', 0], ['Right', 1], ['Bottom', 2], ['Left', 3]].map(([n]) => [f['border' + n + 'Style'] === 'none' ? 0 : parseFloat(f['border' + n + 'Width']) || 0, f['border' + n + 'Color'], f['border' + n + 'Style']]);
+  v.rim = v.edge.some(([w, c, how]) => w && /solid|dashed/.test(how) && skinLit(c, 90)) && !(v.edge.some(e => !skinRgb(e[1]) || skinRgb(e[1])[3] === 0) && v.edge.some((e, i) => e[0] > 5));
+  if (el.tagName === 'IMG') { v.back = false; v.ring = true; }      // (a picture cannot hold a canvas: the ring around it lies beside it, in the same place)
+  if (!v.back && !v.rim) return v.fade ? { none: true, fade: true } : null;
+  v.round = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(n => f['border' + n + 'Radius'].split(' ')[0]); v.still = f.position === 'static'; v.shut = /hidden|clip/.test(f.overflowX) || /hidden|clip/.test(f.overflowY); v.rolls = /auto|scroll/.test(f.overflowY + f.overflowX);
+  return v;
+}
+/** Takes the paint off an element again. */
+function skinOff(el) { const o = skin.of.get(el); if (o) { o.c.remove(); skin.ro.unobserve(el); skin.of.delete(el); skin.live.delete(el); for (const p of o.said) p.classList.remove('pxt'); } el.classList.remove('px', 'pxb', 'pxp', 'pxo', 'pxw'); }
+/** Looks at these elements and everything in them, and paints what needs it. */
+function skinLook(roots) {
+  const all = new Set(); for (const r of roots) { if (!r.isConnected || !r.matches) continue; if (!r.matches(skinNot) && r !== document.body) all.add(r); for (const el of r.querySelectorAll('*')) if (!el.matches(skinNot)) all.add(el); }
+  for (const r of roots) if (r.isConnected && r.querySelectorAll) for (const c of r.querySelectorAll('canvas.cx')) if ((skin.of.get(c.classList.contains('ring') ? c.previousElementSibling : c.parentNode) || {}).c !== c) c.remove();      // (a copy of an element brings a copy of its canvas)
+  for (const el of all) if (el.classList.contains('px') || el.classList.contains('pxb')) el.classList.remove('px', 'pxb');
+  const got = [], todo = []; for (const el of all) got.push([el, skinRead(el)]);
+  for (const [el, v] of got) {
+    if (v && v.fade) el.classList.add('pxn'); if (!v || v.none || (v.rolls && el.scrollHeight > el.clientHeight + 1)) { if (skin.of.has(el) || el.classList.contains('pxp')) skinOff(el); continue; }
+    let o = skin.of.get(el);
+    if (!o) {
+      if (v.still && !v.ring) { if (!el.classList.contains('pxp') && [...el.querySelectorAll('*')].some(k => k.offsetParent && !el.contains(k.offsetParent) && getComputedStyle(k).position === 'absolute')) continue; el.classList.add('pxp'); }
+      o = { c: document.createElement('canvas'), said: [] }; o.c.className = 'cx'; o.c.setAttribute('aria-hidden', 'true'); skin.of.set(el, o); skin.ro.observe(el);
+    }
+    if (v.ring) { if (o.c.previousSibling !== el) el.after(o.c); o.c.classList.add('ring'); } else if (o.c.parentNode !== el) el.appendChild(o.c); o.v = v; el.classList.toggle('px', v.back); el.classList.toggle('pxb', v.rim); el.classList.toggle('pxo', v.rim && v.shut); el.classList.toggle('pxw', v.words);
+    if (v.moves || v.pulse) skin.live.add(el); else skin.live.delete(el); todo.push(el);
+  }
+  const size = todo.map(el => [el.offsetWidth, el.offsetHeight, el.offsetLeft, el.offsetTop]), words = todo.map((el, i) => { const { v } = skin.of.get(el); return size[i][0] && (v.back || v.words) ? skinRows(el, !!v.words) : null; });      // everything is measured before anything is painted
+  todo.forEach((el, i) => skinPaint(el, false, size[i], words[i]));
+  if (skin.live.size && !skin.timer) skin.timer = setInterval(() => { for (const el of [...skin.live]) { if (!el.isConnected) skin.live.delete(el); else if (!document.hidden) skinPaint(el, true); } if (!skin.live.size) { clearInterval(skin.timer); skin.timer = 0; } }, 33);
+}
+function skinPaint(el, again, size, words) {
+  const o = skin.of.get(el); if (!o) return; const v = o.v, [w, h, left, top] = size || [el.offsetWidth, el.offsetHeight, el.offsetLeft, el.offsetTop], c = o.c; if (!w || !h) return;
+  const [bt, br, bb, bl] = v.edge.map(e => e[0]), d = Math.min(3, devicePixelRatio || 1); let k = Math.max(d, Math.sqrt(20000 / (w * h))); k = Math.min(k, Math.sqrt(2.4e6 / (w * h)));      // (never tiny: a small canvas would be drawn as a part of the page again)
+  const cw = Math.max(1, Math.min(4096, Math.round(w * k))), ch = Math.max(1, Math.min(4096, Math.round(h * k))); if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  if (v.ring) { const s = c.style; s.left = left + 'px'; s.top = top + 'px'; s.width = w + 'px'; s.height = h + 'px'; }
+  else if (!again) { const s = c.style; s.left = -bl + 'px'; s.top = -bt + 'px'; s.width = `calc(100% + ${bl + br}px)`; s.height = `calc(100% + ${bt + bb}px)`; }
+  const x = c.getContext('2d'); x.setTransform(cw / w, 0, 0, ch / h, 0, 0); x.clearRect(0, 0, w, h);
+  let r = v.round.map(s => s.endsWith('%') ? Math.min(w, h) * parseFloat(s) / 100 : parseFloat(s) || 0); const f = Math.min(1, w / Math.max(1, r[0] + r[1], r[2] + r[3]), h / Math.max(1, r[1] + r[2], r[3] + r[0])); r = r.map(n => n * f);
+  const box = () => { x.beginPath(); x.roundRect(0, 0, w, h, r); }, inner = () => x.roundRect(bl, bt, Math.max(0, w - bl - br), Math.max(0, h - bt - bb), r.map((n, i) => Math.max(0, n - [Math.max(bt, bl), Math.max(bt, br), Math.max(bb, br), Math.max(bb, bl)][i])));
+  const fill = () => {
+    let col = v.color; if (v.pulse) { const a = el.getAnimations().find(a => a.animationName === 'partyCallKnob'), q = a ? 0.5 - 0.5 * Math.cos(2 * Math.PI * (a.effect.getComputedTiming().progress || 0)) : 0, p = [51, 68, 58], to = [224, 168, 0]; col = `rgb(${p.map((n, i) => Math.round(n + (to[i] - n) * q)).join()})`; }
+    x.fillStyle = col; x.fillRect(0, 0, w, h); const pw = w - bl - br, ph = h - bt - bb, m = /^([\d.]+)%/.exec(v.size), wide = m ? pw * m[1] / 100 : pw, off = m && wide !== pw ? (pw - wide) * parseFloat(getComputedStyle(el).backgroundPositionX) / 100 : 0;
+    for (const q of [...v.layers].reverse()) { x.save(); x.translate(bl, bt); if (wide === pw) { x.fillStyle = skinFill(x, q, pw, ph); x.fillRect(-bl, -bt, w, h); } else for (let at = off - Math.ceil((off + bl) / wide) * wide; at < pw + br; at += wide) { x.save(); x.translate(at, 0); x.fillStyle = skinFill(x, q, wide, ph); x.fillRect(0, -bt, wide + 0.5, h); x.restore(); } x.restore(); }
+  };
+  if (v.words) { if (!again || !o.lines) o.lines = skinWords(o, words || skinRows(el, true)); fill(); const t = o.t || (o.t = document.createElement('canvas')); t.width = cw; t.height = ch; const y = t.getContext('2d'); y.setTransform(cw / w, 0, 0, ch / h, 0, 0); y.fillStyle = '#fff'; skinSay(y, o.lines, true); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'destination-in'; x.drawImage(t, 0, 0); x.globalCompositeOperation = 'source-over'; return; }      // (letters filled with a gradient)
+  if (v.back) { x.save(); box(); x.clip(); fill(); x.restore(); }
+  if (v.rim) {
+    const same = v.edge.every(e => e[0] === v.edge[0][0] && e[1] === v.edge[0][1]);
+    if (v.edge[0][2] === 'dashed') { x.strokeStyle = v.edge[0][1]; x.lineWidth = bt; x.setLineDash([bt * 3, bt * 3]); x.beginPath(); x.roundRect(bt / 2, bt / 2, w - bt, h - bt, r.map(n => Math.max(0, n - bt / 2))); x.stroke(); x.setLineDash([]); }
+    else if (same) { box(); inner(); x.fillStyle = v.edge[0][1]; x.fill('evenodd'); }
+    else [[0, 0, w, 0, w - br, bt, bl, bt], [w, 0, w, h, w - br, h - bb, w - br, bt], [w, h, 0, h, bl, h - bb, w - br, h - bb], [0, h, 0, 0, bl, bt, bl, h - bb]].forEach((p, i) => { if (!v.edge[i][0]) return; x.save(); x.beginPath(); x.moveTo(p[0], p[1]); for (let n = 2; n < 8; n += 2) x.lineTo(p[n], p[n + 1]); x.closePath(); x.clip(); box(); inner(); x.fillStyle = v.edge[i][1]; x.fill('evenodd'); x.restore(); });
+  }
+  if (v.back) { if (!again || !o.lines) o.lines = skinWords(o, words || skinRows(el, false)); skinSay(x, o.lines); }
+}
+/** (skinWords: hides on the page what is painted instead.) Dark words on a bright background would be turned light. They are painted as well: every line of them as it lies on the page. */
+function skinWords(o, { lines, said }) { for (const p of o.said) if (!said.has(p)) p.classList.remove('pxt'); for (const p of said) p.classList.add('pxt'); o.said = [...said]; return lines; }
+function skinRows(el, every) {
+  const lines = [], box = el.getBoundingClientRect(), k = box.width / el.offsetWidth || 1, said = new Set(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
+  for (let n; (n = walk.nextNode());) {
+    const p = n.parentElement; if (!n.data.trim() || p.closest('svg')) continue; let own = p; while (own !== el && !(skin.of.get(own) || { v: {} }).v.back) own = own.parentElement; if (own !== el) continue;
+    const f = getComputedStyle(p), c = skinRgb(f.color); if (!every && (!c || Math.max(c[0], c[1], c[2]) >= 140 || c[3] < 0.05)) continue; let clear = 1; for (let q = p; q !== el; q = q.parentElement) clear *= +getComputedStyle(q).opacity; said.add(p);
+    let line = null; for (let i = 0; i < n.data.length;) { const step = n.data.codePointAt(i) > 0xffff ? 2 : 1; range.setStart(n, i); range.setEnd(n, i + step); const r = range.getClientRects()[0]; const ch = n.data.slice(i, i + step); i += step; if (!r || !r.height) continue; if (!line || Math.abs(line.top - r.top) > r.height / 2) { if (!r.width) continue; lines.push(line = { top: r.top, x: (r.left - box.left) / k, y: (r.top - box.top) / k, h: r.height / k, s: '', f: `${f.fontStyle} ${f.fontWeight} ${f.fontSize} ${f.fontFamily}`, c: f.color, a: clear, gap: f.letterSpacing, up: f.textTransform }); } line.s += ch; }
+  }
+  return { lines, said };
+}
+function skinSay(x, lines, plain) {
+  x.textBaseline = 'alphabetic'; x.textAlign = 'left';
+  for (const l of lines) { x.font = l.f; if ('letterSpacing' in x) x.letterSpacing = l.gap === 'normal' ? '0px' : l.gap; const s = l.up === 'uppercase' ? l.s.toUpperCase() : l.s.replace(/\s+/g, ' '), m = x.measureText(s), up = m.fontBoundingBoxAscent, all = up + m.fontBoundingBoxDescent; x.globalAlpha = l.a; if (!plain) x.fillStyle = l.c; x.fillText(s, l.x, l.y + (l.h - all) / 2 + up); }
+  x.globalAlpha = 1; if ('letterSpacing' in x) x.letterSpacing = '0px';
+}
+function skinStart() {
+  if (!skin.on || !window.ResizeObserver || !CanvasRenderingContext2D.prototype.roundRect) return;
+  const stop = e => { try { skin.mo.disconnect(); skin.ro.disconnect(); clearInterval(skin.timer); for (const c of document.querySelectorAll('canvas.cx')) c.remove(); for (const k of ['px', 'pxb', 'pxt', 'pxo', 'pxw', 'pxn', 'pxp']) for (const el of document.querySelectorAll('.' + k)) el.classList.remove(k); } catch (e2) {} skin.on = false; diag('error', 'paint: ' + (e && e.stack || e)); };      // never in the way: at the first trouble the page is as it was
+  const safe = go => { if (!skin.on) return; try { go(); } catch (e) { return stop(e); } skin.mo.takeRecords(); };
+  skin.ro = new ResizeObserver(list => safe(() => { for (const { target } of list) skinPaint(target); }));
+  skin.mo = new MutationObserver(list => safe(() => {
+    const roots = new Set(), said = new Set(), host = n => { let el = n && n.nodeType === 1 ? n : n && n.parentElement; while (el && el !== document.body && !(skin.of.get(el) || { v: {} }).v.back) el = el.parentElement; if (el && skin.of.has(el)) said.add(el); };
+    for (const m of list) {
+      const t = m.target; if (t.nodeType === 1 && t.matches(skinNot)) continue;
+      if (m.type === 'characterData') host(t); else if (m.type === 'childList') { for (const n of m.addedNodes) if (n.nodeType === 1 && !n.classList.contains('cx')) roots.add(n); if ([...m.removedNodes].some(n => n.nodeType === 1 && n.classList.contains('cx'))) roots.add(t); host(t); }
+      else if (m.attributeName === 'style') { if (skin.of.has(t) ? /background|border|color/.test(t.getAttribute('style') || '') : /background|border/.test(t.getAttribute('style') || '')) roots.add(t); }
+      else roots.add(m.attributeName === 'class' && t.parentElement && t.parentElement !== document.body && !t.classList.contains('screen') ? t.parentElement : t);
+    }
+    for (const r of [...roots]) for (let p = r.parentElement; p; p = p.parentElement) if (roots.has(p)) { roots.delete(r); break; }
+    if (roots.size) skinLook(roots); for (const el of said) if (el.isConnected) skinPaint(el);
+  }));
+  safe(() => skinLook([document.body])); skin.mo.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'disabled'] });
+}
+skinStart();
 async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}     // asks the phone to keep the sign-in and the songs
   // A sign-in link carries the name and the key after the #; it signs this device in once.
