@@ -790,7 +790,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 216;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 217;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2138,7 +2138,7 @@ async function startPlay(song, diff) {
     return;
   }
   song.decoded = buffer; if (song.lesson == null) usedSong(song.id);
-  if (!song.vol) song.vol = evenOut(buffer);      // every song plays at about the same loudness
+  if (!song.vol || song.low == null) { const m = songMix(buffer); song.vol = m.vol; song.low = m.low; }      // every song plays at about the same loudness
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
   if (song.lesson == null && song.fresh) { delete song.fresh; await patchSong(song.id, cur => { const { fresh, ...rest } = cur; return rest; }); }
   const rate = song.lesson == null && (duel ? FAST_KEY.test(duel.key) : chal ? FAST_KEY.test(chal.c.key) : prefs.fast) ? 1.5 : 1;
@@ -2258,9 +2258,9 @@ function quicker(buffer, rate, climb) {
  *  than the rest (so a quiet intro does not count). Loud songs are turned down to LOUD_DB; quiet ones are turned up,
  *  but never so far that their loudest moment would distort. Returns a plain multiplier. */
 const LOUD_DB = -16, UP_MOST = 4, DOWN_MOST = 0.2;
-function evenOut(buffer) {
-  const n = buffer.length, chans = [], block = Math.max(1, Math.round(buffer.sampleRate * 0.4));
-  for (let c = 0; c < buffer.numberOfChannels; c++) chans.push(buffer.getChannelData(c));
+function evenOut(buffer, chans) {
+  const n = buffer.length, block = Math.max(1, Math.round(buffer.sampleRate * 0.4));
+  if (!chans) { chans = []; for (let c = 0; c < buffer.numberOfChannels; c++) chans.push(buffer.getChannelData(c)); }
   const powers = []; let peak = 0;
   for (let i = 0; i + block <= n; i += block) {
     let sum = 0;
@@ -2273,6 +2273,25 @@ function evenOut(buffer) {
   const floor = mean(heard) * 0.1, main = heard.filter(p => p >= floor);      // within 10 dB of the rest
   const want = Math.pow(10, LOUD_DB / 20) / Math.sqrt(mean(main));
   return Math.max(DOWN_MOST, Math.min(want, UP_MOST, 1 / peak));
+}
+/** The same, for a song whose bass is so strong that it takes all the room (a "bass boosted" one): turned down for its bass, everything else in it is barely
+ *  heard. Where the bass outweighs the rest by more than BASS_DB it is brought down by what is over that, and the whole song comes up in its place.
+ *  Returns { vol, low }: the multiplier, and how many dB the bass changes (0 for nearly every song). */
+const BASS_DB = 8, BASS_CUT = 15, BASS_HZ = 180;
+function songMix(buffer) {
+  const n = buffer.length, sr = buffer.sampleRate, chans = [], block = Math.round(sr * 0.4), w = 2 * Math.PI * 200 / sr, cos = Math.cos(w), al = Math.sin(w) / Math.SQRT2, a0 = 1 + al, b0 = (1 + cos) / 2 / a0, a1 = -2 * cos / a0, a2 = (1 - al) / a0, all = [], rest = [];
+  for (let c = 0; c < buffer.numberOfChannels; c++) chans.push(buffer.getChannelData(c));
+  for (const d of chans) for (let i = 0, k = 0; i + block <= n; i += block * 3, k++) {      // a third of the song tells enough. Twice through a filter that takes off what is under 200 Hz
+    let p = 0, q = 0, x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0;
+    for (let j = i; j < i + block; j++) { const x = d[j], y = b0 * (x - 2 * x1 + x2) - a1 * y1 - a2 * y2, z = b0 * (y - 2 * y1 + y2) - a1 * z1 - a2 * z2; x2 = x1; x1 = x; y2 = y1; y1 = y; z2 = z1; z1 = z; p += x * x; q += z * z; }
+    all[k] = (all[k] || 0) + p; rest[k] = (rest[k] || 0) + q; }
+  const top = all.reduce((a, b) => a + b, 0) / (all.length || 1) * 0.1; let p = 0, q = 0; all.forEach((v, k) => { if (v >= top) { p += v; q += rest[k]; } });
+  const over = p > 0 && q > p * 1e-5 ? 10 * Math.log10(p / q) - BASS_DB : 0; if (over < 1) return { vol: evenOut(buffer), low: 0 };
+  // The bass brought down just as the phone's own filter will do it, to see how loud the song is then.
+  const low = -Math.min(BASS_CUT, over * 1.25), A = Math.pow(10, low / 40), v = 2 * Math.PI * BASS_HZ / sr, C = Math.cos(v), S = Math.sin(v) * Math.SQRT2 * Math.sqrt(A), g0 = A + 1 + (A - 1) * C + S,
+    h0 = A * (A + 1 - (A - 1) * C + S) / g0, h1 = 2 * A * (A - 1 - (A + 1) * C) / g0, h2 = A * (A + 1 - (A - 1) * C - S) / g0, g1 = -2 * (A - 1 + (A + 1) * C) / g0, g2 = (A + 1 + (A - 1) * C - S) / g0;
+  const vol = evenOut(buffer, chans.map(d => { const o = new Float32Array(n); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let j = 0; j < n; j++) { const x = d[j], y = h0 * x + h1 * x1 + h2 * x2 - g1 * y1 - g2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; o[j] = y; } return o; }));
+  return { vol, low };
 }
 /** A mistake, heard: the music dips and goes dull for about half a second, with a very quiet falling thud under it. */
 function stumble(p) {
@@ -2314,7 +2333,7 @@ function begin(fromMs, join) {
   const src = ctx.createBufferSource(); src.buffer = p.climb ? climbSound.sound : p.rate === 1 ? p.song.decoded : p.song.fast;
   // The music goes through a filter (wide open) and its volume, so a mistake can dull and dip it for a moment (see stumble).
   const vol = ctx.createGain(), dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 20000; dull.Q.value = 0.5;
-  vol.gain.value = p.song.vol || 1; src.connect(dull); dull.connect(vol); const hush = ctx.createGain(); vol.connect(hush); hush.connect(ctx.destination); p.vol = vol; p.dull = dull; p.hush = hush; if (ringing && ringing.p === p) hush.gain.value = 0;
+  vol.gain.value = p.song.vol || 1; if (p.song.low) { const bass = ctx.createBiquadFilter(); bass.type = 'lowshelf'; bass.frequency.value = BASS_HZ; bass.gain.value = p.song.low; src.connect(bass); bass.connect(dull); } else src.connect(dull); dull.connect(vol); const hush = ctx.createGain(); vol.connect(hush); hush.connect(ctx.destination); p.vol = vol; p.dull = dull; p.hush = hush; if (ringing && ringing.p === p) hush.gain.value = 0;
   p.counting = fromMs <= 0 && join == null;            // a fresh start gets the count; carrying on after a pause only a short run-up
   const at = join != null ? Math.max(join, ctx.currentTime + 0.05) : ctx.currentTime + (p.counting ? COUNT_MS : LEAD_MS) / 1000, from = join != null ? at - join : Math.max(0, fromMs) / 1000 / p.rate;
   src.start(at, from);
@@ -2415,7 +2434,7 @@ const signs = {}, signOf = kind => { if (!signs[kind]) { const c = document.crea
 /** A slot machine to play with while a match loads. There it is only for fun: nothing is bet, won or saved. The reels are moved by the browser itself,
  *  so they keep turning while the song is being worked on. One machine stands in for every screen, so a spin goes on from one to the next. */
 const slots = (() => {
-  const CELL = 70, FUN = { kinds: ['bombs', 'ghosts', 'surge', 'tilt', 'drunk', 'roulette', 'call'], odds: 1 / 6 }; let mode = null, el = null, N = 0, laps = 0, at = [0, 0, 0], spinning = false, wins = 0, spins = 0, timer = 0;
+  const CELL = 70, FUN = { kinds: ['bombs', 'ghosts', 'surge', 'tilt', 'drunk', 'roulette', 'call'], odds: 1 / 6 }; let mode = null, el = null, N = 0, laps = 0, at = [0, 0, 0], spinning = false, wins = Math.max(0, Math.floor(+localStorage.jackpots) || 0), spins = 0, timer = 0;
   const box = () => el || (el = $('slots')), said = t => { box().querySelector('.said').textContent = t; }, place = (k, turns) => `translateY(${-(turns * N + at[k]) * CELL}px)`;
   /** [m]: the signs on the reels, how likely three of a kind is, how many of them (from the first) can come up three times, and what then happens. */
   function build(m) {
@@ -2435,8 +2454,8 @@ const slots = (() => {
   }
   function landed(m, e) {
     spinning = false; box().querySelector('button').disabled = false; const same = e[0] === e[1] && e[1] === e[2], pair = e[0] === e[1] || e[1] === e[2] || e[0] === e[2];
-    if (m !== mode) return; if (same) { box().classList.add('won'); if (navigator.vibrate && !box().hidden) navigator.vibrate([40, 40, 80]); }
-    said(same ? (m.won ? m.won(m.kinds[e[0]]) : 'JACKPOT!' + (++wins > 1 ? ' That makes ' + wins : '')) : pair ? 'Two of a kind. So close' : ['Nothing this time', 'Try again', 'Not even close'][spins % 3]);
+    if (m !== mode) return; if (same) { if (!m.won) keep('jackpots', ++wins); box().classList.add('won'); if (navigator.vibrate && !box().hidden) navigator.vibrate([40, 40, 80]); }
+    said(same ? (m.won ? m.won(m.kinds[e[0]]) : 'JACKPOT!' + (wins > 1 ? ' That makes ' + wins : '')) : pair ? 'Two of a kind. So close' : ['Nothing this time', 'Try again', 'Not even close'][spins % 3]);
   }
   /** Puts the machine on the screen [where], or takes it away (null). On a loading screen it waits a moment first, so that a quick load does not make it flash by. */
   return { FUN, show(where, m = FUN, wait = 250) {
@@ -3183,7 +3202,7 @@ canvas.addEventListener('pointerdown', ev => {
 });
 canvas.addEventListener('pointermove', ev => {
   const p = play; if (!p || p.paused || p.over) return;
-  if (p.eyes) eyeTouch(p, 1, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev));
+  if (p.eyes) eyeMove(p, ev);
   if (callOn(p, songNow())) return;
   if (p.pot && p.pot.id === ev.pointerId) return potDrag(p, ev);
   // A slide only follows a finger that stays on the perfect line: within about a key's height of it.
@@ -5137,7 +5156,7 @@ async function partyLineUp(p, notes, gold) {
   d.wired = true; for (const x of d.early.splice(0)) { partyGot(d, x); if (d.ended) return false; }
   if (d.seats.some(s => s.link)) {
     shade(`<h2>${kindOf(d.key, d.battle, true)}</h2><div class="dim">Waiting for ${esc(andList(d.seats.filter(s => s !== d.me && !s.bot).map(s => s.name)))}</div>`, true);
-    d.me.loaded = true; partySend(d, { loaded: 1, rate: paceOf(p) });
+    d.me.loaded = true; partySend(d, { loaded: 1, turns: 1, rate: paceOf(p) });
     await till(() => d.host ? d.seats.every(s => s.loaded) : d.go, 60000); if (d.ended || play !== p) return false;
     if (d.host ? !d.seats.every(s => s.loaded) : !d.go) { partyOff(d, true, andList(d.seats.filter(s => !s.loaded).map(s => s.name)) + ' could not get the song ready.'); return false; }
   }
@@ -5156,7 +5175,7 @@ function partyGot(d, x) {
   if (d.ended) { if (x.left && d.again) d.again.lost(s); return; }
   if (!p || p.duel !== d) return;
   if (x.off || (x.left && !d.begun)) return partyOff(d, false, s.name + ' left before the match began.');
-  if (x.loaded) { if ((+x.rate || 1) !== paceOf(p)) return partyOff(d, true, s.name + ' has a different version of Cobra Keys. All of you need the newest: close it and open it again.'); s.loaded = true; }
+  if (x.loaded) { if ((+x.rate || 1) !== paceOf(p)) return partyOff(d, true, s.name + ' has a different version of Cobra Keys. All of you need the newest: close it and open it again.'); s.loaded = true; s.turns = !!x.turns; }
   if (x.go && x.f === 0) { const b = Array.isArray(x.bars) && x.bars[d.seat]; if (d.battle && Array.isArray(b) && b.length <= 40) p.engine.strikes = b.filter(k => Array.isArray(k) && Number.isFinite(k[0])).map(k => ({ t: k[0], kind: armsOf([k[1]])[0] || spun(), state: 0, at: 0 })); d.go = true; }
   if (x.eye != null) { if (d.me.state === 'playing') eyeAsk(d, p, x.f, +x.eye, (m, to) => partySend(d, m, to), !!x.sd); return; }
   if (x.v) return eyeHear(p, d, x.f, x.v);
@@ -5289,10 +5308,12 @@ function partyEnd(p, d, places, why, home) {
   btn.onclick = () => { if (d.again) d.again.leave(); shade(null); play = null; showDuels(); sync(); };
   partyAgain(p, d);
 }
-/** The rematch: everyone has to want it, then the host keeps the settings or picks another song. */
+/** The rematch: everyone has to want it, then one player keeps the settings or picks another song. They take turns at that: first the first one who was
+ *  invited, then the next, then whoever set it up. (With a phone that has a version from before the turns, it is always the one who set it up.) */
 function partyAgain(p, d) {
   const people = d.seats.filter(s => !s.bot && s !== d.me), alone = !people.length, from = Date.now(), diffOf = key => key.split('@')[0]; let moved = false, page = 0;
-  const r = d.again = { mine: false, votes: new Set(), round: 0, choose: false, sent: null, going: new Set(), gone: !alone && (!!d.quit || d.me.state === 'left' || people.some(s => s.gone)), said: '' };
+  const all = d.seats.filter(s => !s.bot), picker = people.every(s => s.turns) ? all[((d.re || 0) + 1) % all.length] : d.seats[0], myPick = picker === d.me;
+  const r = d.again = { mine: false, votes: new Set(), round: 0, choose: false, sent: null, going: new Map(), gone: !alone && (!!d.quit || d.me.state === 'left' || people.some(s => s.gone)), said: '' };
   const send = (m, to) => partySend(d, m, to), home = () => { if (picking && picking.again === r) { adder(false); sorter(false); show('game'); } };
   const reset = () => { r.mine = r.choose = false; r.votes.clear(); r.going.clear(); r.sent = r.held = null; r.getting = ''; };
   const drop = said => { if (r.gone || moved) return; r.gone = true; reset(); r.said = said; send({ rm: 'bye' }); clearInterval(page); partyClose(d); if (picking && picking.again === r) { delete picking.again; shade(null); if (play === p) play = null; $('armsGo').textContent = 'Send invite'; $('pickSay').textContent = said + ' Your pick will be sent as an invite.'; } draw(); };
@@ -5302,21 +5323,23 @@ function partyAgain(p, d) {
     play = null; duelNext = next; if (!alone) duelLoading = next; if (d.host) partySend(next, { rm: 'start', id: o.id }); startPlay(o.song, diffOf(o.key)); };
   const agreed = () => { if (d.host && r.mine && people.every(s => r.votes.has(s.i)) && !r.choose) { r.choose = true; send({ rm: 'set', n: r.round }); draw(); } };
   const no = () => { reset(); r.round++; r.said = ''; send({ rm: 0, n: r.round }); home(); draw(); };
-  const pick = (song, key, arms, count, potato) => { soundOn(); const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), o = { id, song, key, arms: arms || [], count: count || 0, potato: !!potato }; if (alone) return start(o); r.sent = o; r.going.clear(); r.said = ''; if (!song.pushed) sync(); if (!song.decoded) soundSoon(song.id); send({ rm: 'pick', id, song: song.id, key, arms: o.arms, count: o.count, potato: o.potato }); draw(); };
+  const pick = (song, key, arms, count, potato) => { soundOn(); const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), o = { id, song, key, arms: arms || [], count: count || 0, potato: !!potato }; if (alone) return start(o); r.sent = o; r.going.clear(); r.said = ''; if (!song.pushed) sync(); if (!song.decoded) soundSoon(song.id); send({ rm: 'pick', id, song: song.id, key, arms: o.arms, count: o.count, potato: o.potato }); if (!d.host) send({ rm: 'go', id }, 0); draw(); };
+  const ready = () => { if (d.host && r.sent && people.every(o => r.going.get(o.i) === r.sent.id)) start(r.sent); };      // the host's phone starts it, once everyone has the song
   const theirs = async m => {
     if (!r.choose || typeof m.key !== 'string' || !/^[a-z0-9]{8,20}$/.test(m.id || '') || !/^[A-Za-z0-9_-]{1,64}$/.test(m.song || '')) return; if (document.hidden) { r.held = m; return; }
     const round = r.round, still = () => !moved && !r.gone && r.choose && r.round === round && r.now === m; r.now = m; let song = m.song === p.song.id ? p.song : (await allSongs()).find(x => x.id === m.song); if (!still()) return;
-    if (!song || !(song.decoded || await soundHere(m.song))) { r.getting = 'Downloading the song ' + d.seats[0].name + ' chose'; draw(); song = await bringSong(m.song, still); if (!still()) return; r.getting = ''; }
-    if (!song || !(((song.levels || {}).levels || {})[diffOf(m.key)] || []).length) { send({ rm: 'nosong', id: m.id }, 0); r.said = 'The song ' + d.seats[0].name + ' chose is not on this phone yet.'; return draw(); }
-    r.sent = { id: m.id, song, key: m.key, arms: armsOf(m.arms), count: Math.max(0, Math.min(ATK_MOST, Math.round(+m.count) || 0)), potato: m.potato === true }; send({ rm: 'go', id: m.id }, 0); draw(); };
+    if (!song || !(song.decoded || await soundHere(m.song))) { r.getting = 'Downloading the song ' + picker.name + ' chose'; draw(); song = await bringSong(m.song, still); if (!still()) return; r.getting = ''; }
+    if (!song || !(((song.levels || {}).levels || {})[diffOf(m.key)] || []).length) { send({ rm: 'nosong', id: m.id }, picker.i); r.said = 'The song ' + picker.name + ' chose is not on this phone yet.'; return draw(); }
+    r.sent = { id: m.id, song, key: m.key, arms: armsOf(m.arms), count: Math.max(0, Math.min(ATK_MOST, Math.round(+m.count) || 0)), potato: m.potato === true }; if (d.host) return void (draw(), ready()); send({ rm: 'go', id: m.id }, 0); draw(); };
   r.hear = m => { if (moved || r.gone) return; const s = d.seats[m.f];
     if (m.rm === 1) { if ((+m.n || 0) >= r.round) { r.votes.add(m.f); draw(); agreed(); } }
     else if (m.rm === 0) { if (+m.n <= r.round) return; const had = r.mine || r.votes.size; r.round = Math.max(r.round, +m.n || 0); reset(); if (had) r.said = s.name + ' does not want a rematch right now.'; home(); draw(); }
     else if (m.rm === 'bye') { s.gone = true; r.lost(s); }
     else if (m.f === 0 && m.rm === 'set') { if (r.mine && (m.n == null || +m.n === r.round)) { r.choose = true; draw(); } }
-    else if (m.f === 0 && m.rm === 'pick') theirs(m);
+    else if (m.rm === 'pick') { if (m.f === picker.i) theirs(m); }
     else if (m.f === 0 && m.rm === 'start') { if (r.sent && r.sent.id === m.id) start(r.sent); }
-    else if (d.host && r.sent && m.id === r.sent.id) { if (m.rm === 'nosong') { r.said = s.name + ' does not have ' + r.sent.song.title + ' on their phone yet. Choose another song, or try again once it has downloaded there.'; r.sent = null; draw(); } else if (m.rm === 'go') { r.going.add(m.f); if (people.every(o => r.going.has(o.i))) start(r.sent); } } };
+    else if (m.rm === 'go') { if (d.host) { r.going.set(m.f, m.id); ready(); } }
+    else if (myPick && r.sent && m.id === r.sent.id) { if (m.rm === 'nosong') { r.said = s.name + ' does not have ' + r.sent.song.title + ' on their phone yet. Choose another song, or try again once it has downloaded there.'; r.sent = null; draw(); } } };
   r.lost = s => drop(s.name + ' is not on this screen any more.'); r.leave = () => { if (alone) return; drop(''); }; r.slow = () => r.choose; r.back = () => { home(); draw(); };
   r.chosen = (song, key, arms, count, potato) => { show('game'); pick(song, key, arms, count, potato); };
   r.off = () => { if (!r.gone && !moved && r.mine && !r.choose) no(); }; r.on = () => { const m = r.held; r.held = null; if (m) theirs(m); };
@@ -5324,7 +5347,7 @@ function partyAgain(p, d) {
     const at = $('rematch'); if (!at || play !== p || moved) return; const line = t => t ? `<div class="dim" style="margin-bottom:6px">${esc(t)}</div>` : '', box = t => `<div style="padding:12px 14px;border:2px solid #2ee66b;border-radius:16px;background:rgba(46,230,107,.08)">${t}</div>`;
     const choice = '<button id="rmKeep" style="margin-top:10px">Keep Settings</button><button id="rmSong">Change Song</button>', off = '<button class="line" id="rmOff">Cancel rematch</button>', wait = people.filter(s => !r.votes.has(s.i)).map(s => s.name), want = people.filter(s => r.votes.has(s.i)).map(s => s.name);
     at.innerHTML = r.gone ? (r.ask ? box('<b style="font-size:18px">Rematch invite</b>' + choice + '<button class="line" id="rmOff">Cancel</button>') : line(r.said) + '<button id="rmInvite">Send a rematch invite</button>') : alone ? (r.choose ? box('<b style="font-size:18px">Rematch</b>' + choice) : '<button id="rmYes">Rematch</button>')
-      : r.choose ? (d.host ? r.sent ? line('Starting the rematch') + off : box('<b style="font-size:18px">Rematch agreed. You choose</b>' + line(r.said) + choice + off) : box(`<b style="font-size:18px">Rematch agreed</b><div style="margin-top:4px">${esc(r.getting || d.seats[0].name + ' is choosing the song and settings')}</div>` + line(r.said) + off))
+      : r.choose ? (myPick ? r.sent ? line('Starting the rematch') + off : box('<b style="font-size:18px">Rematch agreed. You choose</b>' + line(r.said) + choice + off) : box(`<b style="font-size:18px">Rematch agreed</b><div style="margin-top:4px">${esc(r.getting || picker.name + ' is choosing the song and settings')}</div>` + line(r.said) + off))
       : r.mine ? line('Waiting for ' + andList(wait.length ? wait : [d.seats[0].name])) + off
       : line(r.said || (want.length ? andList(want) + (want.length > 1 ? ' want' : ' wants') + ' a rematch' : '')) + '<button id="rmYes">Rematch</button>';
     const on = (id, f, since = from) => { const b = $(id); if (b) b.onclick = () => { if (Date.now() - since > 1000) f(); }; }, shown = r.choose || r.ask ? (r.chooseAt = r.chooseAt || Date.now() - 600) : r.chooseAt = 0;
@@ -5411,8 +5434,27 @@ const EYE_MS = 50, EYE_LAG = 320, EYE_FULL = 6000;      // EYE_FULL: with this m
 const eyeY = (p, y) => { const line = H * p.line; return +(y <= line ? y / line : 1 + (y - line) / (H - line)).toFixed(4); }, eyeYback = (p, y) => { const line = H * p.line; return y <= 1 ? y * line : line + (y - 1) * (H - line); };      // the line may sit elsewhere on the other phone
 /** A finger on the board of someone who is being watched. [how]: 0 it lands, 1 it moves, 2 it is lifted. */
 function eyeTouch(p, how, id, x, y, now) {
-  const q = p.eyes; if (!q) return; const was = q.at.get(id), t = performance.now(); if (how === 1 && (!was || t - was.t < 25 || Math.hypot(x - was.x, y - was.y) < 2)) return; if (how === 2 && !was) return;
-  if (how === 2) q.at.delete(id); else q.at.set(id, { t, x, y }); q.touch.push([how, id, +(x / W).toFixed(4), eyeY(p, y), Math.round(now)]); if (q.touch.length > 400) q.touch.shift();
+  const q = p.eyes; if (!q) return; const was = q.at.get(id), t = performance.now(), put = (how, x, y, now) => { q.touch.push([how, id, +(x / W).toFixed(4), eyeY(p, y), Math.round(now)]); if (q.touch.length > 900) q.touch.shift(); };
+  if (how && !was) return; if (how === 2 && !x) { x = was.x; y = was.y; }      // (a touch that is taken away can come without a place)
+  if (how === 1) {
+    // Up to eighty places a second for each finger. The last one that was left out is kept: it tells exactly where, and until when, the finger lay still.
+    if (now - was.now < (plainly ? 25 : 11) * (p.rate || 1) || Math.hypot(x - was.x, y - was.y) < 1) { was.wait = [x, y, now]; return; }
+    const step = 40 * (p.rate || 1); if (now - was.now > step) { const w = was.wait && now - was.wait[2] < step ? was.wait : [was.x, was.y, now - 16 * (p.rate || 1)]; if (w[2] > was.now) put(1, w[0], w[1], w[2]); }
+  }
+  if (how === 2) q.at.delete(id); else q.at.set(id, { t, x, y, now }); put(how, x, y, now);
+}
+/** A finger's way, with all the places in between that the phone noticed but hands over at once. */
+function eyeMove(p, ev) {
+  const now = touchTime(ev), all = ev.getCoalescedEvents ? ev.getCoalescedEvents() : []; for (const c of all) if (c.timeStamp < ev.timeStamp && ev.timeStamp - c.timeStamp < 100) eyeTouch(p, 1, ev.pointerId, c.clientX, c.clientY, now - (ev.timeStamp - c.timeStamp) * p.rate);
+  eyeTouch(p, 1, ev.pointerId, ev.clientX, ev.clientY, now);
+}
+/** Where a watched finger is at [now]: on the way from one told place to the next, along a curve through the ones before and after. */
+function eyeAt(f, now, rate) {
+  const P = f.pts; while (P.length > 1 && P[1][0] <= now) { f.from = f.from || P[0]; f.last = P.shift(); }
+  const a = P[0], b = P[1]; if (!b || b[0] <= a[0] || b[0] - a[0] >= 120 * rate) return [a[1], a[2]];
+  const k = Math.max(0, (now - a[0]) / (b[0] - a[0])), z = f.last && a[0] - f.last[0] < 60 * rate ? f.last : null, c = P[2] && P[2][0] - b[0] < 60 * rate ? P[2] : null, d = b[0] - a[0];
+  return [1, 2].map(i => { const line = (b[i] - a[i]) / d, m = z ? (b[i] - z[i]) / (b[0] - z[0]) : line, n = c ? (c[i] - a[i]) / (c[0] - a[0]) : line, k2 = k * k, k3 = k2 * k;
+    return (2 * k3 - 3 * k2 + 1) * a[i] + (k3 - 2 * k2 + k) * d * m + (3 * k2 - 2 * k3) * b[i] + (k3 - k2) * d * n; });
 }
 /** Seat [from] wants to see the game of [src] (this player's own, or a bot's), or no longer does. It says so again every second; without that the sending stops. */
 function eyeAsk(d, src, from, on, send, direct) {
@@ -5493,7 +5535,7 @@ function eyeFrame(p, w) {
   // The fingers of whoever is watched: white circles, with a ring where one comes down.
   w.fingers = w.fingers.filter(f => f.up == null || now - f.up < 260 * p.rate);
   for (const f of w.fingers) {
-    const P = f.pts; if (P[0][0] > now) continue; while (P.length > 1 && P[1][0] <= now) { f.from = f.from || P[0]; P.shift(); } const a = P[0], b = P[1], k = b && b[0] > a[0] ? (now - a[0]) / (b[0] - a[0]) : 0, near = k && b[0] - a[0] < 120 * p.rate, x = (a[1] + (near ? (b[1] - a[1]) * k : 0)) * W, y = eyeYback(v, a[2] + (near ? (b[2] - a[2]) * k : 0));
+    if (f.pts[0][0] > now) continue; const [fx, fy] = eyeAt(f, now, p.rate), a = f.pts[0], x = fx * W, y = eyeYback(v, fy);
     const age = (now - (f.from || a)[0]) / p.rate, gone = f.up != null && now > f.up ? (now - f.up) / 260 / p.rate : 0, land = Math.max(0, 1 - age / 260); g.globalAlpha = 1 - gone;
     g.fillStyle = `rgba(255,255,255,${0.38 + 0.3 * land})`; circle(x, y, 23 + 5 * land); g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 6; circle(x, y, 26, true); g.strokeStyle = '#fff'; g.lineWidth = 3; circle(x, y, 26, true);
     if (land) { const s = (f.from || a); g.globalAlpha = land * (1 - gone); g.lineWidth = 3; circle(s[1] * W, eyeYback(v, s[2]), 26 + 34 * (1 - land), true); } g.globalAlpha = 1;
