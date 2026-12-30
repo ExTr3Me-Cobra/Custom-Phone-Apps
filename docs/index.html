@@ -191,7 +191,7 @@
   #eyeBar { position: absolute; left: 8px; right: 8px; top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 152px); z-index: 2; display: flex; justify-content: center; align-items: center; gap: 8px; pointer-events: none; } #eyeBar[hidden] { display: none; }
   #eyeWho { display: flex; align-items: center; gap: 7px; height: 32px; box-sizing: border-box; padding: 0 12px 0 4px; border-radius: 16px; background: rgba(0,0,0,.72); font-size: 13px; white-space: nowrap; } #eyeWho img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; } #eyeWho b { display: inline-block; max-width: 84px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   #eyeBar button { pointer-events: auto; width: auto; margin: 0; } #eyeBar button[hidden] { display: none; } #eyeNext { height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; background: rgba(0,0,0,.72); color: #fff; border: 1.5px solid rgba(255,255,255,.55); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #eyeFire { position: absolute; left: 50%; top: 50%; width: 158px; height: 158px; margin: -79px 0 0 -79px; padding: 0 12px; z-index: 2; border-radius: 50%; border: 5px solid #ffd9d9; background: radial-gradient(circle at 38% 28%, #ff7a7a, #e01020 48%, #8d0010); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; box-shadow: 0 9px 0 #5c000a, 0 14px 30px rgba(0,0,0,.6); touch-action: manipulation; } #eyeFire[hidden], #eyeSlots[hidden] { display: none; } #eyeFire:disabled { filter: grayscale(.75) brightness(.7); opacity: 1; }
+  #eyeFire { position: absolute; left: 50%; top: 50%; width: 158px; height: 158px; margin: -79px 0 0 -79px; padding: 0 12px; z-index: 2; border-radius: 50%; border: 5px solid rgba(255,217,217,.7); background: radial-gradient(circle at 38% 28%, rgba(255,122,122,.5), rgba(224,16,32,.45) 48%, rgba(141,0,16,.5)); color: #fff; text-shadow: 0 1px 4px #000, 0 0 10px rgba(0,0,0,.8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; box-shadow: 0 0 24px rgba(255,40,60,.45); touch-action: manipulation; } #eyeFire[hidden], #eyeSlots[hidden] { display: none; } #eyeFire:disabled { filter: grayscale(.75) brightness(.7); opacity: 1; }
   #eyeFire img { width: 44px; height: 44px; } #eyeFire b { font-size: 21px; letter-spacing: 1px; } #eyeFire small { font-size: 12px; max-width: 124px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #eyeSlots { position: absolute; left: 50%; transform: translateX(-50%); width: auto; margin: 0; padding: 12px 24px; bottom: calc(env(safe-area-inset-bottom, 0px) + 58px); z-index: 2; border-radius: 26px; background: #ffd23c; color: #3a2a00; font-weight: 800; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,.6); }
   #eyeOut { position: absolute; right: 0; top: -138px; width: 44px !important; height: 44px; padding: 0; border-radius: 50%; background: none; }
@@ -199,11 +199,13 @@
     justify-content: center; padding: 28px; text-align: center; gap: 8px; overflow-y: auto; }
   #shade.on { display: flex; }
   /* the slot machine: something to do while a match loads */
-  #slots { width: 264px; margin: 0 auto; padding: 12px 12px 10px; border-radius: 22px; border: 3px solid #ffd23c; background: linear-gradient(#7a1230, #3a0718); box-shadow: 0 0 22px rgba(255,210,60,.28); text-align: center; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
-  #slots[hidden] { display: none; }
+  #slots { --cell: 70px; width: 264px; margin-left: auto; margin-right: auto; } #slots:not(.two) .onearm + .onearm { display: none; }
+  #slots.two { --cell: 42px; display: flex; gap: 10px; width: 334px; margin-left: calc(50% - 167px); margin-right: calc(50% - 167px); }      /* two next to each other, for two thumbs */
+  .onearm { box-sizing: border-box; flex: 1; min-width: 0; padding: 12px 12px 10px; border-radius: 22px; border: 3px solid #ffd23c; background: linear-gradient(#7a1230, #3a0718); box-shadow: 0 0 22px rgba(255,210,60,.28); text-align: center; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  #slots[hidden] { display: none !important; }
   #slots .yay { position: fixed; width: 0; height: 0; pointer-events: none; z-index: 5; }
   #slots .yay b { position: absolute; display: block; opacity: 0; background-size: cover; will-change: transform, opacity; }
-  #game > #slots { position: absolute; left: 50%; bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 5vh); margin-left: -132px; z-index: 4; }
+  #game > #slots { position: absolute; left: 50%; bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 5vh); margin-left: -132px; margin-right: 0; z-index: 4; } #game > #slots.two { margin-left: -167px; margin-right: 0; }
   #room #slots, #rmSlots #slots { margin-top: calc(6px + 12px * var(--s, 1)); }
   /* --s: how much of the usual space stays between things on a screen with the slot machine, 1 for all of it. See fitSlots. */
   #roomBody .vs { margin: calc(18px * var(--s, 1)) 0 calc(2px + 6px * var(--s, 1)); } #roomBody .vs img { width: calc(68px + 24px * var(--s, 1)); height: calc(68px + 24px * var(--s, 1)); } #roomBody .vs.three img { width: calc(58px + 16px * var(--s, 1)); height: calc(58px + 16px * var(--s, 1)); }
@@ -217,13 +219,14 @@
   #won img { width: 34px; height: 34px; display: block; } #won em { position: absolute; right: -6px; top: -6px; min-width: 21px; height: 21px; border-radius: 11px; background: #ff3b5c; color: #fff; font: 800 13px/21px sans-serif; }
   #aimAt { display: flex; gap: 10px; width: 100%; max-width: 340px; } #aimAt button { flex: 1; min-width: 0; margin: 0; padding: 0 8px; height: 48px; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #aimAt button:disabled { opacity: .4; }
   #slots .reels { display: flex; gap: 8px; padding: 8px; border-radius: 14px; background: #12040a; }
-  #slots .reel { position: relative; flex: 1; height: 70px; border-radius: 10px; overflow: hidden; background: #f7f1e3; box-shadow: inset 0 0 0 2px #c9a227; }
-  #slots .reel i { position: absolute; left: 0; right: 0; top: 0; background-repeat: repeat-y; background-position: center top; background-size: 70px auto; will-change: transform; }
+  #slots .reel { position: relative; flex: 1; height: var(--cell); border-radius: 10px; overflow: hidden; background: #f7f1e3; box-shadow: inset 0 0 0 2px #c9a227; }
+  #slots .reel i { position: absolute; left: 0; right: 0; top: 0; background-repeat: repeat-y; background-position: center top; background-size: var(--cell) auto; will-change: transform; }
   #slots .reel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.45), transparent 26%, transparent 74%, rgba(0,0,0,.45)); }
   #slots .said { height: 20px; margin: 8px 0 6px; font-size: 14px; font-weight: 700; line-height: 20px; color: #ffe9a8; white-space: nowrap; }
   #slots button { margin: 0; height: 46px; padding: 0; background: #ffd23c; color: #3a2a00; font-weight: 800; font-size: 17px; }
   #slots button:disabled { opacity: .55; }
-  #slots.won { animation: slotwin .28s linear 6 alternate; } @keyframes slotwin { to { border-color: #fff; box-shadow: 0 0 44px #ffd23c; } }
+  #slots.two .onearm { padding: 6px 6px 7px; border-radius: 18px; } #slots.two .reels { gap: 4px; padding: 5px; } #slots.two .said { font-size: 12px; } #slots.two button { height: 54px; }
+  .onearm.won { animation: slotwin .28s linear 6 alternate; } @keyframes slotwin { to { border-color: #fff; box-shadow: 0 0 44px #ffd23c; } }
   #shade:has(.endTop) { padding-top: calc(env(safe-area-inset-top, 0px) + 74px); justify-content: safe center; }
   .endTop { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 10px; }
   .endTop button { flex: 0 1 auto; width: auto; margin: 0; padding: 10px 14px; font-size: 15px; min-height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; background: #131c17; }
@@ -379,7 +382,7 @@
 
 <div id="pull" style="position:fixed;left:50%;top:0;z-index:15;transform:translate(-50%,-60px);background:#2ee66b;color:#06301a;font-weight:700;font-size:13px;border-radius:16px;padding:7px 14px;pointer-events:none;white-space:nowrap">Pull to refresh</div>
 
-<div id="leave" style="position:fixed;left:50%;bottom:calc(40px + var(--safe-bottom, 0px));z-index:60;transform:translateX(-50%);display:none;background:#2ee66b;color:#06301a;font-weight:700;font-size:14px;border:2px solid #000;border-radius:14px;padding:9px 16px;white-space:nowrap;pointer-events:none">Press back again to leave</div>
+<div id="leave" style="display:none;position:fixed;inset:0;z-index:90;align-items:center;justify-content:center;background:rgba(0,0,0,.72);padding:28px"><div style="width:100%;max-width:320px;padding:22px 20px 18px;border-radius:20px;background:#14201a;border:1.5px solid #2c4034;text-align:center"><h2 style="margin:0 0 8px">Exit the app?</h2><div id="leaveSay" style="line-height:1.4;font-size:17px"></div><button id="leaveNo" style="margin:18px 0 0;width:100%">Stay</button></div></div>
 <div id="cheer"></div>
 <div id="zoom"></div>
 <div id="tip"></div>
@@ -602,7 +605,7 @@
   <button id="lineDone" hidden style="position:absolute;left:16px;right:16px;width:auto;margin:0;box-shadow:0 0 0 6px #0b120e;bottom:calc(16px + var(--safe-bottom, env(safe-area-inset-bottom)));z-index:3">Done</button>
   <div id="eyeBar" hidden><div id="eyeWho"></div><button id="eyeNext"></button><button id="eyeOut" aria-label="Pause"></button></div><button id="eyeFire" hidden></button><button id="eyeSlots" hidden>Back to slots</button>
   <div id="shade"></div>
-  <div id="slots" hidden><div class="reels"><div class="reel"><i></i></div><div class="reel"><i></i></div><div class="reel"><i></i></div></div><div class="said"></div><button>Spin</button></div>
+  <div id="slots" hidden><div class="onearm"><div class="reels"><div class="reel"><i></i></div><div class="reel"><i></i></div><div class="reel"><i></i></div></div><div class="said"></div><button>Spin</button></div><div class="onearm"><div class="reels"><div class="reel"><i></i></div><div class="reel"><i></i></div><div class="reel"><i></i></div></div><div class="said"></div><button>Spin</button></div></div>
   <div id="gameFire" class="fireMark"></div>
 </div>
 
@@ -802,7 +805,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 223;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 224;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2467,29 +2470,32 @@ function signOn(x, kind, size) {
 }
 const signs = {}, signOf = kind => { if (!signs[kind]) { const c = document.createElement('canvas'); c.width = c.height = 80; const x = c.getContext('2d'); x.translate(40, 40); signOn(x, kind, 76); signs[kind] = c.toDataURL(); } return signs[kind]; };
 /** A slot machine to play with while a match loads. There it is only for fun: nothing is bet, won or saved. The reels are moved by the browser itself,
- *  so they keep turning while the song is being worked on. One machine stands in for every screen, so a spin goes on from one to the next. */
-const slots = (() => {
-  const CELL = 70, FUN = { kinds: ['bombs', 'ghosts', 'surge', 'tilt', 'drunk', 'roulette', 'call'], odds: 1 / 6 }; let mode = null, el = null, N = 0, laps = 0, at = [0, 0, 0], spinning = false, wins = Math.max(0, Math.floor(+localStorage.jackpots) || 0), spins = 0, timer = 0;
-  const box = () => el || (el = $('slots')), said = t => { box().querySelector('.said').textContent = t; }, place = (k, turns) => `translateY(${-(turns * N + at[k]) * CELL}px)`;
+ *  so they keep turning while the song is being worked on. The same two stand in for every screen, so a spin goes on from one to the next.
+ *  Where there is something to win only one is there. [nth]: which of the two. */
+let jackpots = Math.max(0, Math.floor(+localStorage.jackpots) || 0), cheerLast = -1, cheerWay = '';
+let slotEl = null; const slotBox = () => slotEl || (slotEl = $('slots'));      // kept at hand: a screen that is taken down takes it out of the page
+const slotMachine = nth => {
+  let CELL = 70, mode = null, el = null, N = 0, laps = 0, at = [0, 0, 0], spinning = false, spins = nth, turn = 0;
+  const box = () => el || (el = slotBox().children[nth]), away = () => slotBox().hidden, said = t => { box().querySelector('.said').textContent = t; }, place = (k, turns) => `translateY(${-(turns * N + at[k]) * CELL}px)`;
   /** [m]: the signs on the reels, how likely three of a kind is, how many of them (from the first) can come up three times, and what then happens. */
-  function build(m) {
-    mode = m; N = m.kinds.length; laps = Math.ceil(50 / N); at = [0, 1, 2].map(k => k % N); const c = document.createElement('canvas'), x = c.getContext('2d'), Z = 2; c.width = CELL * Z; c.height = CELL * N * Z;
-    m.kinds.forEach((kind, i) => { x.save(); x.scale(Z, Z); x.translate(CELL / 2, CELL * (i + 0.5)); x.fillStyle = '#1b2430'; x.beginPath(); x.arc(0, 0, 28, 0, 6.3); x.fill(); signOn(x, kind, 42); x.restore(); });
+  function build(m, cell) {
+    CELL = cell; mode = m; N = m.kinds.length; laps = Math.ceil(50 / N); at = [0, 1, 2].map(k => k % N); const c = document.createElement('canvas'), x = c.getContext('2d'), Z = CELL < 60 ? 3 : 2; c.width = CELL * Z; c.height = CELL * N * Z;
+    m.kinds.forEach((kind, i) => { x.save(); x.scale(Z, Z); x.translate(CELL / 2, CELL * (i + 0.5)); x.fillStyle = '#1b2430'; x.beginPath(); x.arc(0, 0, CELL * 0.4, 0, 6.3); x.fill(); signOn(x, kind, CELL * 0.6); x.restore(); });
     const url = `url(${c.toDataURL()})`; box().querySelectorAll('i').forEach((r, k) => { r.style.height = (laps + 3) * N * CELL + 'px'; r.style.backgroundImage = url; r.style.transform = place(k, 1); });
-    said(m.say || 'Spin while you wait'); box().classList.remove('won'); box().querySelector('button').onclick = spin;
+    said(m.say || 'Spin while you wait'); box().classList.remove('won'); const b = box().querySelector('button'); b.onpointerdown = spin; b.onclick = ev => { if (!(ev.isTrusted && ev.detail)) spin(); };      // on the way down: of two thumbs at once a phone tells only one as a click
   }
   function spin() {
-    if (spinning) return; spinning = true; spins++; box().classList.remove('won'); box().querySelector('button').disabled = true; said('Good luck');
+    if (spinning) return; spinning = true; spins++; const mine = ++turn; box().classList.remove('won'); box().querySelector('button').disabled = true; said('Good luck');
     const m = mode, luck = Math.random(), a = Math.floor(Math.random() * (luck < m.odds ? m.can || N : N)); let end = [a, a, a];
     if (luck >= m.odds) { const b = (a + 1 + Math.floor(Math.random() * (N - 1))) % N; if (luck < 0.5) end[Math.floor(Math.random() * 3)] = b; else { const rest = m.kinds.map((_, i) => i).filter(i => i !== a && i !== b); end = [a, b, rest[Math.floor(Math.random() * rest.length)]]; } }
     let left = 3; box().querySelectorAll('i').forEach((r, k) => {
-      const from = place(k, laps); at[k] = end[k]; const to = place(k, 1), over = `translateY(${-(N + end[k]) * CELL + 9}px)`, ms = 800 + k * 380; r.style.transform = to; let done = false;
+      const from = place(k, laps); at[k] = end[k]; const to = place(k, 1), over = `translateY(${-(N + end[k]) * CELL + CELL * 0.13}px)`, ms = 800 + k * 380; r.style.transform = to; let done = false;
       const run = r.animate([{ transform: from, easing: 'cubic-bezier(.25,.5,.35,1)' }, { transform: over, offset: 0.9, easing: 'ease-out' }, { transform: to }], { duration: ms });
-      const stop = () => { if (done) return; done = true; if (!--left) landed(m, end); }; run.onfinish = run.oncancel = stop; setTimeout(stop, ms + 500); });      // (a phone may say nothing about a reel that is off the screen)
+      const stop = () => { if (done) return; done = true; if (!--left && mine === turn) landed(m, end); }; run.onfinish = run.oncancel = stop; setTimeout(stop, ms + 500); });      // (a phone may say nothing about a reel that is off the screen)
   }
   /** A jackpot is celebrated in one of six ways, never the same one twice in a row, each time with other colours, numbers, sizes and speeds.
    *  Like the reels it is moved by the browser itself, and it is gone again after about three seconds. */
-  const PAINT = [['#ffd23c', '#fff3b0', '#ff9f1c', '#ffffff'], ['#ff3d81', '#ffd23c', '#3de0ff', '#7dff6b'], ['#b56bff', '#ff6bd6', '#6bd0ff', '#ffffff'], ['#2ee66b', '#d6ff3c', '#ffd23c', '#ffffff'], ['#ff4d4d', '#ff9f1c', '#ffd23c', '#fff3b0']]; let last = -1, lastWay = '';
+  const PAINT = [['#ffd23c', '#fff3b0', '#ff9f1c', '#ffffff'], ['#ff3d81', '#ffd23c', '#3de0ff', '#7dff6b'], ['#b56bff', '#ff6bd6', '#6bd0ff', '#ffffff'], ['#2ee66b', '#d6ff3c', '#ffd23c', '#ffffff'], ['#ff4d4d', '#ff9f1c', '#ffd23c', '#fff3b0']]; 
   /** What Puffy gets instead, a joke between friends: one enormous finger that slams down, dances for two seconds and flies off, with rays behind it and small ones all over the place. */
   function finger(wrap, R) {
     const X = innerWidth, Y = innerHeight, size = Math.min(X * 1.6, Y), IN = 380, STAY = 2000, OUT = 550, all = IN + STAY + OUT, at = ms => ms / all;
@@ -2515,11 +2521,11 @@ const slots = (() => {
   }
   function cheer(kind) {
     const old = box().querySelector('.yay'); if (old) old.remove(); const R = (a, b) => a + Math.random() * (b - a), of = list => list[Math.floor(Math.random() * list.length)];
-    let way = Math.floor(Math.random() * 5); if (way >= last && last >= 0) way++; last = way; const at = box().getBoundingClientRect(), wrap = document.createElement('div'), paint = of(PAINT), power = R(0.8, 1.25), pace = R(0.85, 1.2), twist = Math.random() < 0.5 ? -1 : 1, icon = `url(${signOf(kind)})`;
-    if (me() === 'puffy') { lastWay = 'finger'; return finger(wrap, R); }
+    let way = Math.floor(Math.random() * 5); if (way >= cheerLast && cheerLast >= 0) way++; cheerLast = way; const at = box().getBoundingClientRect(), wrap = document.createElement('div'), paint = of(PAINT), power = R(0.8, 1.25), pace = R(0.85, 1.2), twist = Math.random() < 0.5 ? -1 : 1, icon = `url(${signOf(kind)})`;
+    if (me() === 'puffy') { cheerWay = 'finger'; const on = slotBox().querySelector('.yay'); if (on) on.remove(); return finger(wrap, R); }
     wrap.className = 'yay'; wrap.style.left = at.left + at.width / 2 + 'px'; wrap.style.top = at.top + at.height / 2 + 'px'; box().appendChild(wrap);
     const T = (x, y, turn, size) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${turn.toFixed(0)}deg) scale(${size.toFixed(2)})`, n = Math.round((plainly ? 16 : 38) * R(0.8, 1.15)) >> (way === 5 ? 1 : 0), shows = Array.from({ length: 3 + Math.floor(R(0, 3)) }, () => [R(-140, 140), R(-190, 60), of(paint)]);
-    lastWay = ['burst', 'rain', 'fountain', 'fireworks', 'spiral', 'signs'][way];
+    cheerWay = ['burst', 'rain', 'fountain', 'fireworks', 'spiral', 'signs'][way];
     for (let i = 0; i < n; i++) {
       const el = document.createElement('b'), sign = way === 5 || Math.random() < 0.15, w = sign ? R(24, 40) : R(6, 13), h = sign ? w : w * of([1, 1, 0.45, 1.7]), a = R(0, 6.283), turn = R(-540, 540); let frames, ms = 1500, wait = 0;
       el.style.cssText = `width:${w}px;height:${h}px;left:${-w / 2}px;top:${-h / 2}px;border-radius:${sign ? 0 : of(['50%', '2px'])};` + (sign ? `background-image:${icon}` : `background-color:${of(paint)}`);
@@ -2536,14 +2542,20 @@ const slots = (() => {
   }
   function landed(m, e) {
     spinning = false; box().querySelector('button').disabled = false; const same = e[0] === e[1] && e[1] === e[2], pair = e[0] === e[1] || e[1] === e[2] || e[0] === e[2];
-    if (m !== mode) return; if (same) { keep('jackpots', ++wins); box().classList.add('won'); if (!box().hidden) try { cheer(m.kinds[e[0]]); } catch (x) {} if (navigator.vibrate && !box().hidden) navigator.vibrate([40, 40, 80]); }
-    said(same ? (m.won ? m.won(m.kinds[e[0]]) : 'JACKPOT!' + (wins > 1 ? ' That makes ' + wins : '')) : pair ? 'Two of a kind. So close' : ['Nothing this time', 'Try again', 'Not even close'][spins % 3]);
+    if (m !== mode) return; if (same) { keep('jackpots', ++jackpots); box().classList.add('won'); if (!away()) try { cheer(m.kinds[e[0]]); } catch (x) {} if (navigator.vibrate && !away()) navigator.vibrate([40, 40, 80]); }
+    said(same ? (m.won ? m.won(m.kinds[e[0]]) : 'JACKPOT!' + (jackpots > 1 ? ' That makes ' + jackpots : '')) : pair ? 'Two of a kind. So close' : ['Nothing this time', 'Try again', 'Not even close'][spins % 3]);
   }
-  /** Puts the machine on the screen [where], or takes it away (null). On a loading screen it waits a moment first, so that a quick load does not make it flash by. */
-  return { FUN, cheer, get way() { return lastWay; }, show(where, m = FUN, wait = 250) {
-    if (!where) { clearTimeout(timer); timer = 0; box().hidden = true; return; }
-    if (box().parentNode !== where) where.appendChild(box()); if (mode !== m && !(spinning && m === FUN && !mode.won)) { if (mode && spinning) { spinning = false; for (const r of box().querySelectorAll('i')) for (const a of r.getAnimations()) a.cancel(); box().querySelector('button').disabled = false; } build(m); }
-    if (box().hidden && !timer) { if (spinning || !wait) box().hidden = false; else timer = setTimeout(() => { timer = 0; box().hidden = false; fitSlots(); }, wait); } fitSlots();
+  /** Gets ready to play [m] at this size. A spin goes on, unless it was for something else or the reels are another size. */
+  return { cheer, get spinning() { return spinning; }, ready(m, cell) {
+    if (mode === m && CELL === cell) return; if (mode && spinning) { turn++; spinning = false; for (const r of box().querySelectorAll('i')) for (const a of r.getAnimations()) a.cancel(); box().querySelector('button').disabled = false; } build(m, cell); } };
+};
+const slots = (() => {
+  const FUN = { kinds: ['bombs', 'ghosts', 'surge', 'tilt', 'drunk', 'roulette', 'call'], odds: 1 / 6 }, both = [slotMachine(0), slotMachine(1)]; let timer = 0;
+  /** Puts the machines on the screen [where], or takes them away (null). On a loading screen they wait a moment first, so that a quick load does not make them flash by. */
+  return { FUN, cheer: both[0].cheer, get way() { return cheerWay; }, show(where, m = FUN, wait = 250) {
+    const all = slotBox(); if (!where) { clearTimeout(timer); timer = 0; all.hidden = true; return; } const two = where.id !== 'betAt';      // (the Gamble screen has one)
+    if (all.parentNode !== where) where.appendChild(all); all.classList.toggle('two', two); both[0].ready(m, two ? 42 : 70); if (two) both[1].ready(m, 42);
+    if (all.hidden && !timer) { if (both.some(o => o.spinning) || !wait) all.hidden = false; else timer = setTimeout(() => { timer = 0; all.hidden = false; fitSlots(); }, wait); } fitSlots();
   } };
 })();
 /** On the ready up screen it is there all the time. */
@@ -2915,7 +2927,7 @@ function draw(p, now) {
     const lit = Math.floor(clock * 0.026) % 2 ? 1 : 0.14;      // the trail flashes too, 13 times a second: slower than the background, so the two drift in and out of step
     const seen = [], end = now + H / pxPerMs + 500; for (let i = e.first; i < e.tiles.length && e.tiles[i].t < end; i++) seen.push(e.tiles[i]);
     for (const b of e.bombs) if (b.state === PENDING && b.t < end) seen.push(b);
-    if (p.hex) for (const t of p.hex.decoys) if (t.t < end && t.t - now > p.approach / 2) seen.push(t);
+    if (p.hex) for (const t of p.hex.decoys) if (t.t < end && t.t - now > p.approach * (1 - ghostGone(p))) seen.push(t);
     const span = t => t.slide ? [Math.min(...t.path), Math.max(...t.path)] : [t.lane, t.lane], tall = Math.max(tapH, laneW * 0.62) / 2 + 4;
     for (const tile of seen) {
       if (tile.state !== PENDING && tile.state !== HOLDING) continue;
@@ -2928,7 +2940,7 @@ function draw(p, now) {
       g.restore();
     }
   }
-  if (p.hex && p.hex.decoys.length && now < p.hex.until + 500) for (const t of p.hex.decoys) { const down = 1 - (t.t - now) / p.approach, fade = Math.min(1, (0.5 - down) / 0.17); if (down > -1.5 && fade > 0) one(t, fade); }      // ghost tiles
+  const gone = ghostGone(p); if (p.hex && p.hex.decoys.length && now < p.hex.until + 500) for (const t of p.hex.decoys) { const down = 1 - (t.t - now) / p.approach, fade = Math.min(1, (gone - down) / (gone - 0.5)); if (down > -1.5 && fade > 0) one(t, fade); }      // ghost tiles
   for (const b of e.bombs) if (b.state === PENDING && b.t > now - p.approach) one(b, 1);
   for (let i = e.first; i < e.tiles.length; i++) if (one(e.tiles[i], 1)) break;
 
@@ -4538,11 +4550,13 @@ function battleLand(p, kind) {
   }
 }
 /** Tiles, holds and slides that are not there: they come in from the top in free spots and are gone halfway down. */
+/** How far down a ghost tile is gone altogether, 1 being the Perfect line: with one tile of Normal between its lower edge and the line. It starts to fade halfway. */
+const ghostGone = p => { const h = Math.min(H * 0.12, W / LANES * 1.2); return Math.max(0.55, 1 - h * (KEY_SIZE.NORMAL + p.keySize / 2) / (H * p.line)); };
 function decoys(p, from, until) {
   const e = p.engine, out = [], room = Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 40, spans = e.tiles.filter(t => t.t > from - 2000 && t.t < until + p.approach + 3000);
   const clear = (a, b, lanes) => ![...spans, ...out].some(t => t.t - room < b && t.t + t.hold + room > a && lanes.some(l => l >= Math.min(t.lane, t.to) && l <= Math.max(t.lane, t.to)));
   let k = Math.floor(Math.random() * 3);
-  for (let at = from + p.approach; at < until + p.approach / 2; at += 650 + Math.random() * 600, k++)
+  for (let at = from + p.approach; at < until + p.approach * (1 - ghostGone(p)); at += 650 + Math.random() * 600, k++)
     for (let go = 0; go < 60; go++) {      // tiles, holds and slides in turn; where one finds no free spot, a shorter one, and then a tile
       const kind = go < 45 ? k % 3 : 0, lane = e.lanes[Math.floor(Math.random() * e.lanes.length)], t = at + (go % 45) * 20, hold = kind === 0 ? 0 : kind === 1 ? (go < 25 ? 450 + Math.random() * 350 : 300) : go < 25 ? 500 : 350;
       const to = kind === 2 ? (e.lanes[e.lanes.indexOf(lane) + (lane === 0 ? 1 : lane === 3 ? -1 : Math.random() < 0.5 ? -1 : 1)]) : lane;
@@ -6234,19 +6248,20 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
 // The phone's back button or back swipe. It never drops out of the app by surprise: it closes whatever window is
 // open, pauses a game, or goes back one page, and on the main page it asks first. (Going to the phone's home screen
 // or switching apps cannot be seen or stopped by a web app.)
-{ let trapped = !!(history.state && history.state.ck), timer = 0;     // after a refresh the trap is still in place
-  const trap = () => { try { history.pushState({ ck: 1 }, ''); trapped = true; } catch (e) {} };
+// How: a few steps of history lie on top of the page the app opened with, and after every press the app walks forward to the top again. It must not add new
+// steps then: a browser passes over steps that were added since the last press without a touch of the screen, and the next press would leave with no question.
+{ const TOP = 5, now = () => +(history.state && history.state.ck) || 0; let high = now(), want = null, timer = 0;      // high: how far up there are steps. want: where the app itself is walking to
+  const walk = to => { if (to === now()) return; want = to; history.go(to - now()); };
   const open = id => { const el = $(id); return !!el && getComputedStyle(el).display !== 'none'; };
-  const stay = () => { clearTimeout(timer); $('leave').style.display = 'none'; if (!trapped) trap(); };
+  const asking = () => open('leave'), stay = () => { clearTimeout(timer); $('leave').style.display = 'none'; if (high) walk(high); };
+  const ask = left => { $('leaveSay').textContent = left > 1 ? 'Press back 2 more times to exit.' : 'Press back 1 more time to exit.'; $('leave').style.display = 'flex'; clearTimeout(timer); timer = setTimeout(stay, 6000); };
   addEventListener('popstate', () => {
-    trapped = false;
-    const on = (document.querySelector('.screen.on') || {}).id;
-    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || open('adder') || !!picking || !['home', 'signin'].includes(on);
-    if (!inside) {
-      // The main page: the trap is left off for a moment, so a second back press right away leaves the app.
-      $('leave').style.display = 'block'; clearTimeout(timer); timer = setTimeout(stay, 2500); return;
-    }
-    trap();                                        // stay inside the app
+    const at = now(); if (want !== null) { const mine = at === want; want = null; if (mine) return; }
+    const on = (document.querySelector('.screen.on') || {}).id; diag('phoneback', { on, at });
+    if (asking()) { if (at < 1) return ask(1); walk(1); return ask(2); }
+    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || $('askBox').classList.contains('on') || open('adder') || open('sorter') || !!picking || !['home', 'signin'].includes(on);
+    if (!inside) { ask(at < 1 ? 1 : 2); if (at > 1) walk(1); return; }      // the main page: one step is left, so the second press from here on leaves the app
+    walk(high);                                    // stay inside the app
     if ($('zoom').classList.contains('on')) { $('zoom').className = ''; $('zoom').innerHTML = ''; return; }
     if ($('cheer').classList.contains('on')) { $('cheerOk').click(); return; }
     if (open('adder')) { $('addClose').click(); return; }
@@ -6265,9 +6280,8 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if (on === 'face') { $('faceBack').click(); return; }
     if (on === 'tap') { $('tapBack').click(); return; }
   });
-  // The trap is set at the first touch: a browser only honours it once the page has been used. A touch also
-  // takes back a first press of back.
-  addEventListener('pointerdown', stay, true);
+  // The steps are laid at a touch: a browser only honours them once the page has been used. A touch also closes the question.
+  addEventListener('click', () => { if (asking()) stay(); else if (now() < TOP && want === null) { if (high > now()) walk(high); else { for (let k = now() + 1; k <= TOP; k++) try { history.pushState({ ck: k }, ''); high = k; } catch (e) {} } } }, true);
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 async function boot() {
@@ -6275,7 +6289,7 @@ async function boot() {
   // A sign-in link carries the name and the key after the #; it signs this device in once.
   const inv = new URLSearchParams(location.hash.slice(1));
   if (inv.get('key')) {
-    history.replaceState(null, '', location.pathname + location.search);
+    history.replaceState(history.state, '', location.pathname + location.search);
     $('nameIn').value = inv.get('name') || ''; $('keyIn').value = inv.get('key'); $('repoIn').value = inv.get('repo') || '';
     // An invite for someone else: they pick their own name, once. Opening the invite again keeps the name already chosen.
     const name = inv.get('name') || localStorage.who || '';
@@ -6293,10 +6307,10 @@ async function boot() {
   if (!(q0.get('url') || q0.get('text') || q0.get('title')) && firstTest()) return;     // every fresh open starts with the tap test
   await showHome();
   setTimeout(splitSongs, 3000);      // songs saved before the sound was kept apart are moved over, quietly
-  if (/[?&]open=1v1/.test(location.search)) { history.replaceState(null, '', location.pathname); enterDuels(); }      // opened from a notification
+  if (/[?&]open=1v1/.test(location.search)) { history.replaceState(history.state, '', location.pathname); enterDuels(); }      // opened from a notification
   // Shared to Cobra Keys from Spotify or YouTube (Android, once the app is on the home screen).
   const q = new URLSearchParams(location.search), shared = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
-  if (shared) { history.replaceState(null, '', location.pathname); addFromLink(shared); }
+  if (shared) { history.replaceState(history.state, '', location.pathname); addFromLink(shared); }
 }
 // Updates by themselves: the page looks for a newer version of itself when it is opened, when it comes back to the
 // front, and every few minutes, and reloads once nothing is going on (never in the middle of a song or an import).
