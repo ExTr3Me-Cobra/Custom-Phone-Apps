@@ -772,7 +772,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 211;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 212;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1554,15 +1554,18 @@ async function addFromLink(text) {
 }
 /** Swaps a song for another of the YouTube sources the PC found for it. The old one leaves the library and this device. */
 async function useSource(song, src) {
-  if (busy) return;
-  busy = true; show('home'); let note = '';
+  if (busy) return alert('Something else is still being worked on. Try again in a moment.');      // never a press that does nothing
+  busy = true; swapping = song.id; show('home'); let note = '';
   marking = true; await working(song.title);
   try { note = await askPc({ link: 'https://youtu.be/' + src.video, replaces: song.id, by: song.by || localStorage.who || '', title: song.title, artist: song.artist, cover: song.cover || undefined }, { sources: song.sources, video: src.video }); }
   catch (e) { note = 'Could not ask your PC: ' + e.message + '.'; }
-  marking = false; pending = null;
-  busy = false; await homeAgain();
+  marking = false; pending = null; swapping = null;
+  busy = false; const there = $('sheet').classList.contains('on') && current && current.id === song.id;
+  if (there) { const kept = (await allSongs()).find(x => x.id === song.id); if (kept) showSheet(kept); else { current = null; show('home'); } }      // its page was opened meanwhile, and that version is gone
+  await homeAgain();
   if (note) say(note);
 }
+let swapping = null;      // the song whose source is being changed just now
 const PICK_MS = 5 * 60000;      // how long after a song is added its source can still be changed
 
 // ---------------------------------------------------------------- making a song from a music file
@@ -3343,7 +3346,8 @@ function showSheet(s) {
   // For a minute after a song is added from a search, the other sources that were found can be listened to and used instead.
   const box = $('sources'); box.innerHTML = '';
   const list = (s.sources || []).filter(x => OK_VIDEO.test(x.video || ''));
-  if (list.length > 1 && Date.now() - (s.added || 0) < PICK_MS) {
+  if (swapping === s.id) box.innerHTML = '<label style="margin-top:14px">Changing the version</label><div class="dim">The version you picked is on its way. This takes about a minute, and then it takes this one\'s place in your list.</div>';
+  else if (list.length > 1 && Date.now() - (s.added || 0) < PICK_MS) {
     box.innerHTML = '<label style="margin-top:14px">Not the right version?</label><div class="dim">These are the top sources that were found. Listen, and pick another if this one is wrong. You can change it for the first 5 minutes after adding the song.</div>';
     for (const x of list) {
       const using = x.video === s.video, d = document.createElement('div'); d.className = 'src';
