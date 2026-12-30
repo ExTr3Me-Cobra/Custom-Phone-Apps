@@ -2215,13 +2215,17 @@ def push_duel(kind: str, name: str, seats: list, tree: str, was, first: bool):
     return now
 
 
-# Players without a phone. Twice a day, at times that differ from day to day, each of them has the game open for half an hour:
-# their mark is kept in the library just as a phone keeps its own (see hereBeat in the web app). They never join a match.
+# Players without a phone. Twice a day, at times that differ from day to day, each of them has the game open for an hour:
+# their mark is kept in the library just as a phone keeps its own (see hereBeat in the web app). They never join a match,
+# and are never there while both players of REGULAR_SHY are: they leave when the second one comes, and come back once that has been over for a while.
 REGULARS = ('clyde', 'jason')
-REGULAR_FOR = 30 * 60                       # how long a visit lasts
+REGULAR_FOR = 60 * 60                       # how long a visit lasts
 REGULAR_HOURS = (9.5, 23.0)                 # a visit begins between these hours of the PC's own clock
 REGULAR_APART = 3 * 3600                    # and the two of a day begin at least this far apart
 REGULAR_BEAT = 120                          # as often as a phone renews its mark
+REGULAR_SHY = ('cobra', 'puffy')
+REGULAR_AFTER = 5 * 60                      # how long after those two were last there together
+MARK_GONE = 5 * 60                          # a mark older than this counts as gone, on the phones too
 
 
 def visits(who: str, day: datetime.date) -> list:
@@ -2251,10 +2255,40 @@ def regular_mark(who: str):
     return status in (200, 201)
 
 
-def regulars_step(on: dict, now: float):
+def both_there(seen: dict, now: float) -> bool:
+    """Whether everyone of REGULAR_SHY has the game open. [seen] keeps what GitHub said, so asking again costs nothing while nothing changes.
+    Raises when it cannot be told."""
+    status, headers, doc = gh('GET', '/git/matching-refs/heads/online/', etag=seen.get('etag'))
+    if status == 200 and isinstance(doc, list):
+        seen['etag'] = headers.get('etag') or headers.get('ETag')
+        seen['marks'] = {str(r.get('ref'))[len('refs/heads/online/'):]: str(r['object']['sha']) for r in doc}
+    elif status != 304:
+        raise GitHubError('The online marks could not be read.')
+    for who in REGULAR_SHY:
+        sha = seen['marks'].get(who)
+        if not sha:
+            return False
+        dates = seen.setdefault('dates', {})
+        if sha not in dates:
+            _, _, note = gh('GET', '/git/commits/' + sha)
+            made = datetime.datetime.strptime(note['committer']['date'], '%Y-%m-%dT%H:%M:%SZ')
+            if len(dates) > 200:
+                dates.clear()
+            dates[sha] = made.replace(tzinfo=datetime.timezone.utc).timestamp()
+        if now - dates[sha] >= MARK_GONE:
+            return False
+    return True
+
+
+def regulars_step(on: dict, seen: dict, now: float):
     """[on]: player -> when their mark was last renewed. A mark a stopped helper left behind goes out by itself after five minutes."""
+    due = [who for who in REGULARS if visiting(who, now)]
+    if due and both_there(seen, now):
+        seen['both'] = now
+    if now - seen.get('both', 0) < REGULAR_AFTER:
+        due = []
     for who in REGULARS:
-        if visiting(who, now):
+        if who in due:
             if now - on.get(who, 0) >= REGULAR_BEAT - 5:
                 on[who] = now                   # an attempt counts, so trouble does not make it ask again and again
                 regular_mark(who)
@@ -2264,14 +2298,14 @@ def regulars_step(on: dict, now: float):
 
 
 def regulars():
-    on = {}
+    on, seen = {}, {}
     while True:
         try:
             if library_config()[1] and (_LEFT['share'] >= 0.2 or time.time() >= _LEFT['reset']):
-                regulars_step(on, time.time())
+                regulars_step(on, seen, time.time())
         except Exception as e:  # noqa: BLE001 - tried again in a moment
             log('online marks:', type(e).__name__)
-        time.sleep(15)
+        time.sleep(5)
 
 
 def mailbox():

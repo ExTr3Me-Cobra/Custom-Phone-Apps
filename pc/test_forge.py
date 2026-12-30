@@ -2028,41 +2028,90 @@ def test_two_visits_a_day_at_times_that_differ():
             assert b - a >= forge.REGULAR_APART - 3600                                 # (an hour for the clocks changing)
             for at in (a, b):
                 assert 9 <= forge.datetime.datetime.fromtimestamp(at).hour <= 23
-                assert forge.visiting(who, at) and forge.visiting(who, at + 1799)
-                assert not forge.visiting(who, at - 1) and not forge.visiting(who, at + 1800)
+                assert forge.visiting(who, at) and forge.visiting(who, at + 3599)
+                assert not forge.visiting(who, at - 1) and not forge.visiting(who, at + 3600)
                 seen.add(forge.datetime.datetime.fromtimestamp(at).strftime('%H:%M'))
     assert len(seen) > 500
 
 
-def test_a_visit_keeps_the_mark_up_for_half_an_hour(monkeypatch):
-    refs, calls = {}, []
+class Marks:
+    """The online marks on GitHub, for the players without a phone and the ones with one."""
 
-    def gh(method, path, body=None, etag=None, timeout=30):
-        calls.append((method, path))
+    def __init__(self):
+        self.refs, self.made, self.calls, self.now, self.free = {}, {}, [], 0, 0
+
+    def put(self, who):
+        sha = f'note{len(self.made)}'
+        self.made[sha], self.refs['heads/online/' + who] = self.now, sha
+
+    def gh(self, method, path, body=None, etag=None, timeout=30):
+        self.calls.append((method, path))
+        if path == '/git/matching-refs/heads/online/':
+            tag = repr(sorted(self.refs.items()))
+            if etag == tag:
+                self.free += 1
+                return 304, {}, None
+            return 200, {'etag': tag}, [{'ref': 'refs/' + r, 'object': {'sha': s}} for r, s in self.refs.items()]
         if path == '/git/trees':
             return 201, {}, {'sha': 'tree'}
         if path == '/git/commits':
             assert body == {'message': 'online', 'tree': 'tree', 'parents': []}
-            return 201, {}, {'sha': f'note{len(calls)}'}
+            sha = f'note{len(self.made)}'
+            self.made[sha] = self.now
+            return 201, {}, {'sha': sha}
+        if method == 'GET':
+            at = forge.datetime.datetime.fromtimestamp(self.made[path.rsplit('/', 1)[1]], forge.datetime.timezone.utc)
+            return 200, {}, {'committer': {'date': at.strftime('%Y-%m-%dT%H:%M:%SZ')}}
         name = body['ref'][5:] if path == '/git/refs' else path[len('/git/refs/'):]
         if method == 'POST':
-            assert name not in refs
-            refs[name] = body['sha']
-            return 201, {}, {}
-        if name not in refs:
+            assert name not in self.refs
+        elif name not in self.refs:
             return 422, {}, {}
         if method == 'DELETE':
-            refs.pop(name)
+            self.refs.pop(name)
             return 204, {}, None
-        refs[name] = body['sha']
-        return 200, {}, {}
-    monkeypatch.setattr(forge, 'gh', gh)
-    start, on, up, renewed = forge.visits('clyde', forge.datetime.date(2027, 1, 5))[0], {}, 0, set()
-    for t in range(-60, 1900, 15):
-        forge.regulars_step(on, start + t)
-        is_up = 'heads/online/clyde' in refs
-        assert is_up == (0 <= t < 1800)
-        up += is_up
-        renewed.add(refs.get('heads/online/clyde'))
-    assert up == 120 and 14 <= len(renewed) <= 18
-    assert ('DELETE', '/git/refs/heads/online/clyde') in calls
+        self.refs[name] = body['sha']
+        return 201 if method == 'POST' else 200, {}, {}
+
+
+def test_a_visit_keeps_the_mark_up_for_an_hour(monkeypatch):
+    marks, on, seen, renewed = Marks(), {}, {}, set()
+    monkeypatch.setattr(forge, 'gh', marks.gh)
+    start = int(forge.visits('clyde', forge.datetime.date(2027, 1, 5))[0])
+    for t in range(-60, 3700, 5):
+        marks.now = start + t
+        if t % 120 == 0:
+            marks.put('cobra')                  # one of the two alone changes nothing
+        forge.regulars_step(on, seen, marks.now)
+        assert ('heads/online/clyde' in marks.refs) == (0 <= t < 3600)
+        renewed.add(marks.refs.get('heads/online/clyde'))
+    assert 29 <= len(renewed) <= 34
+    assert marks.free > 600                     # looking costs nothing while nothing changes
+
+
+def test_nobody_comes_while_cobra_and_puffy_are_both_there(monkeypatch):
+    marks, on, seen = Marks(), {}, {}
+    monkeypatch.setattr(forge, 'gh', marks.gh)
+    start = int(forge.visits('jason', forge.datetime.date(2027, 1, 5))[0])
+    for t in range(0, 3600, 5):
+        marks.now = start + t
+        if t % 120 == 0:
+            marks.put('cobra')
+            if 1200 <= t < 1800:
+                marks.put('puffy')              # comes at 20 minutes, and is closed the hard way: the last mark stays, and grows old
+        forge.regulars_step(on, seen, marks.now)
+        up = 'heads/online/jason' in marks.refs
+        if t < 1200:
+            assert up
+        elif t < 1680 + forge.MARK_GONE + forge.REGULAR_AFTER - 10:
+            assert not up, t
+        elif t > 1680 + forge.MARK_GONE + forge.REGULAR_AFTER + 10:
+            assert up, t
+
+
+def test_nobody_comes_when_it_cannot_be_told_who_is_there(monkeypatch):
+    marks = Marks()
+    monkeypatch.setattr(forge, 'gh', lambda *a, **k: (404, {}, None) if 'matching' in a[1] else marks.gh(*a, **k))
+    with pytest.raises(forge.GitHubError):
+        forge.regulars_step({}, {}, forge.visits('jason', forge.datetime.date(2027, 1, 5))[0] + 5)
+    assert not marks.refs
