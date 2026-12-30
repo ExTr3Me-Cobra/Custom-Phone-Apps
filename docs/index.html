@@ -200,9 +200,13 @@
   #slots[hidden] { display: none; }
   #game > #slots { position: absolute; left: 50%; bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 5vh); margin-left: -132px; z-index: 4; }
   #room #slots { margin-top: 18px; }
+  /* a power up won while out of a 1v1v1 */
+  #won { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; min-height: 56px; align-items: center; } #won button { position: relative; width: 52px; height: 52px; margin: 0; padding: 0; border-radius: 50%; background: #16062a; border: 3px solid #4a3a5c; display: flex; align-items: center; justify-content: center; } #won button.on { border-color: #ffd23c; box-shadow: 0 0 14px rgba(255,210,60,.6); }
+  #won img { width: 34px; height: 34px; display: block; } #won em { position: absolute; right: -6px; top: -6px; min-width: 21px; height: 21px; border-radius: 11px; background: #ff3b5c; color: #fff; font: 800 13px/21px sans-serif; }
+  #aimAt { display: flex; gap: 10px; width: 100%; max-width: 340px; } #aimAt button { flex: 1; min-width: 0; margin: 0; padding: 0 8px; height: 48px; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #aimAt button:disabled { opacity: .4; }
   #slots .reels { display: flex; gap: 8px; padding: 8px; border-radius: 14px; background: #12040a; }
   #slots .reel { position: relative; flex: 1; height: 70px; border-radius: 10px; overflow: hidden; background: #f7f1e3; box-shadow: inset 0 0 0 2px #c9a227; }
-  #slots .reel i { position: absolute; left: 0; right: 0; top: 0; height: 4900px; background-repeat: repeat-y; background-position: center top; background-size: 70px auto; will-change: transform; }
+  #slots .reel i { position: absolute; left: 0; right: 0; top: 0; background-repeat: repeat-y; background-position: center top; background-size: 70px auto; will-change: transform; }
   #slots .reel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.45), transparent 26%, transparent 74%, rgba(0,0,0,.45)); }
   #slots .said { height: 20px; margin: 8px 0 6px; font-size: 14px; font-weight: 700; line-height: 20px; color: #ffe9a8; white-space: nowrap; }
   #slots button { margin: 0; height: 46px; padding: 0; background: #ffd23c; color: #3a2a00; font-weight: 800; font-size: 17px; }
@@ -786,7 +790,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 214;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 215;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2400,44 +2404,49 @@ function pause() {
 function quit() { const chal = play && play.challenge; if (play) { play.over = true; stopSound(); } play = null; if (chal) showDuels(); else showHome(); }
 function shade(html, loads) { const s = $('shade'); s.classList.toggle('on', html != null); s.innerHTML = html || ''; slots.show(loads && matchLoads ? $('game') : null); }
 let matchLoads = false;      // the song that is loading is for a 1v1 or a 1v1v1
-/** A slot machine to play with while a match loads. It is only for fun: nothing is bet, won or saved. The reels are moved by the browser itself,
- *  so they keep turning while the song is being worked on. One machine stands in for every loading screen, so a spin goes on from one to the next. */
+/** An attack's sign, drawn on canvas [x] around the middle of where it stands, [size] wide. The two that are no attack fill up the reels of a match that allows only one or two kinds. */
+function signOn(x, kind, size) {
+  x.save(); x.scale(size / 24, size / 24); x.translate(-12, -12); x.lineCap = x.lineJoin = 'round';
+  if (!ATTACKS[kind]) { x.strokeStyle = '#7d8894'; x.lineWidth = 4; x.stroke(new Path2D(kind === 'cross' ? 'M6 6l12 12M18 6 6 18' : 'M5 12h14')); }
+  else for (const l of ATTACKS[kind].layers) if (l.line) { x.strokeStyle = l.color; x.lineWidth = l.line; x.stroke(l.path); } else { x.fillStyle = l.color; x.fill(l.path, 'evenodd'); }
+  x.restore();
+}
+const signs = {}, signOf = kind => { if (!signs[kind]) { const c = document.createElement('canvas'); c.width = c.height = 80; const x = c.getContext('2d'); x.translate(40, 40); signOn(x, kind, 76); signs[kind] = c.toDataURL(); } return signs[kind]; };
+/** A slot machine to play with while a match loads. There it is only for fun: nothing is bet, won or saved. The reels are moved by the browser itself,
+ *  so they keep turning while the song is being worked on. One machine stands in for every screen, so a spin goes on from one to the next. */
 const slots = (() => {
-  const CELL = 70, KINDS = ['bombs', 'ghosts', 'surge', 'tilt', 'drunk', 'roulette', 'call'], N = KINDS.length, at = [0, 3, 5]; let ready = false, spinning = false, wins = 0, spins = 0, timer = 0;
-  const box = () => $('slots'), said = t => { box().querySelector('.said').textContent = t; }, place = (k, turns) => `translateY(${-(turns * N + at[k]) * CELL}px)`;
-  function build() {
-    ready = true; const c = document.createElement('canvas'), x = c.getContext('2d'), Z = 2; c.width = CELL * Z; c.height = CELL * N * Z;
-    KINDS.forEach((kind, i) => { x.save(); x.scale(Z, Z); x.translate(CELL / 2, CELL * (i + 0.5)); x.fillStyle = '#1b2430'; x.beginPath(); x.arc(0, 0, 28, 0, 6.3); x.fill(); x.scale(42 / 24, 42 / 24); x.translate(-12, -12); x.lineCap = x.lineJoin = 'round';
-      for (const l of ATTACKS[kind].layers) if (l.line) { x.strokeStyle = l.color; x.lineWidth = l.line; x.stroke(l.path); } else { x.fillStyle = l.color; x.fill(l.path, 'evenodd'); } x.restore(); });
-    const url = `url(${c.toDataURL()})`; box().querySelectorAll('i').forEach((r, k) => { r.style.backgroundImage = url; r.style.transform = place(k, 1); });
-    said('Spin while you wait'); box().querySelector('button').onclick = spin;
+  const CELL = 70, FUN = { kinds: ['bombs', 'ghosts', 'surge', 'tilt', 'drunk', 'roulette', 'call'], odds: 1 / 6 }; let mode = null, el = null, N = 0, laps = 0, at = [0, 0, 0], spinning = false, wins = 0, spins = 0, timer = 0;
+  const box = () => el || (el = $('slots')), said = t => { box().querySelector('.said').textContent = t; }, place = (k, turns) => `translateY(${-(turns * N + at[k]) * CELL}px)`;
+  /** [m]: the signs on the reels, how likely three of a kind is, how many of them (from the first) can come up three times, and what then happens. */
+  function build(m) {
+    mode = m; N = m.kinds.length; laps = Math.ceil(50 / N); at = [0, 1, 2].map(k => k % N); const c = document.createElement('canvas'), x = c.getContext('2d'), Z = 2; c.width = CELL * Z; c.height = CELL * N * Z;
+    m.kinds.forEach((kind, i) => { x.save(); x.scale(Z, Z); x.translate(CELL / 2, CELL * (i + 0.5)); x.fillStyle = '#1b2430'; x.beginPath(); x.arc(0, 0, 28, 0, 6.3); x.fill(); signOn(x, kind, 42); x.restore(); });
+    const url = `url(${c.toDataURL()})`; box().querySelectorAll('i').forEach((r, k) => { r.style.height = (laps + 3) * N * CELL + 'px'; r.style.backgroundImage = url; r.style.transform = place(k, 1); });
+    said(m.say || 'Spin while you wait'); box().classList.remove('won'); box().querySelector('button').onclick = spin;
   }
   function spin() {
     if (spinning) return; spinning = true; spins++; box().classList.remove('won'); box().querySelector('button').disabled = true; said('Good luck');
-    const any = () => Math.floor(Math.random() * N), luck = Math.random(), a = any(); let end = [a, a, a];      // one in six is a jackpot, and about every third a pair
-    if (luck > 1 / 6) { const b = (a + 1 + Math.floor(Math.random() * (N - 1))) % N; if (luck < 0.5) end[Math.floor(Math.random() * 3)] = b; else { const rest = KINDS.map((_, i) => i).filter(i => i !== a && i !== b); end = [a, b, rest[Math.floor(Math.random() * rest.length)]]; } }
+    const m = mode, luck = Math.random(), a = Math.floor(Math.random() * (luck < m.odds ? m.can || N : N)); let end = [a, a, a];
+    if (luck >= m.odds) { const b = (a + 1 + Math.floor(Math.random() * (N - 1))) % N; if (luck < 0.5) end[Math.floor(Math.random() * 3)] = b; else { const rest = m.kinds.map((_, i) => i).filter(i => i !== a && i !== b); end = [a, b, rest[Math.floor(Math.random() * rest.length)]]; } }
     let left = 3; box().querySelectorAll('i').forEach((r, k) => {
-      const from = place(k, 8), was = at[k]; at[k] = end[k]; const to = place(k, 1), over = `translateY(${-(N + end[k]) * CELL + 9}px)`; r.style.transform = to;
-      const run = r.animate([{ transform: from, easing: 'cubic-bezier(.25,.5,.35,1)' }, { transform: over, offset: 0.9, easing: 'ease-out' }, { transform: to }], { duration: 800 + k * 380 }); let done = false;
-      const stop = () => { if (done) return; done = true; if (!--left) landed(end); }; run.onfinish = run.oncancel = stop; });
+      const from = place(k, laps); at[k] = end[k]; const to = place(k, 1), over = `translateY(${-(N + end[k]) * CELL + 9}px)`, ms = 800 + k * 380; r.style.transform = to; let done = false;
+      const run = r.animate([{ transform: from, easing: 'cubic-bezier(.25,.5,.35,1)' }, { transform: over, offset: 0.9, easing: 'ease-out' }, { transform: to }], { duration: ms });
+      const stop = () => { if (done) return; done = true; if (!--left) landed(m, end); }; run.onfinish = run.oncancel = stop; setTimeout(stop, ms + 500); });      // (a phone may say nothing about a reel that is off the screen)
   }
-  function landed(e) {
+  function landed(m, e) {
     spinning = false; box().querySelector('button').disabled = false; const same = e[0] === e[1] && e[1] === e[2], pair = e[0] === e[1] || e[1] === e[2] || e[0] === e[2];
-    if (same) { wins++; box().classList.add('won'); if (navigator.vibrate && !box().hidden) navigator.vibrate([40, 40, 80]); }
-    said(same ? 'JACKPOT!' + (wins > 1 ? ' That makes ' + wins : '') : pair ? 'Two of a kind. So close' : ['Nothing this time', 'Try again', 'Not even close'][spins % 3]);
+    if (m !== mode) return; if (same) { box().classList.add('won'); if (navigator.vibrate && !box().hidden) navigator.vibrate([40, 40, 80]); }
+    said(same ? (m.won ? m.won(m.kinds[e[0]]) : 'JACKPOT!' + (++wins > 1 ? ' That makes ' + wins : '')) : pair ? 'Two of a kind. So close' : ['Nothing this time', 'Try again', 'Not even close'][spins % 3]);
   }
-  /** Puts the machine on the screen [where], or takes it away (null). It waits a moment first, so that a quick load does not make it flash by. */
-  return { show(where) {
+  /** Puts the machine on the screen [where], or takes it away (null). On a loading screen it waits a moment first, so that a quick load does not make it flash by. */
+  return { FUN, show(where, m = FUN, wait = 250) {
     if (!where) { clearTimeout(timer); timer = 0; box().hidden = true; return; }
-    if (box().parentNode !== where) where.appendChild(box());
-    if (box().hidden && !timer) timer = setTimeout(() => { timer = 0; if (!ready) build(); box().hidden = false; }, spinning ? 0 : 250);
+    if (box().parentNode !== where) where.appendChild(box()); if (mode !== m && !(spinning && m === FUN && !mode.won)) { if (mode && spinning) { spinning = false; for (const r of box().querySelectorAll('i')) for (const a of r.getAnimations()) a.cancel(); box().querySelector('button').disabled = false; } build(m); }
+    if (box().hidden && !timer) { if (spinning || !wait) box().hidden = false; else timer = setTimeout(() => { timer = 0; box().hidden = false; }, wait); }
   } };
 })();
-/** On the ready up screen it is there while the song downloads, and while the phones are being linked. */
-function roomSlots(r) {
-  const all = r.party ? r.others.every(o => o.doc.ready && o.doc.here) : r.theirs.ready && r.theirs.here;
-  slots.show(!r.started && ((r.has === false && r.inLib) || (r.ready && all && !r.note)) ? $('room') : null);
-}
+/** On the ready up screen it is there all the time. */
+function roomSlots(r) { slots.show(r.started ? null : $('room'), slots.FUN, 0); }
 
 /** The same song once more, against the same challenge if it was one. */
 function replay(p) { chalNext = p.challenge || null; startPlay(p.song, p.diff); }
@@ -4392,7 +4401,7 @@ function battleHit(p, kind, n, pick, from = 0) {
   // Should the one before still be running (it can start a little late), this one waits for its end.
   if (d.battle && A && p.hex && kind !== 'bombs' && kind !== 'extreme' && kind !== 'roulette' && p.hex.until > songNow()) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from); }, Math.min(p.hex.kind === 'call' ? 400 : 4000, (p.hex.until - songNow()) / p.rate + 20)); return; }
   if (d.party && A && ((kind === 'roulette' && p.wheel) || (kind === 'extreme' && p.extremeUntil > songNow()))) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from); }, 400); return; }      // the same from both others at once: one after the other
-  if (!d.battle || !A || !Number.isInteger(n) || n < 0 || n > 60 || (d.took || (d.took = new Set())).has(from * 100 + n) || d.me.state !== 'playing') return;
+  if (!d.battle || !A || !Number.isInteger(n) || n < 0 || n > 99 || (d.took || (d.took = new Set())).has(from * 100 + n) || d.me.state !== 'playing') return;
   d.took.add(from * 100 + n);
   if (kind === 'roulette') { const now = songNow(); p.wheel = { pick: SLICES.includes(pick) ? pick : spun(), from: now, stop: now + WHEEL * p.rate, until: now + (WHEEL + WHEEL_REST) * p.rate }; return; }
   battleLand(p, kind);
@@ -4436,9 +4445,9 @@ function bombs(p, now) {
   const e = p.engine, out = [], tall = Math.min(H * 0.12, W / LANES * 1.2) * p.keySize / (H * p.line / p.approach) + 40, from = now + p.approach + 100, until = from + atkMs('bombs', p.rate), on = [];
   e.laneMs = W / LANES / (H * p.line / p.approach);
   p.beats.forEach((b, i) => { on.push(b); if (i + 1 < p.beats.length) on.push((b + p.beats[i + 1]) / 2); }); let spots = on.filter(t => t >= from && t <= until); if (!spots.length) for (let t = from; t < until; t += 400) spots.push(t);
-  let next = from;
+  const bars = [...(e.goldAt == null ? [] : [e.goldAt]), ...e.strikes.map(s => s.t)]; let next = from;
   for (const t of spots.sort((a, b) => a - b)) {
-    if (t < next || (e.tiles.length && t > e.tiles[e.tiles.length - 1].t)) continue;
+    if (t < next || (e.tiles.length && t > e.tiles[e.tiles.length - 1].t) || bars.some(b => Math.abs(b - t) < tall)) continue;      // never on the same line as the gold bar or a purple one
     // A lane with no real tile near enough for a tap meant for one to be taken for the other: as clear as it can be.
     for (const room of [440, 330, 240].map(r => Math.max(r * e.stretch, tall))) {
       const free = e.lanes.filter(l => !e.tiles.some(k => k.t - room < t && k.t + k.hold + room > t && l >= Math.min(k.lane, k.to) && l <= Math.max(k.lane, k.to)));
@@ -5230,8 +5239,33 @@ function partyPass(p, d, x) {
 function partyWait(p, d, why) {
   if (d.ended) return; const dead = d.me.state === 'dead', on = d.seats.filter(s => s !== d.me && s.state === 'playing');
   shade(`<h2 style="color:${dead ? '#ff6b6b' : '#d7e2dc'}">${dead ? 'You are out' : 'Song complete'}</h2><div class="dim">${dead ? 'The others play on' : 'Waiting for the others to finish'}</div><div id="partyNow" style="width:100%;max-width:340px;margin:16px 0"></div>
-    ${why ? `<div class="dim" style="line-height:1.4;max-width:320px;color:#ffb37a">${esc(why)}</div>` : ''}${dead ? `${on.length ? '<button id="partyEye">Spectate</button>' : ''}<button class="line" id="partyLeave">Leave</button><div class="dim" style="line-height:1.4;max-width:320px;margin-top:6px">You can also wait on this screen for the result.${d.seats.some(s => s !== d.me && !s.bot && !partyOut(s)) ? ' Leaving does not end the match for the others.' : ''}</div>` : ''}`);
-  if (dead) { const at = d.waitAt = d.waitAt || Date.now(), tap = f => () => { if (Date.now() - at > 1000) f(); }; $('partyLeave').onclick = tap(() => partyQuit(p, d, true)); if ($('partyEye')) $('partyEye').onclick = tap(() => { const at = partyPlaces(d), s = d.seats.filter(s => s !== d.me && s.state === 'playing').sort((a, b) => at[a.i] - at[b.i])[0]; if (s) eyeOpen(p, d, s.i); }); } partyNow(d);
+    ${why ? `<div class="dim" style="line-height:1.4;max-width:320px;color:#ffb37a">${esc(why)}</div>` : ''}${dead ? `${on.length ? '<button id="partyEye">Spectate</button><button id="partyBet" style="background:#ffd23c;color:#3a2a00">Gamble</button>' : ''}<button class="line" id="partyLeave">Leave</button><div class="dim" style="line-height:1.4;max-width:320px;margin-top:6px">You can also wait on this screen for the result.${d.seats.some(s => s !== d.me && !s.bot && !partyOut(s)) ? ' Leaving does not end the match for the others.' : ''}</div>` : ''}`);
+  if (dead) { const at = d.waitAt = d.waitAt || Date.now(), tap = f => () => { if (Date.now() - at > 1000) f(); }; $('partyLeave').onclick = tap(() => partyQuit(p, d, true)); if ($('partyEye')) $('partyEye').onclick = tap(() => { const at = partyPlaces(d), s = d.seats.filter(s => s !== d.me && s.state === 'playing').sort((a, b) => at[a.i] - at[b.i])[0]; if (s) eyeOpen(p, d, s.i); }); if ($('partyBet')) $('partyBet').onclick = tap(() => partyBet(p, d)); } partyNow(d);
+}
+/** Out of a 1v1v1, at the slot machine. In a battle three of a kind is that power up, to use on someone who still plays; in the other modes it is only for fun. */
+const BET_ODDS = 1 / 10, BET_FROM = ATK_MOST * 2;      // BET_FROM: these attacks are numbered from here, after every one that can be earned in play
+function partyBet(p, d) {
+  if (d.ended || d.me.state !== 'dead') return; const real = d.battle, bet = p.bet = p.bet || { stock: [], cools: {}, n: BET_FROM, pick: null }, on = () => d.seats.filter(s => s !== d.me && s.state === 'playing');
+  if (!on().length) return partyWait(p, d);
+  shade(`<h2 style="color:#ffd23c">Gamble</h2><div class="dim">${real ? 'Get 3 of the same to earn that power up' : 'Just for fun. Power ups are only in Battle'}</div><div id="partyNow" style="width:100%;max-width:340px;margin:4px 0"></div><div id="betAt"></div>
+    ${real ? '<div class="dim" id="betSay" style="margin-top:8px"></div><div id="won"></div><div id="aimAt"></div>' : ''}<button class="line" id="betBack">Back</button>`);
+  $('betBack').onclick = () => partyWait(p, d); partyNow(d);
+  if (!real) return slots.show($('betAt'), slots.FUN, 0);
+  if (!bet.mode) { const kinds = [...new Set(d.arms && d.arms.length ? d.arms : Object.keys(ATTACKS))], can = kinds.length; for (const no of ['cross', 'dash', 'cross']) if (kinds.length < 3 && !kinds.includes(no)) kinds.push(no);
+    bet.mode = { kinds, can, odds: BET_ODDS, say: 'Spin to win a power up', won: kind => { if (d.ended || play !== p) return ''; for (let k = 0; k < (ATTACKS[kind].uses || 1); k++) bet.stock.push(kind); if (!bet.pick) bet.pick = kind; diag('gamble', { won: kind }); draw(); return ATTACKS[kind].name.toUpperCase() + ' earned!'; } }; }
+  slots.show($('betAt'), bet.mode, 0); let was = '';
+  const use = i => { const s = d.seats[i], kind = bet.pick; if (d.ended || play !== p || !kind || s.state !== 'playing' || bet.n > 99 || performance.now() < (bet.cools[i] || 0)) return;
+    bet.stock.splice(bet.stock.indexOf(kind), 1); const pick = kind === 'roulette' ? spun() : null, cool = (pick ? WHEEL + WHEEL_REST : 0) + coolMs(pick || kind, 1); partySend(d, { atk: kind, n: bet.n++, ...(pick ? { pick } : {}) }, i);
+    bet.cools[i] = performance.now() + cool; bet.sent = ATTACKS[kind].name + ' sent to ' + s.name; bet.sentAt = Date.now(); if (!bet.stock.includes(kind)) bet.pick = bet.stock[0] || null; diag('gamble', { used: kind, on: s.name, ...(pick ? { pick } : {}) }); if (navigator.vibrate) navigator.vibrate(35); draw(); };
+  const draw = () => {
+    if (!$('won') || d.ended) return; const wait = i => Math.ceil(((bet.cools[i] || 0) - performance.now()) / 1000), kinds = [...new Set(bet.stock)], name = bet.pick && ATTACKS[bet.pick].name;
+    const say = bet.sent && Date.now() - bet.sentAt < 3000 ? bet.sent : name ? 'Use ' + name + ' on' : 'What you win shows up here', now = JSON.stringify([say, bet.stock, bet.pick, on().map(s => [s.i, wait(s.i) > 0 ? wait(s.i) : 0])]); if (now === was) return; was = now;
+    $('betSay').textContent = say; $('won').innerHTML = kinds.map(k => `<button data-k="${k}" class="${k === bet.pick ? 'on' : ''}" aria-label="${esc(ATTACKS[k].name)}"><img src="${signOf(k)}" alt="">${bet.stock.filter(o => o === k).length > 1 ? `<em>${bet.stock.filter(o => o === k).length}</em>` : ''}</button>`).join('');
+    $('aimAt').innerHTML = on().map(s => `<button data-i="${s.i}" ${!bet.pick || wait(s.i) > 0 ? 'disabled' : ''}>${esc(s.name)}${wait(s.i) > 0 ? ' · ' + wait(s.i) + 's' : ''}</button>`).join('');
+  };
+  $('won').onclick = ev => { const b = ev.target.closest('button'); if (b) { bet.pick = b.dataset.k; bet.sentAt = 0; draw(); } };
+  $('aimAt').onclick = ev => { const b = ev.target.closest('button'); if (b && !b.disabled) use(+b.dataset.i); };
+  const mine = $('won'), timer = setInterval(() => { if (!mine.isConnected || d.ended || play !== p) return clearInterval(timer); if (!on().length) { clearInterval(timer); return partyWait(p, d); } draw(); }, 250); draw();
 }
 function partyNow(d) { const box = $('partyNow'); if (!box || d.me.state === 'playing') return; const at = partyPlaces(d);
   box.innerHTML = d.seats.slice().sort((a, b) => at[a.i] - at[b.i] || a.i - b.i).map(s => `<div style="display:flex;align-items:center;gap:12px;padding:7px 0;opacity:${partyOut(s) ? 0.55 : 1}">${medalOf(at[s.i])}<img src="${faceOf(s.who)}" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover"><b style="flex:1;text-align:left">${esc(s === d.me ? 'You' : s.name)}</b><span style="font-variant-numeric:tabular-nums">${s.state === 'dead' ? 'Died' : s.state === 'left' ? 'Left' : s.score.toLocaleString()}</span></div>`).join(''); }
