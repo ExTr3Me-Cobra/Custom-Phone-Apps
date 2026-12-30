@@ -9,12 +9,13 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Cobra Keys">
+<meta name="color-scheme" content="only dark">
 <meta name="theme-color" content="#0a0f0c">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <style>
-  :root { color-scheme: dark; }
+  :root { color-scheme: dark; color-scheme: only dark; }      /* "only": a browser that forces its own dark mode on pages leaves these colours alone */
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #0a0f0c; color: #e8f2ec; overflow: hidden;
     font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -891,7 +892,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 243;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 244;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2426,7 +2427,7 @@ const stampHtml = b => `<div class="stamp"><img src="${faceOf(b.win.who)}" alt="
 const autoReset = () => localStorage.autoReset === '1';
 function autoShow(on) {
   const b = $('autoReset'), is = autoReset(); b.style.display = on ? '' : 'none'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', is); b.classList.toggle('on', is);
-  b.innerHTML = `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 3.500v4.500h4.500"/></svg><span class="say"><b>Auto reset: ${is ? 'On' : 'Off'}</b><small>Starts over if you die or ${boss() ? 'your score' : 'the bounty'} is out of reach</small></span><i class="flip"></i>`;
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 3.500v4.500h4.500"/></svg><span class="say"><b>Auto reset: ${is ? 'On' : 'Off'}</b><small>Starts over once ${boss() ? 'your score' : 'the bounty'} is out of reach</small></span><i class="flip"></i>`;
 }
 $('autoReset').onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; autoShow(true); };
 /**
