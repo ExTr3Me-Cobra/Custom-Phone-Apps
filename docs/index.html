@@ -334,10 +334,10 @@
   /* The second row of buttons on the main page. */
   #homeBar { display: flex; align-items: center; gap: 8px; margin: 8px 0 12px; } #home.picking #homeBar { display: none !important; }
   #openBounty { width: auto; flex: none; height: 38px; margin: 0; padding: 0 16px 0 11px; border-radius: 12px; gap: 7px; font-size: 16px; font-weight: 900; color: #fff; text-shadow: 0 1px 3px #04250f; } #openBounty svg { flex: none; } #openBounty:active { transform: scale(.95); }
-  #tokenN, #bountiesTok { display: inline-flex; align-items: center; gap: 7px; height: 38px; box-sizing: border-box; padding: 0 14px 0 9px; border-radius: 12px; border: 1.5px solid #8f6bff; background: #1b1238; color: #e2d9ff; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; } #tokenN { margin-left: auto; }
-  #tokenPop { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 14px); z-index: 70; display: flex; align-items: center; gap: 10px; padding: 9px 18px 9px 11px; border-radius: 18px; border: 2px solid #a78bff; background: #1b1238; color: #fff; font-size: 14px; line-height: 1.25; white-space: nowrap; pointer-events: none; transform: translateX(-50%); animation: tokenIn 4.2s ease-out both; } #tokenPop b { display: block; font-size: 19px; color: #d4c5ff; }
+  #tokenN, #bountiesTok { display: inline-flex; align-items: center; gap: 7px; height: 38px; box-sizing: border-box; padding: 0 14px 0 9px; border-radius: 12px; border: 1.5px solid #d9a520; background: #2a1f06; color: #ffe08a; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; } #tokenN { margin-left: auto; }
+  #tokenPop { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 14px); z-index: 70; display: flex; align-items: center; gap: 10px; padding: 9px 18px 9px 11px; border-radius: 18px; border: 2px solid #f2c230; background: #2a1f06; color: #fff; font-size: 14px; line-height: 1.25; white-space: nowrap; pointer-events: none; transform: translateX(-50%); animation: tokenIn 4.2s ease-out both; } #tokenPop b { display: block; font-size: 19px; color: #ffd75a; }
   @keyframes tokenIn { 0% { transform: translate(-50%,-90px) scale(.7); } 9% { transform: translate(-50%,6px) scale(1.08); } 14%, 88% { transform: translate(-50%,0); opacity: 1; } 100% { transform: translate(-50%,-90px); opacity: 0; } }
-  .bUnder { display: flex; gap: 8px; margin: 8px 0 20px; } .bUnder button { flex: 1; min-width: 0; margin: 0; padding-left: 6px; padding-right: 6px; gap: 7px; font-size: 13.5px; white-space: nowrap; } .unlock { padding: 9px 10px; min-height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px; background: #2a1d52; color: #e2d9ff; border: 1.5px solid #8f6bff; }
+  .bUnder { display: flex; gap: 8px; margin: 8px 0 20px; } .bUnder button { flex: 1; min-width: 0; margin: 0; padding-left: 6px; padding-right: 6px; gap: 7px; font-size: 13.5px; white-space: nowrap; } .unlock { padding: 9px 10px; min-height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px; background: #3a2b08; color: #ffe08a; border: 1.5px solid #d9a520; }
   /* A bounty that is still locked: two chains across it and a padlock where they meet. */
   .bCard.locked { min-height: 98px; animation: none; cursor: default; } .bCard.locked > :not(.chains):not(canvas) { opacity: .5; } .chains { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; filter: drop-shadow(0 3px 3px rgba(0,0,0,.6)); }
   .chains > g { transform-box: view-box; transform-origin: 50% 50%; } .breaking .chains > g { animation: chainOff .8s ease-in both; } .breaking .chains > g:nth-of-type(2) { --x: 60%; --r: -25deg; } .breaking .chains > g:nth-of-type(3) { --x: 0%; --r: 40deg; }
@@ -929,7 +929,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 261;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 262;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2468,7 +2468,7 @@ const tokensNow = () => Math.max(0, (tokenBook.who === me() ? tokenBook.n : 0) +
 const bountyIsOpen = b => !!b.win || !b.tokens || (boss() ? bossOpen.includes(b.id) : tokenBook.who === me() && tokenBook.open.includes(b.id));
 /** While a song has a bounty it is only found there, not among the songs. */
 const inBounty = song => !(picking && picking.proud) && bountiesOf(song).length > 0;
-const TOKEN = px => `<svg viewBox="0 0 24 24" width="${px}" height="${px}" style="flex:none" aria-hidden="true"><path d="M8 1.500h8L22.500 8v8L16 22.500H8L1.500 16V8z" fill="#8f6bff" stroke="#d4c5ff" stroke-width="1.600" stroke-linejoin="round"/><path d="M12 5.500l1.900 4.200 4.600.500-3.400 3.100.900 4.500-4-2.300-4 2.300.900-4.500-3.400-3.100 4.600-.500z" fill="#fff"/></svg>`;
+const TOKEN = px => `<svg viewBox="0 0 24 24" width="${px}" height="${px}" style="flex:none" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e09a12" stroke="#7a4d00" stroke-width="1"/><circle cx="12" cy="12" r="8.600" fill="#ffd23c" stroke="#b87a08" stroke-width="1"/><path d="M12 6l1.800 3.900 4.200.500-3.100 2.900.800 4.200-3.700-2.100-3.700 2.100.800-4.200-3.100-2.900 4.200-.500z" fill="#a86a00"/><path d="M5.200 9.600a7.400 7.400 0 0 1 4-4.300" fill="none" stroke="#fff6cf" stroke-width="1.500" stroke-linecap="round"/></svg>`;
 const tokenWord = n => n + (n === 1 ? ' token' : ' tokens');
 /** What a new best score earns: the first record anyone sets on that difficulty, passing someone, or taking 1st place where there are more than two players with a record, or only Cobra. */
 async function tokenWin(p, old, score) {
