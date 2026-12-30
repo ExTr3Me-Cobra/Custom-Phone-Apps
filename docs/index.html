@@ -68,7 +68,7 @@
   #pickBar button { width: auto; flex: none; margin: 0; padding: 8px 14px; }
   #home.picking #pickBar { display: flex; }
   #home.proudly:not(.chalPick) #pickBar { border-color: #f5d547; background: #1d1806; }
-  #sheet.picking :is(#remove, #ghostBtn, #ghostNote, #sources, #rebuildOne, #accOne) { display: none !important; }
+  #sheet.picking :is(#remove, #ghostBtn, #sources, #accOne) { display: none !important; }
   #home.proudly #plus { display: none !important; }
   #home.picking #openDuel, #home.picking #openRanks, #home.picking #openSettings, #home.picking .row button { display: none !important; }
   @keyframes flameA { 0% { transform: scale(1, 1) skewX(-3deg); } 100% { transform: scale(.94, 1.1) skewX(4deg); } }
@@ -538,11 +538,9 @@
   <div style="display:flex;align-items:center;gap:10px"><div style="flex:1;min-width:0"><div class="dim" id="sheetArtist"></div>
   <div class="dim" id="sheetGenre" style="margin-top:6px"></div></div><button id="ghostBtn" title="Play against a ghost"></button></div>
   <button class="line" id="rate" style="margin-top:10px"></button>
-  <div class="dim" id="ghostNote" style="display:none;margin-top:8px;line-height:1.45;font-size:13px"></div>
   <div id="diffs" style="margin-top:10px"></div>
   <div id="sources"></div>
   <div class="dim" id="sheetNote" style="margin-top:12px"></div>
-  <button class="line" id="rebuildOne" style="margin-top:14px">Rebuild this song's levels</button>
   <button class="line" id="accOne" style="display:none;margin-top:10px;border-color:#ff4a4a;color:#ff8d8d">Make an Accurate copy (experiment)</button>
 </div>
 
@@ -929,7 +927,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 282;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 283;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2350,17 +2348,10 @@ async function ghostFor(song, key) {
   return run && run.levels === t['songs/' + song.id + '/levels.json'] && run.levels === song.levelsHash && run.score > own ? { foe, run } : { foe };
 }
 const ghostSvg = (px, on) => `<svg viewBox="0 0 32 34" width="${px}" height="${px}" aria-hidden="true"><path d="M16 2C8.8 2 4 7.4 4 14.4V31l4.2-3.2L12 31l4-3.2L20 31l3.8-3.2L28 31V14.4C28 7.4 23.2 2 16 2z" fill="${on ? '#06301a' : 'none'}" stroke="${on ? '#06301a' : '#7f9488'}" stroke-width="2.4" stroke-linejoin="round"/><circle cx="11.6" cy="14.6" r="2.4" fill="${on ? '#2ee66b' : '#7f9488'}"/><circle cx="20.4" cy="14.6" r="2.4" fill="${on ? '#2ee66b' : '#7f9488'}"/></svg>`;
-/** The ghost button on a song's page, and a line on who the ghosts are. */
-let ghostTurn = 0;
-async function ghostShow(song) {
-  const on = ghostOn(), b = $('ghostBtn'), note = $('ghostNote'), turn = ++ghostTurn;
+/** The ghost button on a song's page. */
+function ghostShow(song) {
+  const on = ghostOn(), b = $('ghostBtn');
   b.style.display = isAcc(song) ? 'none' : ''; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.innerHTML = ghostSvg(30, on) + '<span>' + (on ? 'On' : 'Off') + '</span>';
-  // Only the difficulties with another player's ghost are named; one's own best is not, and with none, nothing is said.
-  note.style.display = 'none'; note.innerHTML = ''; if (!on || isAcc(song)) return;
-  for (const d of DIFFS) { if (((song.levels.levels || {})[d] || []).length < 4) continue;
-    let got = null; try { got = await ghostFor(song, d + (prefs.fast ? '@1.5' : '')); } catch (e) {}
-    if (turn !== ghostTurn) return;
-    if (got && got.run && !got.own) { note.innerHTML += `<div><b>${LABEL[d]}</b> Ghost of ${esc(got.foe.name)}, ${got.run.score.toLocaleString()}</div>`; note.style.display = ''; } }
 }
 $('ghostBtn').onclick = () => { localStorage.ghost = ghostOn() ? '0' : '1'; if (current) ghostShow(current); };
 /** Moves the ghost on to where it was at this moment of the song. */
@@ -2465,7 +2456,7 @@ const BOUNTY_AT = /^bounties\/([a-z0-9]{6,24})\/bounty\.json$/, moneyOf = n => '
 let bounties = stored('bounties', []), payouts = stored('payouts', []), bountyOut = stored('bountyOut', {}), wonRuns = stored('wonRuns', {});      // bountyOut: wins the library does not have yet, bounty -> { score, stats, at }
 // ---- Tokens: earned with records, spent to unlock a bounty. Each reward and each unlocking is a small file of its own, tokens/<player>/<when>-<how many>.json and
 // tokens/<player>/open-<bounty>-<how many>.json, so that the names alone say how many a player has, and two phones never write over each other.
-const TOKEN_AT = /^tokens\/([a-z0-9-]{1,24})\/(?:open-([a-z0-9]{6,24})|[a-z0-9]{6,24})-(\d{1,4})\.json$/, TOKEN_PAY = { first: 1, pass: 5, top: 20 };
+const TOKEN_AT = /^tokens\/([a-z0-9-]{1,24})\/(?:open-([a-z0-9]{6,24})|[a-z0-9]{6,24})-(\d{1,4})\.json$/, TOKEN_PAY = { first: 1, match: 3, pass: 5, top: 20 };
 let tokenBook = stored('tokenBook', {}), tokenOut = stored('tokenOut', []);      // tokenOut: rewards the library does not have yet
 function tokenRead(t) { const b = { who: me(), n: 0, open: [] }; for (const path in t) { const m = TOKEN_AT.exec(path); if (!m || m[1] !== b.who) continue; if (m[2]) { b.n -= +m[3]; b.open.push(m[2]); } else b.n += +m[3]; } return b; }
 const tokensNow = () => Math.max(0, (tokenBook.who === me() ? tokenBook.n : 0) + tokenOut.reduce((n, o) => n + (o.who === me() ? o.n : 0), 0));
@@ -2479,16 +2470,40 @@ const COBRA_ART = 'M42.5 0.3C41.9 0.4 40.5 0.6 39.5 0.7C38.5 0.9 36.7 1.2 35.6 1
 const TOKEN = px => { const c = (d, f) => `<use href="#cobraArt" transform="translate(${d} ${d})" fill="${f}"/>`; return `<svg viewBox="0 0 200 200" width="${px}" height="${px}" style="flex:none" aria-hidden="true"><circle cx="100" cy="100" r="96" fill="#ffd23c" stroke="#7a4d00" stroke-width="7"/><circle cx="100" cy="100" r="80" fill="#d98f0c" stroke="#a86a00" stroke-width="4"/><g transform="translate(43 39) scale(1.180)" fill-rule="evenodd">${c(2.6, '#6b3f00')}${c(-1.6, '#fffbe0')}${c(0, '#ffd84f')}</g><path d="M22 74a82 82 0 0 1 44-49" fill="none" stroke="#fff6cf" stroke-width="9" stroke-linecap="round"/></svg>`; };
 { const d = document.createElement('div'); d.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><path id="cobraArt" fill-rule="evenodd" d="${COBRA_ART}"/></svg>`; document.body.appendChild(d.firstChild); }
 const tokenWord = n => n.toLocaleString() + (n === 1 ? ' Cobra Coin' : ' Cobra Coins');
-/** What a new best score earns: the first record anyone sets on that difficulty, passing someone or one's own best, or taking 1st place where there are more than two players with a record, or only Cobra. */
+/** What a new best score earns (beating a challenge of Cobra's earns as much as the most of these, once for each challenge: see record), only ever the highest that fits: the first record anyone sets on that difficulty, finishing it for the first time, passing someone or one's own best, or taking 1st place where there are more than two players with a record, or only Cobra. */
 async function tokenWin(p, old, score) {
-  if (!bountiesOn() || isAcc(p.song) || !me()) return; const id = p.song.id, who = me();
+  if (!bountiesOn() || isAcc(p.song) || !me()) return tokenRun(p, 0); const id = p.song.id, who = me();
   try { await Promise.race([tree().then(t => people(t)), new Promise(ok => setTimeout(ok, 5000))]); } catch (e) {}      // the newest scores of the others are looked up first; without a connection, those last read count
   if (me() !== who) return; const others = (((board[id] || {})[p.scoreKey]) || []).filter(o => o.who !== who), placeOf = x => 1 + others.filter(o => o.score >= x).length, was = old ? placeOf(old.score) : others.length + 1, now = placeOf(score), passed = others.filter(o => o.score < score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score); let n = 0, why = '';
   if (!old && !others.length) { n = TOKEN_PAY.first; why = 'First record on this one'; }
   else if (passed.length && now < was) { const top = now === 1 && (others.length >= 2 || others[0].who === BOSS); n = top ? TOKEN_PAY.top : TOKEN_PAY.pass; why = top ? 'You took 1st place' : 'You passed ' + shownName(passed[0].who, passed[0].name); }
   else if (old && old.score > 0 && score > old.score) { n = TOKEN_PAY.pass; why = 'You beat your own best'; }
-  if (!n) return; tokenOut.push({ who: me(), n, at: Date.now(), song: p.song.id, key: p.scoreKey, why }); keep('tokenOut', tokenOut); bountyBar(); sync(); diag('tokens', '+' + n + ' ' + p.scoreKey);
-tokenShows.push({ n, why, to: tokensNow() }); tokenNext();
+  else if (!old) { n = TOKEN_PAY.first; why = 'First time finishing this one'; }
+  tokenRun(p, n, why);
+}
+// In a match a win earns too, but never on top of what the run itself earns: whichever is more. So a run that earns less than a win waits for the result (tokenMatch).
+function tokenRun(p, n, why) { if (p.duel && n < TOKEN_PAY.match) { p.coin = { n, why }; tokenSettle(p); } else { p.coinDone = true; tokenPay(p, n, why); } }
+/** The match is over. A win earns when this player played the whole song: a traditional 1v1 or Free-For-All, against real players. */
+function tokenMatch(p, won) { const d = p.duel, e = p.engine; if (d.bot) return; p.coinWon = won === true && !d.battle && !p.climb && e.finished && e.life > 0; tokenSettle(p); }
+function tokenSettle(p) { if (p.coinDone || !p.coin || p.coinWon === undefined) return; p.coinDone = true; if (p.coinWon) tokenPay(p, TOKEN_PAY.match, p.duel.party ? 'You won the Free-For-All' : 'You won the 1v1'); else tokenPay(p, p.coin.n, p.coin.why); }
+// A run that beats an open bounty earns by what the bounty is worth, and never both that and what the run earns by itself. Who was first is only known once the library has
+// said so: until then the run's own reward is kept here, bounty -> { who, n, why, song, key }, and is paid only if somebody else was faster (see bountyCoins).
+let coinHold = stored('coinHold', {}); const coinTold = {};      // coinTold: what the library said about a bounty since the app was opened
+const bountyPay = dollars => dollars >= 100 ? 100 : dollars >= 50 ? 50 : 25;
+/** The open bounty that a finished run beats, or null. */
+const bountyHit = (p, best) => { const e = p.engine; if (!bountiesOn() || boss()) return null; if (p.prize && e.score > p.prize.score) return p.prize; return best && bountiesOf(p.song).find(b => b.key === p.scoreKey && !b.win && bountyIsOpen(b) && e.score > b.score) || null; };
+function bountyCoins(id, how) {
+  if (coinTold[id]) return; coinTold[id] = how; const b = bounties.find(x => x.id === id), h = coinHold[id]; delete coinHold[id]; keep('coinHold', coinHold);
+  if (how === 'won') tokenGive(bountyPay(b ? b.dollars : 0), 'You beat a bounty', b ? b.song : '', b ? b.key : ''); else if (h && h.who === me()) tokenGive(h.n, h.why, h.song, h.key);
+}
+function tokenPay(p, n, why) {
+  if (!n || isAcc(p.song) || !me()) return; const b = p.hit; if (b && coinTold[b.id] === 'won') return;
+  if (b && !coinTold[b.id]) { coinHold[b.id] = { who: me(), n, why, song: p.song.id, key: p.scoreKey }; keep('coinHold', coinHold); return; }
+  tokenGive(n, why, p.song.id, p.scoreKey);
+}
+function tokenGive(n, why, song, key) {
+  if (!n || !bountiesOn() || !me()) return; tokenOut.push({ who: me(), n, at: Date.now(), song, key, why }); keep('tokenOut', tokenOut); bountyBar(); sync(); diag('tokens', '+' + n + ' ' + key);
+  tokenShows.push({ n, why, to: tokensNow() }); tokenNext();
 }
 // ---- The two shows of the tokens, each drawn on a sheet of its own over the whole screen, whatever is on it. Taps go through the chains; the coins stay until they are tapped away.
 let tokenShows = [], tokenOn = false;
@@ -2561,7 +2576,7 @@ let unlocking = false;
 /** Pays for a bounty. What the player has is read from the library right before, so nothing is ever spent twice. */
 async function bountyUnlock(b, card) {
   if (unlocking || bountyIsOpen(b)) return;
-  if (tokensNow() < b.tokens) return askBox('Not enough Cobra Coins', 'This bounty takes ' + tokenWord(b.tokens) + ' and you have ' + tokensNow() + '. You get Cobra Coins for being the first to set a record, for passing someone or your own best, and most of all for taking 1st place.', 'OK');
+  if (tokensNow() < b.tokens) return askBox('Not enough Cobra Coins', 'This bounty takes ' + tokenWord(b.tokens) + ' and you have ' + tokensNow() + '. You get Cobra Coins for finishing a song for the first time, for winning a 1v1 or Free-For-All, for passing someone or your own best, for taking 1st place, and most of all for beating a bounty.', 'OK');
   if (!(await askBox('Unlock this bounty?', 'It takes ' + tokenWord(b.tokens) + ' of your ' + tokensNow() + '. Then you can try to beat it as often as you like, until someone wins it.', 'Unlock', 'Cancel')) || unlocking) return;
   unlocking = true; let sorry = '';
   try {
@@ -3000,6 +3015,7 @@ async function bountyClaim(id, c) {
  *  a song's difficulty while its bounty is open. [at]: when the score was set, since one from before the bounty is no win. */
 async function bountyCheck() {
   if (!bountiesOn() || boss()) return; const songs = await allSongs();
+  for (const id in coinHold) { const b = bounties.find(x => x.id === id); if (coinHold[id].who === me() && !bountyOut[id] && (!b || b.off || b.win)) bountyCoins(id, 'late'); }      // it was over before this phone could ask
   for (const b of bounties) { if (b.off || b.win || bountyOut[b.id] || !bountyIsOpen(b)) continue;
     const song = songs.find(x => x.id === b.song), best = song && (song.best || {})[b.key]; if (!best || !(best.at > b.at) || !(best.score > b.score) || !bountiesOf(song).includes(b)) continue;
     bountyOut[b.id] = { who: me(), beat: b.score, score: best.score, at: best.at }; keep('bountyOut', bountyOut); }
@@ -3017,7 +3033,7 @@ let bountyRun = null, lootNext = []; const lootHad = new Set();
 /** Sends the wins that wait on this phone. Gives what became of each. */
 function bountyFlush() {
   return bountyRun || (bountyRun = (async () => { const out = {};
-    for (const id of Object.keys(bountyOut)) try { const c = bountyOut[id]; if (c.who !== me()) continue; const how = await bountyClaim(id, c); out[id] = how; delete bountyOut[id]; keep('bountyOut', bountyOut);
+    for (const id of Object.keys(bountyOut)) try { const c = bountyOut[id]; if (c.who !== me()) continue; const how = await bountyClaim(id, c); out[id] = how; delete bountyOut[id]; keep('bountyOut', bountyOut); bountyCoins(id, how);
       if (how === 'won' && !lootHad.has(id)) { lootHad.add(id); try { await bountiesRead(await tree()); } catch (e) {} let b = bounties.find(b => b.id === id); if (b && !b.win) { b.win = { who: me(), name: localStorage.who, score: c.score, at: c.at }; keep('bounties', bounties); } if (b) lootNext.push(b); } } catch (e) {}
     return out; })().finally(() => { bountyRun = null; }));
 }
@@ -3532,7 +3548,7 @@ async function finish() {
   if (p.duel && p.duel.bot) { duelMine('done'); return; }      // practice: no score, no best, no game is kept
   ghostKeep(p);
   if (p.duel) { duelMine('done'); await record(p); return; }      // told first: while it is written down, the match could end and count this run once more
-  if (p.challenge) chalTried(p.challenge.c, e.score);
+  if (p.challenge) { const c = p.challenge.c; p.chalTry = !chalWon(c); p.beatBoss = c.from === BOSS && !boss() && !chalWon(c) && e.score > c.score; chalTried(c, e.score); }
   const beat = !!p.prize && e.score > p.prize.score, isBest = await record(p);
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
   shade(`${p.ghost ? '<div class="ghostEnd" style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
@@ -3575,7 +3591,8 @@ async function record(p, cut) {
   const passed = others.filter(o => o.score < e.score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score);
   const higher = !!p.goal && e.score > p.goal.score; if (p.duel || higher || p.prize && e.score > p.prize.score) {} else if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
   else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
-  if (isBest && e.score > 0) tokenWin(p, old, e.score).catch(() => {});
+  p.hit = isBest || p.prize ? bountyHit(p, isBest) : null;
+  if (p.beatBoss) tokenPay(p, TOKEN_PAY.top, 'You beat ' + shownName(BOSS, 'Theron') + '\'s challenge'); else if (isBest && e.score > 0) tokenWin(p, old, e.score).catch(() => {}); else if (p.duel) tokenRun(p, 0); else if (p.chalTry && e.score > 0) tokenPay(p, TOKEN_PAY.first, 'You finished a try at the challenge');      // every finished try at a challenge that is still to be beaten earns something. A run that ends in dying never comes here
   if (higher && !p.duel) raisedShow(p);
   if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true, at: Date.now() } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => ({ ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } })); } catch (err) {} sync(); }
   return isBest;
@@ -4537,7 +4554,7 @@ function showSheet(s) {
       $('genreSet').onclick = () => pickFrom('Genre', GENRES_AZ.map(g => [g, shown(g)]), named(s.genre || 'Other'), async v => { s.genre = v; paint(); genreTried.add(s.id); await setGenre(s.id, v, null, 'hand'); }); };
     paint();
   } else $('sheetGenre').textContent = 'Genre: ' + shown(named(s.genre || 'Other'));
-  $('remove').style.display = canDelete(s) ? '' : 'none'; $('rebuildOne').style.display = boss() && !isAcc(s) ? '' : 'none'; $('accOne').style.display = devOn() ? '' : 'none'; $('accOne').textContent = isAcc(s) ? 'Make this Accurate copy again' : 'Make an Accurate copy (experiment)';
+  $('remove').style.display = canDelete(s) ? '' : 'none'; $('accOne').style.display = devOn() ? '' : 'none'; $('accOne').textContent = isAcc(s) ? 'Make this Accurate copy again' : 'Make an Accurate copy (experiment)';
   // For a minute after a song is added from a search, the other sources that were found can be listened to and used instead.
   const box = $('sources'); box.innerHTML = '';
   const list = (s.sources || []).filter(x => OK_VIDEO.test(x.video || ''));
@@ -6151,6 +6168,7 @@ function duelEnd() {
   // The outcome goes into the log of games as a record of its own: played, and won or lost. (A song played to its end
   // was already written down as a finished game, with its best score, like any other.)
   logPlay({ duel: 1, ...(d.battle ? { battle: 1 } : {}), won: won === 'draw' ? 'draw' : won, vs: d.opp, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: b.score, ended: d.me.state + '/' + d.them.state, by: localStorage.who || '', at: Date.now() });
+  tokenMatch(p, won);
   if (!d.bot && d.me.state === 'won' && d.begun && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }      // won before the song was over: it counts as a game, and as a record only if the song was over too
   if (!d.bot) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); }
   if (!d.bot) { doneAt[d.dir] = Date.now(); matchSaved(d.host ? 0 : 1); setTimeout(() => duelDrop(d.dir), d.live && d.host ? 500 : 31000); }      // the 1v1 leaves both queues
@@ -6578,6 +6596,7 @@ const medalOf = n => `<span class="place p${n}">${placeWord(n)}</span>`;
 function partyEnd(p, d, places, why, home) {
   if (d.ended) return; if (p.eye) eyeShut(p, d); d.ended = true; p.over = true; stopSound(); const mine = places[d.seat], shared = places.filter(n => n === mine).length > 1, won = mine === 1 && !shared, a = d.me.stats || duelStats(p), left = d.me.state === 'left';
   if (!d.bot) logPlay({ duel: 1, party: 1, ...(d.battle ? { battle: 1 } : {}), place: mine, won: won ? true : mine === 1 ? 'draw' : false, vs: foeAt(d, 'r').who, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: d.them.score, ended: d.seats.map(s => s.state).join('/'), by: localStorage.who || '', at: Date.now() });
+  tokenMatch(p, won);
   if (!d.bot && (d.me.state === 'won' || d.me.state === 'cut') && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }
   if (d.dir) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); doneAt[d.dir] = Date.now(); if (!d.bot) matchSaved(d.seat); setTimeout(() => duelDrop(d.dir), d.host ? 500 : 31000 + 5000 * d.seat); }
   if (home) { d.again = { hear() {}, lost() {}, slow: () => false }; shade(null); play = null; partyClose(d); showDuels(); sync(); return; }
@@ -7058,14 +7077,6 @@ $('accOne').onclick = async () => {
 $('devSet').onclick = async () => { if (!boss()) return; if (localStorage.dev === '1') localStorage.removeItem('dev'); else localStorage.dev = '1'; devShow(); sync(); };
 function devShow() { $('devBox').style.display = ACCURATE && boss() ? '' : 'none'; $('devSet').textContent = 'Accurate levels: ' + (devOn() ? 'On' : 'Off'); }
 $('rate').onclick = () => { prefs.fast = !prefs.fast; showSheet(current); };
-$('rebuildOne').onclick = async () => {
-  if (!boss()) return;
-  if (!current || busy || !confirm('Make the levels for "' + current.title + '" afresh? This changes them for everyone, and its best scores are cleared.')) return;
-  busy = true; const song = current; show('home'); say('Rebuilding the levels for ' + song.title);
-  try { await rebuild(song, p => say('Rebuilding the levels for ' + song.title + ' (' + Math.round(p * 100) + '%)')); await homeAgain(); }
-  catch (e) { await homeAgain(); say('Could not rebuild that song: ' + (e.message || e)); }
-  busy = false;
-};
 $('rebuildAll').onclick = async () => {
   if (!boss()) return;
   if (busy || !confirm('Make every song\'s levels afresh? All best scores are cleared.')) return;
