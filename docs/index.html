@@ -898,7 +898,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 247;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 248;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3332,16 +3332,17 @@ function boostColor(clock, tileT, deep) {
 // says how to leave it each time it is entered. (It only allows it right after a touch.) In the menus the game's own canvas is not in sight, hence the tiny one (fastC).
 // Once something has ended it, the back button above all, it waits for the next song. Never on an iPhone or iPad. A phone that gets no faster by it is left alone for three days, then tried again.
 const fastCan = () => /Android/.test(navigator.userAgent) && !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
-const fast = { on: false, slow: 0, held: false, tap: 0 }, isFull = () => !!document.fullscreenElement;
+const fast = { on: false, slow: 0, held: false, tap: 0, pop: 0, did: 0 }, isFull = () => !!document.fullscreenElement;
 function fastOn() {
   if (isFull() || !fastCan() || !prefs.full || Date.now() < +(localStorage.fastNo || 0)) return; fast.slow = 0;
-  try { Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); } catch (e) {}
+  try { Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(e => diag('full', 'refused: ' + e.message, boss())); } catch (e) {}
 }
 function fastOff() { if (!fast.on) return; fast.on = false; try { if (isFull()) Promise.resolve(document.exitFullscreen()).catch(() => {}); } catch (e) {} }
 document.addEventListener('fullscreenchange', () => {
-  if (isFull()) { fast.on = true; fast.held = false; return; }
+  if (isFull()) { fast.on = true; fast.held = false; diag('full', 'on, ' + innerWidth + 'x' + innerHeight, boss()); return; }
+  const ago = Date.now() - fast.tap; diag('full', { ended: fast.on ? 'by the phone' : 'by the app', on: (document.querySelector('.screen.on') || {}).id, hidden: document.hidden, focus: document.hasFocus(), touched: ago, back: Date.now() - fast.pop }, boss());
   if (!fast.on) return; fast.on = false; fast.held = true;
-  if (!document.hidden && document.hasFocus() && Date.now() - fast.tap > 700) dispatchEvent(new PopStateEvent('popstate'));      // the back button: the browser kept it for itself to leave the full screen, so the app does here what it always does at back. (Right after a touch it was not that button, but a window of the phone's own that opened)
+  if (!document.hidden && document.hasFocus() && ago > 400) setTimeout(() => { if (isFull() || Date.now() - fast.pop < 800) return; fast.did = Date.now(); dispatchEvent(new PopStateEvent('popstate')); }, 200);      // the back button: the browser kept it for itself to leave the full screen (unless the app was told of it too)
 });
 addEventListener('click', ev => { fast.tap = Date.now(); if (isFull() || fast.held || $('signin').classList.contains('on') || (ev.target.closest && ev.target.closest('input, textarea, select, label, a'))) return; setTimeout(() => { if (!fast.held) fastOn(); }, 0); }, true);      // after the touch has done its own work
 /** What the last seconds of a song in full screen say about this phone: how fast it can go, or that it gains nothing. */
@@ -3865,7 +3866,7 @@ function diagDone() {
   } catch (e) { diag('error', 'the log of a song: ' + e); }
 }
 async function diagSend() {
-  if (diagSending || !diagFresh || play || room || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() < savesFrom + 6000 || Date.now() < quietTill || Math.abs(Date.now() - diagSent) < (diagOwed >= DIAG_RUNS - 1 ? 30000 : diagUrgent ? DIAG_SOON : DIAG_REST) + diagMore) return;
+  if (diagSending || !diagFresh || play || room || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() < savesFrom + 6000 || Date.now() < quietTill || Math.abs(Date.now() - diagSent) < (diagOwed >= DIAG_RUNS - 1 ? 30000 : diagUrgent ? boss() ? 45000 : DIAG_SOON : DIAG_REST) + diagMore) return;
   diagSending = true; localStorage.diagSent = diagSent = Date.now(); const owed = diagOwed; diagMore = Math.random() * 15000; const hurry = diagUrgent; diagFresh = diagUrgent = false;
   try {
     if (!localStorage.diagPhone) localStorage.diagPhone = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -7085,9 +7086,9 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
   const open = id => { const el = $(id); return !!el && getComputedStyle(el).display !== 'none'; };
   const asking = () => open('leave'), stay = () => { clearTimeout(timer); $('leave').style.display = 'none'; if (high) walk(high); };
   const ask = left => { $('leaveSay').textContent = left > 1 ? 'Press back 2 more times to exit.' : 'Press back 1 more time to exit.'; $('leave').style.display = 'flex'; clearTimeout(timer); timer = setTimeout(stay, 6000); };
-  addEventListener('popstate', () => {
+  addEventListener('popstate', ev => {
     const at = now(); if (want !== null) { const mine = at === want; want = null; if (mine) return; }
-    const on = (document.querySelector('.screen.on') || {}).id; diag('phoneback', { on, at });
+    const on = (document.querySelector('.screen.on') || {}).id; diag('phoneback', { on, at, full: isFull(), real: ev.isTrusted }); if (ev.isTrusted) { fast.pop = Date.now(); if (fast.pop - fast.did < 800) return walk(high); }      // one press, told twice
     if (asking()) { if (at < 1) return ask(1); walk(1); return ask(2); }
     const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || $('loot').classList.contains('on') || $('askBox').classList.contains('on') || open('adder') || open('sorter') || !!picking || !['home', 'signin'].includes(on);
     if (!inside) { ask(at < 1 ? 1 : 2); if (at > 1) walk(1); return; }      // the main page: one step is left, so the second press from here on leaves the app
