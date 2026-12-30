@@ -237,6 +237,7 @@
   .fold { display: flex; align-items: center; gap: 10px; width: 100%; margin: 14px 0 0; padding: 13px 14px; border: 1px solid #22332a; border-radius: 14px; background: #131c17; color: #d7e2dc; font-size: 16px; font-weight: 700; text-align: left; }
   .fold span { flex: 1; } .fold em { font-style: normal; font-weight: 600; font-size: 13px; color: #7f9488; } .fold em.some { color: #ff8a3c; }
   .fold svg { flex: none; transition: transform .2s; } .fold.open svg { transform: rotate(180deg); }
+  .rank.inv b { white-space: normal; } .rank.inv small { margin-top: 2px; }
   .foldHead { margin: 24px 2px 0; font-size: 18px; color: #ff8a3c; } .foldHead + .fold { margin-top: 10px; }
   .fold i.isNew { display: none; font-style: normal; font-weight: 800; font-size: 15px; color: #2fe66b; text-shadow: 0 0 10px rgba(47,230,107,.6); animation: newPulse 1s ease-in-out infinite; } .fold i.isNew.on { display: inline-block; }
   @keyframes newPulse { 0%, 100% { transform: scale(.88); } 50% { transform: scale(1.22); } }
@@ -932,7 +933,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 276;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 277;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -4996,10 +4997,10 @@ async function duelWatch(now) {
 }
 setInterval(() => duelWatch(), 10000);
 function duelsShow() {
-  const row = d => { const mine = d.from === me(), who = mine ? d.to : d.from, name = oppNameOf(d);
-    return `<div class="rank" data-dir="${esc(d.dir)}"><img src="${faceOf(who)}" alt="" draggable="false"><b>${esc(mine ? name : name + ' invited you')}<small>${modeName(d)} · ${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}${d.party && !mine ? ' · ' + esc(partyTitle(d)) : ''}${readyOn.has(d.dir) ? ' · You are ready' : ''}${(duelTheirs[d.dir] || {}).ready ? ' · ' + esc(d.party ? andList(Object.keys(duelTheirs[d.dir].all).filter(w => duelTheirs[d.dir].all[w].ready).map(w => partyName(d, w))) : name) + ' is ready' : ''}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
-  const chal = c => { const mine = c.from === me(), name = chalName(c), best = chalBest(c);
-    return `<div class="rank" data-chal="${esc(c.dir)}"><img src="${faceOf(mine ? c.to : c.from)}" alt="" draggable="false"><b>${mine ? 'You challenged ' + esc(name) : esc(name) + ' challenged you'}<small>Challenge · ${esc(c.title)} · ${esc(keyName(c.key))}<br>${mine && chalWon(c) ? 'Beaten with ' + best.toLocaleString() : c.score.toLocaleString() + ' to beat' + (best ? ' · best try ' + best.toLocaleString() : '')}</small></b><em style="color:${CHAL_HUE[chalState(c)] || '#ff8a3c'};text-align:right;max-width:88px;line-height:1.2">${CHAL_SAID[chalState(c)] || (mine ? 'Waiting' : 'Open')}</em></div>`; };
+  // What it is and who, then when it was sent. Everything else about it is said once it is opened.
+  const line = (attr, dir, face, kind, mine, name, at, word, hue) => `<div class="rank inv" ${attr}="${esc(dir)}"><img src="${faceOf(face)}" alt="" draggable="false"><b>${kind} ${mine ? 'To' : 'From'} ${esc(name)}<small>${at ? new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</small></b><em style="color:${hue}">${word}</em></div>`;
+  const row = d => { const mine = d.from === me(), set = readyOn.has(d.dir) || (duelTheirs[d.dir] || {}).ready; return line('data-dir', d.dir, mine ? d.to : d.from, d.party ? 'Free-For-All' : '1v1', mine, oppNameOf(d), d.invite.at, set ? 'Ready' : 'Open', set ? '#2ee66b' : '#ff8a3c'); };
+  const chal = c => { const mine = c.from === me(); return line('data-chal', c.dir, mine ? c.to : c.from, 'Challenge', mine, chalName(c), c.at, CHAL_SAID[chalState(c)] || (mine ? 'Waiting' : 'Open'), CHAL_HUE[chalState(c)] || '#ff8a3c'); };
   // 1v1, Free-For-All and Challenge invites in the same two lists, the newest on top. (DUEL_MOST of each kind fit, which is said nowhere.)
   const waits = chalOpen(), all = [...duels.map(d => ({ x: d, at: d.invite.at || 0, html: row })), ...chals.filter(c => c.from === me() || waits.includes(c)).map(c => ({ x: c, at: c.at || 0, html: chal }))].sort((a, b) => b.at - a.at);
   const inc = all.filter(o => o.x.from !== me()), out = all.filter(o => o.x.from === me()), many = out.filter(o => o.html === row || !chalShut(o.x)).length;      // a challenge that was beaten, denied or given up on stays listed but is not counted
