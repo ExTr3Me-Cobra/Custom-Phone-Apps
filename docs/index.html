@@ -935,7 +935,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 274;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 275;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3147,7 +3147,7 @@ async function startPlay(song, diff, plain, watch) {
 }
 // ---------------------------------------------------------------- the phone's motion sensor (for the gold bar)
 // Android gives it freely. An iPhone asks its owner once, and only from a tap: so the first tap after opening the
-// game asks (the tap on "Sign in" for a new player). Once answered, the iPhone does not show its question again.
+// game asks (the tap on "Sign in" for a new player), unless the bars are caught by pressing both sides, which needs no sensor. Once answered, the iPhone does not show its question again.
 let motionNow = 0, motionTry = null;      // for the meter in Settings: the strongest reading since it was last drawn, and the last jerk: { max, at, counted }
 let motionOk = false, motionAsked = false, calm = [0, 0, 0], lastJerk = 0;
 const JERK = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 7.48 : 8.8;      // metres per second squared, with gravity left out: far more than a tap on the glass gives. 15% less is enough on an iPhone
@@ -3170,7 +3170,7 @@ function onMotion(ev) {
 }
 window.addEventListener('devicemotion', onMotion);
 document.addEventListener('click', ev => {
-  if (motionAsked || !(signedIn() || (ev.target && ev.target.id === 'signGo'))) return;
+  if (motionAsked || prefs.sides || !(signedIn() || (ev.target && ev.target.id === 'signGo'))) return;
   motionAsked = true;
   const D = window.DeviceMotionEvent;
   if (D && typeof D.requestPermission === 'function') D.requestPermission().then(r => { if (r === 'granted') window.addEventListener('devicemotion', onMotion); }).catch(() => { motionAsked = false; });
@@ -5085,7 +5085,7 @@ async function pushKeep(t) {
 $('pushSet').onclick = () => pushIsOn() ? pushOff() : pushOn();
 // ---- What the phone has to allow, asked right at the start. There is no "no": the game waits here until it is allowed.
 const appleMotion = () => window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function';
-const permNeeds = () => [pushCan() && Notification.permission !== 'granted' && !localStorage.pushAsked ? 'push' : '', appleMotion() && !motionOk && !sessionStorage.motionOk && !(localStorage.motionSeen && !/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) ? 'move' : ''].filter(Boolean);
+const permNeeds = () => [pushCan() && Notification.permission !== 'granted' && !localStorage.pushAsked ? 'push' : '', appleMotion() && !prefs.sides && !motionOk && !sessionStorage.motionOk && !(localStorage.motionSeen && !/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)) ? 'move' : ''].filter(Boolean);
 let permTimer = 0;
 // Notifications that are not allowed keep no one out, but the question keeps coming back on the main screen: at
 // every open, after every song, and every two minutes while it stays open. It ends when they are allowed.
@@ -7098,7 +7098,7 @@ $('openSettings').onclick = () => { keepShow();
     $('sides').classList.toggle('on', prefs.sides); $('sides').setAttribute('aria-checked', prefs.sides); $('barPrev').classList.toggle('sides', prefs.sides); $('motionSet').style.display = prefs.sides ? 'none' : '';
     const o = prefs.offset; $('offsetV').textContent = o === 0 ? 'no change' : o > 0 ? `tiles ${o} ms later` : `tiles ${-o} ms earlier`;
   };
-  $('sides').onclick = () => { prefs.sides = !prefs.sides; sync(); };
+  $('sides').onclick = () => { prefs.sides = !prefs.sides; sync(); if (!prefs.sides && appleMotion() && !motionOk) { motionAsked = true; $('motionAsk').click(); } };      // back to the jerk: this tap is the one that may ask
   for (const k of ['line', 'thick', 'barThick', 'offset']) { $(k).value = prefs[k]; $(k).oninput = ev => { const v = +ev.target.value; if (k === 'offset') outKeep(localStorage.testedLag ? +localStorage.testedLag : null, v); else prefs[k] = v; sync(); }; }
   sync();
 };
