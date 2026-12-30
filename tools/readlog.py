@@ -41,6 +41,8 @@ def main():
                 late = sorted(x[6] for x in some)
                 if late:
                     print(f"   {name}: {len(some)} taps, {sum(x[7] == 0 for x in some)} wrong; late by {late[len(late) // 2]} ms mostly, {late[int(len(late) * .95)]} ms at worst in 95%, {late[-1]} ms the latest")
+            if 'fixed' in run:        # (an iPhone gives a second finger the first one's time: 'late' above is what the phone said, not what was used)
+                print(f"   touches with a wrong time, put right: {run['fixed']}")
             print(f"   taken away by the phone: {sum(x[1] == 2 for x in t)}; never passed on: {run['lost']}; stutters: {run['gaps'][:30]}; attacks: {run['hex']}")
             if what == 'touches':
                 for x in t:

@@ -772,7 +772,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 210;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 211;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -3032,7 +3032,7 @@ function newLink(name) {
 }
 /** What is noted of the song being played. t: touches, [song ms, 1 down / 0 up / 2 taken away by the phone, finger, how many fingers were down, x and y in % of the screen, ms late, what it did
  *  (1 hit, 0 wrong, 2 something else)], one after the other. m: mistakes [song ms, column, cost]. gaps: stutters [song ms, ms]. lost: touches the phone reported but never passed on as a tap. */
-const diagOf = p => p.log || (p.log = { t: [], m: [], gaps: [], hex: [], lost: [], frames: 0, from: performance.now(), last: 0, downs: 0, starts: 0, on: new Set(), was: 2 });
+const diagOf = p => p.log || (p.log = { t: [], m: [], gaps: [], hex: [], lost: [], fixed0: stamps.fixed, frames: 0, from: performance.now(), last: 0, downs: 0, starts: 0, on: new Set(), was: 2 });
 function diagFrame(p, beat, now) { const L = diagOf(p); L.frames++; if (L.last && beat - L.last > 50 && L.gaps.length < 300) L.gaps.push([Math.round(now), Math.round(beat - L.last)]); L.last = beat; diagRun = p; if (!p.engine.notes) p.engine.notes = L.m; }
 function diagTouch(p, ev, kind) {
   const L = diagOf(p); if (kind === 1) { L.on.add(ev.pointerId); L.downs++; } else if (!L.on.delete(ev.pointerId)) return;
@@ -3047,7 +3047,7 @@ function diagDone() {
   try {
     const L = diagOf(p), s = duelStats(p), d = p.duel, ran = Math.max(1, L.last - L.from);
     diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.diff, rate: p.rate, how: p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
-      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), w: W, h: H, line: p.line, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost });
+      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost });
     diagNew = true; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
     diag('song', p.song.title + ' ' + p.diff + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches', d && !d.bot);
   } catch (e) { diag('error', 'the log of a song: ' + e); }
@@ -3083,7 +3083,16 @@ function diagStart() {
 let safeTop = 0, safeBot = 0;
 const laneOf = x => laneAt(x, openOf(play, songNow()))[0];
 /** How long ago, in ms, a touch really happened: it reaches the page a few ms after the finger moved. */
-const lagOf = ev => { const v = performance.now() - ev.timeStamp; return v > 0 && v < 1000 ? Math.min(300, v) : 0; };
+// An iPhone gives a second finger the time at which the FIRST one landed. Taken at its word, a tap made while holding would count as made that much
+// earlier than it was. So a time that is no newer than one already dealt with is not believed: that touch gets what touches usually take on this phone.
+const stamps = { top: 0, at: 0, usual: [], known: new WeakMap(), fixed: 0 };
+const lagOf = ev => {
+  if (stamps.known.has(ev)) return stamps.known.get(ev);
+  const now = performance.now(), v = now - ev.timeStamp; let lag = v > 0 && v < 1000 ? Math.min(300, v) : 0;
+  if (ev.timeStamp < stamps.top - 0.5 || (ev.timeStamp <= stamps.top + 0.5 && now - stamps.at > 8)) { const u = stamps.usual.slice().sort((a, b) => a - b); lag = Math.min(lag, u.length ? u[u.length >> 1] : 14); stamps.fixed++; }
+  else { if (ev.timeStamp > stamps.top + 0.5) { stamps.top = ev.timeStamp; stamps.at = now; } if (ev.type === 'pointerdown' && lag < 60) { stamps.usual.push(lag); if (stamps.usual.length > 15) stamps.usual.shift(); } }
+  stamps.known.set(ev, lag); return lag;
+};
 const touchTime = ev => songNow() - lagOf(ev) * play.rate;
 /** A tap at [x] on the board: a tile, the tile beside it for a finger near the edge, a bomb, or a dead tile. False: nothing was there. */
 function tapAt(p, id, x, now) {
