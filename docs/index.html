@@ -929,7 +929,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 260;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 261;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2287,7 +2287,7 @@ function ghostDoc(p) {
 /** Puts a finished run in line for the library. */
 function ghostKeep(p) {
   const e = p.engine, id = p.song.id, levels = p.song.levelsHash;
-  if (p.climb || !levels || isAcc(id) || !localStorage.who || !(e.score > 0) || e.run.length < 4) return;
+  if (p.climb || p.duel && p.duel.battle && !BATTLE_RECORDS || !levels || isAcc(id) || !localStorage.who || !(e.score > 0) || e.run.length < 4) return;
   const path = ghostPath(id, me(), p.scoreKey), had = ghostOut[path];
   if (had && had.levels === levels && had.score >= e.score) return;
   ghostOut[path] = ghostDoc(p);
@@ -3367,10 +3367,13 @@ async function finish() {
   }
 }
 /** Writes a run into everything that keeps count: the log of games, the best score, and with it the leaderboards. Says whether it is a new best.
- *  [cut]: a 1v1 that was won before the song's end, because the other player was out. It counts as a game, with the part that was played. */
+ *  [cut]: a 1v1 that was won before the song's end, because the other player was out. It counts as a game, with the part that was played, but its score is no record. */
+const BATTLE_RECORDS = false;
 async function record(p, cut) {
   const e = p.engine, old = (p.song.best || {})[p.scoreKey];
-  const isBest = !p.climb && (!old || e.score > old.score);      // (a Speed Climb counts as a game and a 1v1, but has no best score or leaderboard)
+  // What can be a record: a whole song, played alone or in a traditional 1v1 or Free-For-All. Never part of one, never a Speed Climb, and no battle for as long as those are
+  // being worked on (BATTLE_RECORDS). All of them still count as games and matches.
+  const isBest = !p.climb && !cut && (BATTLE_RECORDS || !(p.duel && p.duel.battle)) && (!old || e.score > old.score);
   // The log of every game. A best from before this log existed is written into it at the moment it is beaten.
   const taps = (e.offs || []).slice().sort((a, b) => a - b);
   const about = { sync: [Math.round(p.delay), Math.round(p.offset), taps.length ? Math.round(taps[taps.length >> 1] / p.rate) : 0], song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '', ms: cut ? Math.max(0, Math.min(p.totalMs, Math.round(e.clock))) : p.totalMs, ...(cut ? { cut: true } : {}) };      // ms: how long the song is; sync: the delay and setting used, and how late the taps typically were
@@ -5912,7 +5915,7 @@ function duelEnd() {
   // The outcome goes into the log of games as a record of its own: played, and won or lost. (A song played to its end
   // was already written down as a finished game, with its best score, like any other.)
   logPlay({ duel: 1, ...(d.battle ? { battle: 1 } : {}), won: won === 'draw' ? 'draw' : won, vs: d.opp, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: b.score, ended: d.me.state + '/' + d.them.state, by: localStorage.who || '', at: Date.now() });
-  if (!d.bot && d.me.state === 'won' && d.begun && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }      // won before the song was over: what was played counts too
+  if (!d.bot && d.me.state === 'won' && d.begun && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }      // won before the song was over: it counts as a game, and as a record only if the song was over too
   if (!d.bot) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); }
   if (!d.bot) { doneAt[d.dir] = Date.now(); matchSaved(d.host ? 0 : 1); setTimeout(() => duelDrop(d.dir), d.live && d.host ? 500 : 31000); }      // the 1v1 leaves both queues
   shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2>${won === null || d.me.state === 'left' || d.them.state === 'left' ? `<div class="dim">${why}</div>` : ''}${d.bot ? '<div style="color:#ffd23c;font-weight:700;font-size:14px">Practice match: nothing was saved</div>' : ''}
