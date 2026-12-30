@@ -67,7 +67,7 @@
   #pickBar b { flex: 1; min-width: 0; font-size: 15px; line-height: 1.3; }
   #pickBar button { width: auto; flex: none; margin: 0; padding: 8px 14px; }
   #home.picking #pickBar { display: flex; }
-  #home.proudly #pickBar { border-color: #f5d547; background: #1d1806; }
+  #home.proudly:not(.chalPick) #pickBar { border-color: #f5d547; background: #1d1806; }
   #sheet.picking :is(#remove, #ghostBtn, #ghostNote, #sources, #rebuildOne, #accOne) { display: none !important; }
   #home.proudly #plus { display: none !important; }
   #home.picking #openDuel, #home.picking #openRanks, #home.picking #openSettings, #home.picking .row button { display: none !important; }
@@ -80,7 +80,7 @@
   #sides3 { display: flex; gap: 8px; margin: 4px 0 2px; }
   #sides3 button { flex: 1 1 0; min-width: 0; margin: 0; padding: 12px 2px; background: #131c17; border: 2px solid #33443a; border-radius: 14px; color: #a9b8b0; font-size: 14px; font-weight: 800; line-height: 1.1; white-space: nowrap; }
   #sides3 button.on { border-color: #ff8a3c; background: #3a1505; color: #ffb37a; }
-  #chalMode { display: none; margin-top: 12px; } #duels.chal .mode { display: none; } #duels.chal #chalMode { display: block; }
+  #chalNew { display: none; padding: 30px 16px; } #duels.chal .mode { display: none; } #duels.chal #chalNew { display: block; }
   .place { flex: none; display: inline-block; min-width: 40px; padding: 3px 7px; border-radius: 12px; text-align: center; font-size: 13px; font-weight: 900; font-style: normal; } .place.p1 { background: linear-gradient(#fff3b0, #ffc91f 45%, #c98a00); color: #4a3300; } .place.p2 { background: linear-gradient(#fff, #c6ced4 45%, #8b969e); color: #2b3338; } .place.p3 { background: linear-gradient(#f6c79c, #cd7f3c 45%, #8a4a17); color: #3a1c05; }
   .trio { width: 100%; max-width: 390px; } .trio .heads, .trio .line { display: grid; grid-template-columns: 76px repeat(3, minmax(0, 1fr)); align-items: center; } .trio .heads { margin: 6px 0 10px; } .trio .heads div { text-align: center; font-weight: 800; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .trio .heads img { display: block; width: 54px; height: 54px; margin: 6px auto; border-radius: 50%; object-fit: cover; background: #0a0f0c; } .trio .line { padding: 6px 0; border-top: 1px solid #1f2a24; font-variant-numeric: tabular-nums; } .trio .line span { font-size: 12px; color: #8a9a91; text-align: left; } .trio .line b { text-align: center; font-size: 15px; color: #cfd8d3; } .trio .line b.up { color: #2ee66b; }
@@ -502,10 +502,10 @@
 <div id="duels" class="screen">
   <div class="top"><button class="plain" id="duelsBack">Back</button></div>
   <div id="sides3" role="tablist"><button role="tab" data-side="duel">1v1</button><button role="tab" data-side="party">Free-For-All</button><button role="tab" data-side="chal">Challenge</button></div>
-  <div class="set" id="chalMode"><div class="dim">Finish a song on your own, then tap Challenge to send your score to someone. They try to beat it whenever they like.</div></div>
   <button class="mode" id="duelNew"><b>Traditional 1v1</b><small>You pick the song. Both play it at the same time. Highest score wins, and the match ends early if someone dies.</small></button>
   <button class="mode battle" id="duelBattle"><b>Battle 1v1</b><small>The same match, with attacks. Bars come down through the song: jerk your phone in time to make the other player's game harder.</small></button>
   <button class="mode climb" id="duelClimb"><b>Speed Climb 1v1</b><small>Every song on Normal, but it keeps getting faster: from normal speed up to 4x at the end. Highest score wins, and the match ends early if someone dies.</small></button>
+  <button class="mode" id="chalNew"><b>Challenge</b></button>
   <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
   <h3 class="foldHead">Invites</h3>
   <button class="fold" data-fold="duelOut"><span>Sent</span><em id="duelOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelOut"></div>
@@ -739,10 +739,10 @@
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, or for a Profile Highlight { proud, slot, other }
+let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, for a Profile Highlight { proud, slot, other }, or for a run to send as a challenge { proud, chal }
 const show = id => { if (!$(id).classList.contains('on')) diag('screen', id); if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
-  document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud));
-  for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.bounty ? 'Pick a crown to put a bounty on' : picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.party ? (picking.climb ? 'Speed Climb ' : picking.battle ? 'Battle ' : '') + 'Free-For-All' : picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
+  document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud)); document.getElementById('home').classList.toggle('chalPick', !!(picking && picking.chal));
+  for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.bounty ? 'Pick a crown to put a bounty on' : picking.chal ? 'Pick a run to send as a challenge' : picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.party ? (picking.climb ? 'Speed Climb ' : picking.battle ? 'Battle ' : '') + 'Free-For-All' : picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT', 'EXTREME'];      // Easy is only used by the tutorial
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert', EXTREME: 'Extreme' };
 const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5, EXTREME: 0.5 };
@@ -933,7 +933,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 277;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 278;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -4859,31 +4859,51 @@ async function chalCount(t, side, who) {
   return open.filter(Boolean).length;
 }
 /** Sending one: who gets it, then once more to be sure. */
+const chalFull = () => askBox('Your sent challenges are full', 'You have too many challenges waiting to be beaten. Take one back on the 1v1 screen, under Invites, then send this one.', 'OK'), chalFullNow = () => chals.filter(c => c.from === me() && !chalShut(c)).length >= DUEL_MOST;
 function chalAsk(p) {
   if (!signedIn() || !localStorage.who) return askBox('Sign in first', 'Challenges go through the song library.', 'OK');
   if (!p.song.levelsHash || p.engine.run.length < 4) return askBox('Not yet', 'This song is not in the library yet, so other players do not have it. Try again after your next run.', 'OK');
-  const tooMany = () => askBox('Your sent challenges are full', 'You have too many challenges waiting to be beaten. Take one back on the 1v1 screen, under Invites, then send this one.', 'OK');
-  if (chals.filter(c => c.from === me() && !chalShut(c)).length >= DUEL_MOST) return tooMany();
-  const others = rankRows(0).filter(o => o.who !== me()), sent = p.sentTo = p.sentTo || new Set(); if (!others.length) return askBox('No one to challenge', 'There are no other players yet.', 'OK');
+  const b = $('endCh'), was = b && b.innerHTML;
+  chalTo(p.song, p.scoreKey, () => ghostDoc(p), p.engine.score, p.sentTo = p.sentTo || new Set(), (state, to) => { if (!b) return; b.disabled = state === 'sending'; if (state === 'sending') b.textContent = 'Sending...'; else if (state === 'sent') { b.innerHTML = '✓ Sent to ' + esc(to.name); setTimeout(() => { if (b.isConnected) b.innerHTML = was; }, 3500); } else b.innerHTML = was; });
+}
+/** Whether the run behind this player's best score on a song and difficulty was kept: only those can be sent later on. */
+const chalHas = (id, key) => { const path = ghostPath(id, me(), key); return !!ghostOut[path] || !treeWas || !!treeWas.files[path]; };
+/** That run as it is written, from this phone or from the library, whichever is better; null when its tiles are not there any more. */
+async function chalRun(song, key) {
+  const path = ghostPath(song.id, me(), key), t = await tree(), fits = r => !!r && (r.levels === song.levelsHash || sameScores(song.levels, r.levels)), out = ghostOut[path], far = t[path] ? await ghostRead(t[path], path) : null;
+  if (fits(out) && !(fits(far) && far.score > out.score)) return out; return fits(far) ? (await gh('/contents/' + path, { raw: true })).json() : null;
+}
+/** An older run was picked on the main page (see proudSong). */
+async function chalOld(song, key) {
+  let doc = null; try { doc = await chalRun(song, key); } catch (e) { return askBox('Not just now', 'Your run could not be loaded. Check your connection and try again.', 'OK'); }
+  if (!doc) return askBox('This run cannot be sent', 'This song\'s tiles were changed since you played it. Play it again, then send it.', 'OK');
+  chalTo(song, key, () => doc, doc.score, new Set(), (state, to) => { if (state === 'sending') showDuels(); if ($('duels').classList.contains('on')) $('duelNote').textContent = state === 'sending' ? 'Sending your challenge to ' + to.name : state === 'sent' ? 'Your challenge was sent to ' + to.name + '.' : ''; });
+}
+$('chalNew').onclick = () => {
+  if (!signedIn() || !localStorage.who) return askBox('Sign in first', 'Challenges go through the song library.', 'OK');
+  if (chalFullNow()) return chalFull(); picking = { proud: true, chal: true }; showHome();
+};
+/** Who gets it, then once more to be sure. [docOf]: gives the run as it is written; [sent]: who has it already; [tell]: hears 'sending', then 'sent' or ''. */
+function chalTo(song, key, docOf, score, sent, tell) {
+  if (chalFullNow()) return chalFull();
+  const others = rankRows(0).filter(o => o.who !== me()); if (!others.length) return askBox('No one to challenge', 'There are no other players yet.', 'OK');
   pickFrom('Challenge who?', others.map(o => [o.who, o.name + (sent.has(o.who) ? ' (sent)' : '')]), null, async who => {
     const to = others.find(o => o.who === who); if (!to || sent.has(who)) return;
-    if (!(await askBox('Challenge ' + to.name + '?', to.name + ' gets your ' + p.engine.score.toLocaleString() + ' on ' + p.song.title + ' · ' + keyName(p.scoreKey) + ' as a ghost to beat.', 'Send challenge', 'Cancel')) || sent.has(who)) return;
-    sent.add(who); const b = $('endCh'), was = b && b.innerHTML; if (b) { b.disabled = true; b.textContent = 'Sending...'; }
+    if (!(await askBox('Challenge ' + to.name + '?', to.name + ' gets your ' + score.toLocaleString() + ' on ' + song.title + ' · ' + keyName(key) + ' as a ghost to beat.', 'Send challenge', 'Cancel')) || sent.has(who)) return;
+    sent.add(who); tell('sending', to); const back = () => { sent.delete(who); tell('', to); };
     try {
-      const t = await tree(); if (t['songs/' + p.song.id + '/levels.json'] !== p.song.levelsHash) throw new Error('this song\'s tiles were changed since. Let it download, then play it again');
-      const back = () => { sent.delete(who); if (b) { b.innerHTML = was; b.disabled = false; } }, myName = nameFor(who, me(), localStorage.who);
-      if (await chalCount(t, 2, me()) >= DUEL_MOST) { back(); return tooMany(); }
+      const t = await tree(); if (t['songs/' + song.id + '/levels.json'] !== song.levelsHash) throw new Error('this song\'s tiles were changed since. Let it download, then play it again');
+      const myName = nameFor(who, me(), localStorage.who);
+      if (await chalCount(t, 2, me()) >= DUEL_MOST) { back(); return chalFull(); }
       if (await chalCount(t, 3, who) >= DUEL_MOST) {      // their inbox is full: they are told that someone tried (see check_challenges in the PC helper, and chalsRead)
-        back(); const path = 'challenges/full/' + me() + '.' + who + '.json'; putFile(path, textBytes(JSON.stringify({ fromName: myName, title: p.song.title, at: Date.now() })), t[path]).catch(() => {});
+        back(); const path = 'challenges/full/' + me() + '.' + who + '.json'; putFile(path, textBytes(JSON.stringify({ fromName: myName, title: song.title, at: Date.now() })), t[path]).catch(() => {});
         return askBox(to.name + '\'s challenge inbox is full', to.name + ' has too many challenges waiting. Your challenge was not sent. ' + to.name + ' is being told that you tried, so try again once they have beaten or turned down some.', 'OK');
       }
-      const run = ghostDoc(p), dir = 'challenges/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const run = docOf(), dir = 'challenges/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       if (!(await putFile(dir + '/run.json', textBytes(JSON.stringify(run))))) throw new Error('the library did not take it');      // first the run, so that a challenge is whole once it is seen
-      if (!(await putFile(dir + '/challenge.json', textBytes(JSON.stringify({ fromName: myName, toName: to.name, song: p.song.id, title: p.song.title, key: p.scoreKey, levels: run.levels, score: run.score, at: Date.now() }))))) throw new Error('the library did not take it');
-      if (b) b.innerHTML = '✓ Sent to ' + esc(to.name); duelsLook();
-      setTimeout(() => { if (b && b.isConnected) b.innerHTML = was; }, 3500);
-    } catch (e) { sent.delete(who); if (b) b.innerHTML = was; askBox('The challenge was not sent', 'Something went wrong: ' + e.message + '.', 'OK'); }
-    if (b) b.disabled = false;
+      if (!(await putFile(dir + '/challenge.json', textBytes(JSON.stringify({ fromName: myName, toName: to.name, song: song.id, title: song.title, key, levels: run.levels, score: run.score, at: Date.now() }))))) throw new Error('the library did not take it');
+      tell('sent', to); duelsLook();
+    } catch (e) { back(); askBox('The challenge was not sent', 'Something went wrong: ' + e.message + '.', 'OK'); }
   });
 }
 /** One challenge, opened from the list or its popup. */
@@ -5005,7 +5025,7 @@ function duelsShow() {
   const waits = chalOpen(), all = [...duels.map(d => ({ x: d, at: d.invite.at || 0, html: row })), ...chals.filter(c => c.from === me() || waits.includes(c)).map(c => ({ x: c, at: c.at || 0, html: chal }))].sort((a, b) => b.at - a.at);
   const inc = all.filter(o => o.x.from !== me()), out = all.filter(o => o.x.from === me()), many = out.filter(o => o.html === row || !chalShut(o.x)).length;      // a challenge that was beaten, denied or given up on stays listed but is not counted
   $('duelIn').innerHTML = inc.map(o => o.html(o.x)).join('') || '<div class="dim">No one has invited you yet.</div>';
-  $('duelOut').innerHTML = out.map(o => o.html(o.x)).join('') || '<div class="dim">You have not invited anyone. To challenge someone to beat your score, finish a song on your own, then tap Challenge.</div>';
+  $('duelOut').innerHTML = out.map(o => o.html(o.x)).join('') || '<div class="dim">You have not invited anyone.</div>';
   $('duelInN').textContent = inc.length || ''; $('duelOutN').textContent = many || ''; $('duelInN').classList.toggle('some', !!inc.length);
   // Every list is shut when this screen opens. What came in since Received was last looked at makes it say New.
   const seen = stored('inSeen', []).filter(dir => inc.some(o => o.x.dir === dir));
@@ -5150,7 +5170,7 @@ async function duelSetUp(battle, climb) {
   pickFrom('Invite who?', [...others.map(p => [p.who, p.name]), ...Object.keys(BOTS).map(k => [k, starsOf(BOTS[k]) + '  ' + BOTS[k].name + ' (practice)'])], null, who => { if (full && !BOTS[who]) return tooMany();
     picking = { them: BOTS[who] ? { who, name: BOTS[who].name } : others.find(p => p.who === who), battle, climb }; showHome(); });
 }
-$('pickStop').onclick = () => { if (picking && picking.proud) $('openSettings').click(); else if (picking && picking.again) picking.again.back(); else showDuels(); };
+$('pickStop').onclick = () => { if (picking && picking.chal) showDuels(); else if (picking && picking.proud) $('openSettings').click(); else if (picking && picking.again) picking.again.back(); else showDuels(); };
 /** Setting up a battle, after its song: which attacks can be earned in it. Random for each player, unless some are picked here: then both get the same ones. */
 function showArms(song, key) {
   const them = picking && picking.them; if (!them) return;
@@ -7047,10 +7067,10 @@ $('proud').onclick = ev => { const b = ev.target.closest('button'); if (!b) retu
   if (b.dataset.drop != null) { proudKeep(proudPicks().filter((p, i) => i !== +b.dataset.drop)); showProud(); sync(); } else { proudSlot = +b.dataset.change; proudChoose(); } };
 // Picking one uses the main page, with only the songs this player has a score on.
 /** The scores of a song that can be picked just now: the best ones first by difficulty, without the one already chosen. */
-const proudKeys = x => { const o = picking && picking.other; return isAcc(x) ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && !(o && o.id === x.id && o.key === k) && !(picking && picking.bounty && (!bossLeads(x.id, k) || bountiesOf(x).some(b => b.key === k)))).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
+const proudKeys = x => { const o = picking && picking.other, runs = picking && picking.chal; return isAcc(x) || runs && bountiesOf(x).length ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && (!runs || chalHas(x.id, k)) && !(o && o.id === x.id && o.key === k) && !(picking && picking.bounty && (!bossLeads(x.id, k) || bountiesOf(x).some(b => b.key === k)))).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
 function proudChoose() { picking = { proud: true, slot: proudSlot, other: proudPicks()[1 - proudSlot] }; showHome(); }
 function proudSong(song) {
-  const slot = picking.slot, cash = picking.bounty, keys = proudKeys(song); if (!keys.length) return;
+  const slot = picking.slot, cash = picking.bounty, keys = proudKeys(song); if (!keys.length) return; if (picking.chal) return pickFrom('Which run?', keys.map(k => [k, keyName(k) + ' · ' + song.best[k].score.toLocaleString()]), null, key => chalOld(song, key));
   pickFrom('Which score?', keys.map(k => [k, keyName(k) + ' · ' + song.best[k].score.toLocaleString()]), null, key => {
     if (cash) { $('openSettings').click(); $('bountySet').scrollIntoView({ block: 'center' }); bountyMake(song, key); return; }
     const picks = proudPicks(); picks[Math.min(slot, picks.length)] = { id: song.id, key, title: song.title }; proudKeep(picks); $('openSettings').click(); sync();
