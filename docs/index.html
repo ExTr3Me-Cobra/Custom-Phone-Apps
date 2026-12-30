@@ -198,6 +198,8 @@
   /* the slot machine: something to do while a match loads */
   #slots { width: 264px; margin: 0 auto; padding: 12px 12px 10px; border-radius: 22px; border: 3px solid #ffd23c; background: linear-gradient(#7a1230, #3a0718); box-shadow: 0 0 22px rgba(255,210,60,.28); text-align: center; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
   #slots[hidden] { display: none; }
+  #slots .yay { position: fixed; width: 0; height: 0; pointer-events: none; z-index: 5; }
+  #slots .yay b { position: absolute; display: block; opacity: 0; background-size: cover; will-change: transform, opacity; }
   #game > #slots { position: absolute; left: 50%; bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 5vh); margin-left: -132px; z-index: 4; }
   #room #slots { margin-top: 18px; }
   /* a power up won while out of a 1v1v1 */
@@ -790,7 +792,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 217;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 218;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -2138,7 +2140,7 @@ async function startPlay(song, diff) {
     return;
   }
   song.decoded = buffer; if (song.lesson == null) usedSong(song.id);
-  if (!song.vol || song.low == null) { const m = songMix(buffer); song.vol = m.vol; song.low = m.low; }      // every song plays at about the same loudness
+  if (!song.vol || song.mixV !== MIX_V) { song.vol = songMix(buffer); song.mixV = MIX_V; delete song.low; }      // every song plays at about the same loudness
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
   if (song.lesson == null && song.fresh) { delete song.fresh; await patchSong(song.id, cur => { const { fresh, ...rest } = cur; return rest; }); }
   const rate = song.lesson == null && (duel ? FAST_KEY.test(duel.key) : chal ? FAST_KEY.test(chal.c.key) : prefs.fast) ? 1.5 : 1;
@@ -2274,10 +2276,10 @@ function evenOut(buffer, chans) {
   const want = Math.pow(10, LOUD_DB / 20) / Math.sqrt(mean(main));
   return Math.max(DOWN_MOST, Math.min(want, UP_MOST, 1 / peak));
 }
-/** The same, for a song whose bass is so strong that it takes all the room (a "bass boosted" one): turned down for its bass, everything else in it is barely
- *  heard. Where the bass outweighs the rest by more than BASS_DB it is brought down by what is over that, and the whole song comes up in its place.
- *  Returns { vol, low }: the multiplier, and how many dB the bass changes (0 for nearly every song). */
-const BASS_DB = 8, BASS_CUT = 15, BASS_HZ = 180;
+/** The same, for a song whose bass is so strong that it makes nearly all of its power (a "bass boosted" one): turned down for that, everything else in it is
+ *  barely heard. The sound itself is never changed, bass included. What the bass has over the rest beyond BASS_DB just does not count as loudness, so the
+ *  whole song is turned down by that much less, up to the point where it would distort. */
+const BASS_DB = 8, MIX_V = 2;
 function songMix(buffer) {
   const n = buffer.length, sr = buffer.sampleRate, chans = [], block = Math.round(sr * 0.4), w = 2 * Math.PI * 200 / sr, cos = Math.cos(w), al = Math.sin(w) / Math.SQRT2, a0 = 1 + al, b0 = (1 + cos) / 2 / a0, a1 = -2 * cos / a0, a2 = (1 - al) / a0, all = [], rest = [];
   for (let c = 0; c < buffer.numberOfChannels; c++) chans.push(buffer.getChannelData(c));
@@ -2286,12 +2288,9 @@ function songMix(buffer) {
     for (let j = i; j < i + block; j++) { const x = d[j], y = b0 * (x - 2 * x1 + x2) - a1 * y1 - a2 * y2, z = b0 * (y - 2 * y1 + y2) - a1 * z1 - a2 * z2; x2 = x1; x1 = x; y2 = y1; y1 = y; z2 = z1; z1 = z; p += x * x; q += z * z; }
     all[k] = (all[k] || 0) + p; rest[k] = (rest[k] || 0) + q; }
   const top = all.reduce((a, b) => a + b, 0) / (all.length || 1) * 0.1; let p = 0, q = 0; all.forEach((v, k) => { if (v >= top) { p += v; q += rest[k]; } });
-  const over = p > 0 && q > p * 1e-5 ? 10 * Math.log10(p / q) - BASS_DB : 0; if (over < 1) return { vol: evenOut(buffer), low: 0 };
-  // The bass brought down just as the phone's own filter will do it, to see how loud the song is then.
-  const low = -Math.min(BASS_CUT, over * 1.25), A = Math.pow(10, low / 40), v = 2 * Math.PI * BASS_HZ / sr, C = Math.cos(v), S = Math.sin(v) * Math.SQRT2 * Math.sqrt(A), g0 = A + 1 + (A - 1) * C + S,
-    h0 = A * (A + 1 - (A - 1) * C + S) / g0, h1 = 2 * A * (A - 1 - (A + 1) * C) / g0, h2 = A * (A + 1 - (A - 1) * C - S) / g0, g1 = -2 * (A - 1 + (A + 1) * C) / g0, g2 = (A + 1 + (A - 1) * C - S) / g0;
-  const vol = evenOut(buffer, chans.map(d => { const o = new Float32Array(n); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let j = 0; j < n; j++) { const x = d[j], y = h0 * x + h1 * x1 + h2 * x2 - g1 * y1 - g2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; o[j] = y; } return o; }));
-  return { vol, low };
+  const over = p > 0 && q > p * 1e-5 ? 10 * Math.log10(p / q) - BASS_DB : 0, vol = evenOut(buffer); if (over < 1) return vol;
+  let peak = 0; for (const d of chans) for (let i = 0; i < n; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; }
+  return Math.max(vol, Math.min(vol * Math.pow(10, over / 20), UP_MOST, 1 / peak));
 }
 /** A mistake, heard: the music dips and goes dull for about half a second, with a very quiet falling thud under it. */
 function stumble(p) {
@@ -2333,7 +2332,7 @@ function begin(fromMs, join) {
   const src = ctx.createBufferSource(); src.buffer = p.climb ? climbSound.sound : p.rate === 1 ? p.song.decoded : p.song.fast;
   // The music goes through a filter (wide open) and its volume, so a mistake can dull and dip it for a moment (see stumble).
   const vol = ctx.createGain(), dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 20000; dull.Q.value = 0.5;
-  vol.gain.value = p.song.vol || 1; if (p.song.low) { const bass = ctx.createBiquadFilter(); bass.type = 'lowshelf'; bass.frequency.value = BASS_HZ; bass.gain.value = p.song.low; src.connect(bass); bass.connect(dull); } else src.connect(dull); dull.connect(vol); const hush = ctx.createGain(); vol.connect(hush); hush.connect(ctx.destination); p.vol = vol; p.dull = dull; p.hush = hush; if (ringing && ringing.p === p) hush.gain.value = 0;
+  vol.gain.value = p.song.vol || 1; src.connect(dull); dull.connect(vol); const hush = ctx.createGain(); vol.connect(hush); hush.connect(ctx.destination); p.vol = vol; p.dull = dull; p.hush = hush; if (ringing && ringing.p === p) hush.gain.value = 0;
   p.counting = fromMs <= 0 && join == null;            // a fresh start gets the count; carrying on after a pause only a short run-up
   const at = join != null ? Math.max(join, ctx.currentTime + 0.05) : ctx.currentTime + (p.counting ? COUNT_MS : LEAD_MS) / 1000, from = join != null ? at - join : Math.max(0, fromMs) / 1000 / p.rate;
   src.start(at, from);
@@ -2452,13 +2451,36 @@ const slots = (() => {
       const run = r.animate([{ transform: from, easing: 'cubic-bezier(.25,.5,.35,1)' }, { transform: over, offset: 0.9, easing: 'ease-out' }, { transform: to }], { duration: ms });
       const stop = () => { if (done) return; done = true; if (!--left) landed(m, end); }; run.onfinish = run.oncancel = stop; setTimeout(stop, ms + 500); });      // (a phone may say nothing about a reel that is off the screen)
   }
+  /** A jackpot is celebrated in one of six ways, never the same one twice in a row, each time with other colours, numbers, sizes and speeds.
+   *  Like the reels it is moved by the browser itself, and it is gone again after about three seconds. */
+  const PAINT = [['#ffd23c', '#fff3b0', '#ff9f1c', '#ffffff'], ['#ff3d81', '#ffd23c', '#3de0ff', '#7dff6b'], ['#b56bff', '#ff6bd6', '#6bd0ff', '#ffffff'], ['#2ee66b', '#d6ff3c', '#ffd23c', '#ffffff'], ['#ff4d4d', '#ff9f1c', '#ffd23c', '#fff3b0']]; let last = -1, lastWay = '';
+  function cheer(kind) {
+    const old = box().querySelector('.yay'); if (old) old.remove(); const R = (a, b) => a + Math.random() * (b - a), of = list => list[Math.floor(Math.random() * list.length)];
+    let way = Math.floor(Math.random() * 5); if (way >= last && last >= 0) way++; last = way; const at = box().getBoundingClientRect(), wrap = document.createElement('div'), paint = of(PAINT), power = R(0.8, 1.25), pace = R(0.85, 1.2), twist = Math.random() < 0.5 ? -1 : 1, icon = `url(${signOf(kind)})`;
+    wrap.className = 'yay'; wrap.style.left = at.left + at.width / 2 + 'px'; wrap.style.top = at.top + at.height / 2 + 'px'; box().appendChild(wrap);
+    const T = (x, y, turn, size) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${turn.toFixed(0)}deg) scale(${size.toFixed(2)})`, n = Math.round((plainly ? 16 : 38) * R(0.8, 1.15)) >> (way === 5 ? 1 : 0), shows = Array.from({ length: 3 + Math.floor(R(0, 3)) }, () => [R(-140, 140), R(-190, 60), of(paint)]);
+    lastWay = ['burst', 'rain', 'fountain', 'fireworks', 'spiral', 'signs'][way];
+    for (let i = 0; i < n; i++) {
+      const el = document.createElement('b'), sign = way === 5 || Math.random() < 0.15, w = sign ? R(24, 40) : R(6, 13), h = sign ? w : w * of([1, 1, 0.45, 1.7]), a = R(0, 6.283), turn = R(-540, 540); let frames, ms = 1500, wait = 0;
+      el.style.cssText = `width:${w}px;height:${h}px;left:${-w / 2}px;top:${-h / 2}px;border-radius:${sign ? 0 : of(['50%', '2px'])};` + (sign ? `background-image:${icon}` : `background-color:${of(paint)}`);
+      if (way === 0) { const d = R(90, 230) * power, x = Math.cos(a) * d, y = Math.sin(a) * d; frames = [{ transform: T(0, 0, 0, 0.3), opacity: 1, easing: 'cubic-bezier(.1,.7,.4,1)' }, { transform: T(x, y, turn * 0.6, 1), opacity: 1, offset: 0.55, easing: 'ease-in' }, { transform: T(x * 1.1, y + 150, turn, 0.8), opacity: 0 }]; }
+      else if (way === 1) { const x = R(-175, 175), swing = R(-45, 45); wait = R(0, 1000); frames = [{ transform: T(x, -230, 0, 1), opacity: 1 }, { transform: T(x + swing, 0, turn / 2, 1), opacity: 1, offset: 0.5 }, { transform: T(x, 230, turn, 1), opacity: 0 }]; }
+      else if (way === 2) { const x = R(-150, 150) * power; wait = R(0, 700); frames = [{ transform: T(0, 50, 0, 0.5), opacity: 1, easing: 'cubic-bezier(.15,.7,.5,1)' }, { transform: T(x * 0.55, -R(130, 230) * power, turn / 2, 1), opacity: 1, offset: 0.45, easing: 'cubic-bezier(.5,0,.85,.4)' }, { transform: T(x, 210, turn, 1), opacity: 0 }]; }
+      else if (way === 3) { const k = i % shows.length, [x, y, color] = shows[k], d = R(55, 95) * power; wait = k * 280; ms = 1100; if (!sign) el.style.backgroundColor = Math.random() < 0.7 ? color : '#fff'; frames = [{ transform: T(x, y, 0, 0.2), opacity: 1, easing: 'cubic-bezier(.05,.8,.3,1)' }, { transform: T(x + Math.cos(a) * d, y + Math.sin(a) * d, turn / 3, 1), opacity: 1, offset: 0.6 }, { transform: T(x + Math.cos(a) * d * 1.05, y + Math.sin(a) * d + 40, turn / 2, 0.3), opacity: 0 }]; }
+      else if (way === 4) { const from = i / n * 6.283 * 2, far = R(150, 220) * power; wait = i / n * 600; ms = 1700; frames = [0, 0.2, 0.4, 0.6, 0.8, 1].map(k => ({ transform: T(Math.cos(from + twist * k * 5) * far * k, Math.sin(from + twist * k * 5) * far * k, turn * k, 0.4 + 0.8 * k), opacity: k === 1 ? 0 : 1 })); }
+      else { const d = R(110, 210) * power, x = Math.cos(a) * d, y = Math.sin(a) * d; wait = R(0, 350); ms = 1800; frames = [{ transform: T(0, 0, -60, 0), opacity: 1, easing: 'cubic-bezier(.2,1.5,.4,1)' }, { transform: T(x, y, 0, R(1, 1.5)), opacity: 1, offset: 0.4 }, { transform: T(x, y - 14, twist * 15, 1.2), opacity: 1, offset: 0.7 }, { transform: T(x, y + 30, twist * 40, 0), opacity: 0 }]; }
+      wrap.appendChild(el); el.animate(frames, { duration: ms * pace, delay: wait });
+    }
+    box().querySelector('.reels').animate(of([[{ transform: 'none' }, { transform: 'scale(1.09)' }, { transform: 'none' }], [{ transform: 'none' }, { transform: 'rotate(-3deg)' }, { transform: 'rotate(3deg)' }, { transform: 'none' }], [{ transform: 'none' }, { transform: 'translateY(-12px)' }, { transform: 'none' }], [{ transform: 'none' }, { transform: 'translateX(-7px)' }, { transform: 'translateX(7px)' }, { transform: 'none' }]]), { duration: R(260, 420), iterations: 4, easing: 'ease-in-out' });
+    setTimeout(() => wrap.remove(), 3400);
+  }
   function landed(m, e) {
     spinning = false; box().querySelector('button').disabled = false; const same = e[0] === e[1] && e[1] === e[2], pair = e[0] === e[1] || e[1] === e[2] || e[0] === e[2];
-    if (m !== mode) return; if (same) { if (!m.won) keep('jackpots', ++wins); box().classList.add('won'); if (navigator.vibrate && !box().hidden) navigator.vibrate([40, 40, 80]); }
+    if (m !== mode) return; if (same) { keep('jackpots', ++wins); box().classList.add('won'); if (!box().hidden) try { cheer(m.kinds[e[0]]); } catch (x) {} if (navigator.vibrate && !box().hidden) navigator.vibrate([40, 40, 80]); }
     said(same ? (m.won ? m.won(m.kinds[e[0]]) : 'JACKPOT!' + (wins > 1 ? ' That makes ' + wins : '')) : pair ? 'Two of a kind. So close' : ['Nothing this time', 'Try again', 'Not even close'][spins % 3]);
   }
   /** Puts the machine on the screen [where], or takes it away (null). On a loading screen it waits a moment first, so that a quick load does not make it flash by. */
-  return { FUN, show(where, m = FUN, wait = 250) {
+  return { FUN, cheer, get way() { return lastWay; }, show(where, m = FUN, wait = 250) {
     if (!where) { clearTimeout(timer); timer = 0; box().hidden = true; return; }
     if (box().parentNode !== where) where.appendChild(box()); if (mode !== m && !(spinning && m === FUN && !mode.won)) { if (mode && spinning) { spinning = false; for (const r of box().querySelectorAll('i')) for (const a of r.getAnimations()) a.cancel(); box().querySelector('button').disabled = false; } build(m); }
     if (box().hidden && !timer) { if (spinning || !wait) box().hidden = false; else timer = setTimeout(() => { timer = 0; box().hidden = false; }, wait); }
