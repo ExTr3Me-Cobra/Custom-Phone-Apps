@@ -792,7 +792,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 219;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 220;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2483,7 +2483,7 @@ const slots = (() => {
   function cheer(kind) {
     const old = box().querySelector('.yay'); if (old) old.remove(); const R = (a, b) => a + Math.random() * (b - a), of = list => list[Math.floor(Math.random() * list.length)];
     let way = Math.floor(Math.random() * 5); if (way >= last && last >= 0) way++; last = way; const at = box().getBoundingClientRect(), wrap = document.createElement('div'), paint = of(PAINT), power = R(0.8, 1.25), pace = R(0.85, 1.2), twist = Math.random() < 0.5 ? -1 : 1, icon = `url(${signOf(kind)})`;
-    if (me() === 'puffy') { const big = document.createElement('b'), size = Math.min(innerWidth * 0.95, innerHeight * 0.75); lastWay = 'finger'; wrap.className = 'yay'; wrap.style.left = innerWidth / 2 + 'px'; wrap.style.top = innerHeight / 2 + 'px'; big.textContent = '\u{1F595}'; big.style.cssText = `width:${size}px;height:${size}px;left:${-size / 2}px;top:${-size / 2}px;font-size:${size * 0.85}px;line-height:${size}px;text-align:center`; box().appendChild(wrap); wrap.appendChild(big); big.animate([{ transform: 'scale(.2)', opacity: 1, easing: 'cubic-bezier(.2,1.6,.4,1)' }, { transform: 'none', opacity: 1, offset: 0.1 }, { transform: 'none', opacity: 1, offset: 0.8 }, { transform: 'none', opacity: 0 }], { duration: 2500 }); setTimeout(() => wrap.remove(), 2600); return; }
+    if (me() === 'puffy') { const big = document.createElement('b'), size = Math.min(innerWidth * 1.6, innerHeight); lastWay = 'finger'; wrap.className = 'yay'; wrap.style.left = innerWidth / 2 + 'px'; wrap.style.top = innerHeight / 2 + 'px'; big.textContent = '\u{1F595}'; big.style.cssText = `width:${size}px;height:${size}px;left:${-size / 2}px;top:${-size / 2}px;font-size:${size * 0.85}px;line-height:${size}px;text-align:center`; box().appendChild(wrap); wrap.appendChild(big); big.animate([{ transform: 'scale(.2)', opacity: 1, easing: 'cubic-bezier(.2,1.6,.4,1)' }, { transform: 'none', opacity: 1, offset: 0.1 }, { transform: 'none', opacity: 1, offset: 0.8 }, { transform: 'none', opacity: 0 }], { duration: 2500 }); setTimeout(() => wrap.remove(), 2600); return; }
     wrap.className = 'yay'; wrap.style.left = at.left + at.width / 2 + 'px'; wrap.style.top = at.top + at.height / 2 + 'px'; box().appendChild(wrap);
     const T = (x, y, turn, size) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${turn.toFixed(0)}deg) scale(${size.toFixed(2)})`, n = Math.round((plainly ? 16 : 38) * R(0.8, 1.15)) >> (way === 5 ? 1 : 0), shows = Array.from({ length: 3 + Math.floor(R(0, 3)) }, () => [R(-140, 140), R(-190, 60), of(paint)]);
     lastWay = ['burst', 'rain', 'fountain', 'fireworks', 'spiral', 'signs'][way];
