@@ -657,12 +657,26 @@
   <div class="top"><button class="plain" id="tapBack">Back</button><b id="tapCount" style="font-size:18px;color:#9fb5a8"></b></div>
   <h1>Audio Sync Test</h1>
   <div style="line-height:1.4"><b>This is the single most important screen you'll ever see.</b></div>
-  <div class="dim" style="margin-top:8px;line-height:1.4">This determines how your presses sync to the song you're hearing. This needs to occasionally be resynced if you feel things aren't lining up. This test also needs to be redone if you change audio outputs: phone speaker vs ear buds vs headphones etc. All of those devices have different audio latency.</div>
-  <div style="margin-top:12px;line-height:1.4">Whenever you are ready, tap 20 times in a row in sync to the audio clicking.</div>
-  <button id="tapPad" style="flex:0 1 38vh;min-height:150px;margin:16px 0;font-size:22px">Start</button>
-  <div class="dim" id="tapNote" style="line-height:1.4"></div>
-  <button id="tapDone" hidden>Continue</button>
-  <button class="line" id="tapAgain" hidden>Do the test again</button>
+  <div id="ballWay" style="display:flex;flex-direction:column;flex:1 1 auto;min-height:0">
+    <div class="dim" style="margin-top:6px;line-height:1.35">Wear what you play with. Phone speaker, earbuds and headphones each need their own.</div>
+    <div id="ballAsk" style="margin-top:10px;line-height:1.35;font-size:18px;font-weight:600"></div>
+    <canvas id="ballC" style="position:static;display:block;width:100%;height:auto;flex-shrink:1;flex:1 1 200px;min-height:150px;max-height:340px;margin:10px 0;border-radius:16px;background:#0a0f0c;border:1px solid #2c4034;touch-action:none"></canvas>
+    <div id="ballSet">
+      <input type="range" id="ballR" step="1" aria-label="When the ball hits" style="width:100%;height:44px;margin:0">
+      <div style="display:flex;gap:10px"><button class="line" id="ballLess" style="flex:1;min-width:0;padding-left:6px;padding-right:6px">◀ Ball sooner</button><button class="line" id="ballMore" style="flex:1;min-width:0;padding-left:6px;padding-right:6px">Ball later ▶</button></div>
+    </div>
+    <button id="ballYes"></button>
+    <button class="line" id="ballNo"></button>
+    <div class="dim" id="ballNote" style="line-height:1.35;min-height:1.35em"></div>
+    <button class="plain" id="ballTaps" style="align-self:center;color:#9fb5a8;font-size:14px">Tap to clicks instead</button>
+  </div>
+  <div id="clickWay" style="display:flex;flex-direction:column">
+    <div style="margin-top:12px;line-height:1.4">Whenever you are ready, tap 20 times in a row in sync to the audio clicking.</div>
+    <button id="tapPad" style="flex:0 1 38vh;min-height:150px;margin:16px 0;font-size:22px">Start</button>
+    <div class="dim" id="tapNote" style="line-height:1.4"></div>
+    <button id="tapDone" hidden>Continue</button>
+    <button class="line" id="tapAgain" hidden>Do the test again</button>
+  </div>
 </div>
 
 <div id="game" class="screen">
@@ -877,7 +891,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 240;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 241;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -6682,19 +6696,15 @@ $('duck').checked = prefs.duck; $('duck').onchange = ev => { prefs.duck = ev.tar
 const CLICK_MS = 600, TEST_TAPS = 20, WARM_TAPS = 4;      // the first few only find the beat and are not counted
 let test = null;
 function tapStop() { if (!test) return; clearInterval(test.timer); test.nodes.forEach(o => { try { o.stop(); } catch (e) {} }); }
-/** Starts the clicks. They loop for as long as the test is open; counting starts with the first tap. */
-function tapClicks() {
+const clickSound = (at, n) => { const o = ctx.createOscillator(), v = ctx.createGain(); o.frequency.value = n % 4 === 0 ? 1500 : 1000; v.gain.setValueAtTime(0, 0); v.gain.setValueAtTime(0.6, at); v.gain.exponentialRampToValueAtTime(0.001, at + 0.09); o.connect(v); v.connect(ctx.destination); o.start(at); o.stop(at + 0.1); return [o]; };
+/** Starts the clicks (or another sound, [every] so many ms). They loop for as long as the test is open; counting starts with the first tap. */
+function tapClicks(every = CLICK_MS, sound = clickSound) {
   const mine = test = { first: ctx.currentTime + 0.8, next: 0, taps: [], nodes: [], timer: 0 };
   // A hum too quiet to hear keeps Bluetooth earbuds awake, so they do not swallow the short clicks.
   const hum = ctx.createOscillator(), low = ctx.createGain(); hum.frequency.value = 80; low.gain.value = 0.002;
   hum.connect(low); low.connect(ctx.destination); hum.start(); mine.nodes.push(hum);
   const more = () => { lagRead();            // keeps the next second of clicks lined up, for as long as the test runs
-    while (mine.first + mine.next * CLICK_MS / 1000 < ctx.currentTime + 1.2) {
-      const o = ctx.createOscillator(), v = ctx.createGain(), at = mine.first + mine.next * CLICK_MS / 1000;
-      o.frequency.value = mine.next % 4 === 0 ? 1500 : 1000; v.gain.setValueAtTime(0, 0); v.gain.setValueAtTime(0.6, at); v.gain.exponentialRampToValueAtTime(0.001, at + 0.09);
-      o.connect(v); v.connect(ctx.destination); o.start(at); o.stop(at + 0.1);
-      mine.nodes.push(o); if (mine.nodes.length > 12) mine.nodes.splice(1, 1); mine.next++;
-    }
+    while (mine.first + mine.next * every / 1000 < ctx.currentTime + 1.2) { mine.nodes.push(...sound(mine.first + mine.next * every / 1000, mine.next)); while (mine.nodes.length > 12) mine.nodes.splice(1, 1); mine.next++; }
   };
   more(); mine.timer = setInterval(more, 250);
   $('tapPad').textContent = 'Tap on every click'; $('tapNote').textContent = tapWhy;
@@ -6702,7 +6712,10 @@ function tapClicks() {
 let tapFirst = false;       // the test that opens with the app, as against the one in Settings
 let tapTour = false;        // the one that is part of the tutorial
 let tapTurn = 0;
-function tapIntro() {
+let byTaps = false;         // the older way: tapping along to clicks
+function tapIntro() { byTaps = false; ballIntro(); }
+function clicksIntro() {
+  byTaps = true; $('ballWay').style.display = 'none'; $('clickWay').style.display = 'flex';
   tapStop(); test = null; show('tap'); $('tapPad').disabled = false; $('tapAgain').hidden = true; $('tapDone').hidden = true;
   $('tapBack').textContent = tapFirst ? 'Skip' : 'Back'; $('tapBack').style.visibility = tapTour && !localStorage.tutorialDone ? 'hidden' : '';
   $('tapCount').textContent = '0/' + TEST_TAPS; $('tapCount').style.color = '#9fb5a8';
@@ -6717,7 +6730,7 @@ function tapIntro() {
  */
 function tapWake() {
   if (!ctx || !$('tap').classList.contains('on') || test || $('tapPad').disabled) return;
-  const turn = tapTurn, go = () => { if (turn === tapTurn && !test && ctx.state === 'running' && $('tap').classList.contains('on') && !$('tapPad').disabled) tapClicks(); };
+  const turn = tapTurn, go = () => { if (turn === tapTurn && !test && ctx.state === 'running' && $('tap').classList.contains('on') && !$('tapPad').disabled) { if (byTaps) tapClicks(); else ballGo(); } };
   Promise.resolve(ctx.resume()).then(go, () => {}); setTimeout(go, 250);
 }
 for (const k of ['pointerup', 'touchend', 'click']) addEventListener(k, () => { if (ctx && ctx.state !== 'running' && !play) Promise.resolve(ctx.resume()).catch(() => {}); tapWake(); }, true);
@@ -6755,7 +6768,7 @@ addEventListener('pointerup', () => {
 }, true);
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => { if (sessionStorage.tested && localStorage.testedAt) setTimeout(deviceCheck, 1500); });
 const tapLeave = () => { tapWhy = ''; tapStop(); test = null; tapTurn++; if (tapFirst) { tapFirst = false; sessionStorage.tested = '1'; const tour = tapTour; tapTour = false; if (tour) showLesson(0); else if (localStorage.tutorialDone) showHome(); else tutorialStart(); } else $('openSettings').onclick(); };
-$('tapTest').onclick = () => { tapFirst = tapTour = false; tapIntro(); }; $('tapAgain').onclick = tapIntro;
+$('tapTest').onclick = () => { tapFirst = tapTour = false; tapIntro(); }; $('tapAgain').onclick = clicksIntro;
 $('tapBack').onclick = () => { if (tapTour && !localStorage.tutorialDone) return; tapLeave(); }; $('tapDone').onclick = tapLeave;
 $('tapPad').onpointerdown = ev => {
   ev.preventDefault();
@@ -6764,6 +6777,70 @@ $('tapPad').onpointerdown = ev => {
   lagRead(); test.taps.push((ctx.currentTime - test.first) * 1000 - lagOf(ev));
   $('tapCount').textContent = test.taps.length + '/' + TEST_TAPS;
   if (test.taps.length >= TEST_TAPS) tapResult();
+};
+// The ball: it bounces on a line and a drum sounds. The player moves the ball until both come at the same moment. No tapping, no rhythm needed.
+// One tends to stop a little early, on the side one comes from. So it is done twice, once from each side, and the middle is taken; when the two are far
+// apart there is a third. Where the knob stands says nothing: every try starts somewhere else. With a timing from before there is only one question: does it still match?
+const BALL_MS = 900, BALL_NEAR = 45;
+const thud = at => { const o = ctx.createOscillator(), v = ctx.createGain(), n = ctx.createOscillator(), w = ctx.createGain();      // a hard edge and a low body
+  o.frequency.setValueAtTime(260, at); o.frequency.exponentialRampToValueAtTime(70, at + 0.09); v.gain.setValueAtTime(0, 0); v.gain.setValueAtTime(0.8, at); v.gain.exponentialRampToValueAtTime(0.001, at + 0.16); o.connect(v); v.connect(ctx.destination); o.start(at); o.stop(at + 0.17);
+  n.type = 'square'; n.frequency.value = 1700; w.gain.setValueAtTime(0, 0); w.gain.setValueAtTime(0.25, at); w.gain.exponentialRampToValueAtTime(0.001, at + 0.03); n.connect(w); w.connect(ctx.destination); n.start(at); n.stop(at + 0.04); return [o, n]; };
+let ballStage = '';      // 'check', 'set' or 'done'
+const ball = { o: 0, tries: [], side: 1, known: 0, frame: 16, moved: false };
+const ballClamp = v => Math.max(-300, Math.min(400, v));
+function ballIntro() {
+  tapStop(); test = null; show('tap'); $('ballWay').style.display = 'flex'; $('clickWay').style.display = 'none'; $('tapPad').disabled = false; $('tapCount').style.color = '#9fb5a8';
+  $('tapBack').textContent = tapFirst ? 'Skip' : 'Back'; $('tapBack').style.visibility = tapTour && !localStorage.tutorialDone ? 'hidden' : '';
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (tapFirst && localStorage.testedAt && !tapWhy) { ballStage = 'check'; ball.o = prefs.offset; ballShow(); } else ballStart();
+  ++tapTurn; ballDraw(); tapWake();
+}
+/** From the start: the first of the tries. */
+function ballStart(note) { ball.tries = []; ball.side = Math.random() < 0.5 ? -1 : 1; ballTry(localStorage.testedAt ? prefs.offset : 0, note); }
+/** The next try, starting well off [near], on the other side of it than the last. */
+function ballTry(near, note) {
+  ballStage = 'set'; ball.moved = false; ball.side = -ball.side; const o = ball.o = ballClamp(Math.round(near + ball.side * (150 + Math.random() * 70))), low = Math.round(Math.max(-400, near - 330 - Math.random() * 100));
+  $('ballR').min = low; $('ballR').max = low + 760; $('ballR').value = o; ballShow(note);
+}
+function ballShow(note) {
+  const n = ball.tries.length, set = ballStage === 'set', on = !!test;
+  $('tapCount').textContent = set ? (n < 2 ? n + 1 + ' of 2' : 'One more') : ''; $('ballSet').style.display = set ? '' : 'none'; $('ballTaps').style.display = set ? '' : 'none';
+  $('ballAsk').textContent = !on ? 'Tap anywhere to start the sound' : ballStage === 'check' ? 'Does the drum hit exactly when the ball lands?' : set ? (n ? 'Once more. Line them up again.' : 'Move the slider until the drum hits exactly when the ball lands.') : "You're all set";
+  $('ballYes').textContent = ballStage === 'check' ? 'Yes, it matches' : set ? 'They match' : 'Continue'; $('ballYes').disabled = !on || (set && !ball.moved);
+  $('ballNo').textContent = ballStage === 'check' ? 'No, set it again' : 'Do it again'; $('ballNo').style.display = set ? 'none' : '';
+  $('ballNote').textContent = note || (set && !n ? tapWhy : '');
+}
+function ballGo() { ballClock(); tapClicks(BALL_MS, thud); ball.first = 0; ballShow($('ballNote').textContent); }
+/** How late the phone says its sound is, as the game takes it, without jumps. */
+function ballClock() { const m = lagMiddle(performance.now() - 2000), v = m != null ? m : told() != null ? told() : lagBase(); ball.known += Math.abs(v - ball.known) > 60 ? v - ball.known : (v - ball.known) * 0.05; return m; }
+/** Where the ball is: ms since it last landed. It is worked out for the moment the picture is really on the screen, about two frames on. */
+const ballAt = () => { const t = (soundClock() - test.first) * 1000 - ball.known - ball.o + 2 * ball.frame; return ((t % BALL_MS) + BALL_MS) % BALL_MS; };
+function ballDraw() {
+  const turn = tapTurn, c = $('ballC'), k = c.getContext('2d'); let last = 0;
+  const paint = now => {
+    if (turn !== tapTurn || byTaps || !$('tap').classList.contains('on')) return; requestAnimationFrame(paint);
+    if (last && now - last < 40) ball.frame += (now - last - ball.frame) * 0.05; last = now;
+    const w = c.clientWidth, h = c.clientHeight, d = Math.min(3, devicePixelRatio || 1); if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); }
+    k.setTransform(d, 0, 0, d, 0, 0); k.clearRect(0, 0, w, h);
+    const r = Math.min(24, h * 0.11), floor = h - 26, t = test ? (lagRead(), ballAt()) : BALL_MS / 2, u = t / BALL_MS, up = 4 * u * (1 - u) * (floor - 2 * r - 12), hit = test && t < 130 ? 1 - t / 130 : 0;
+    if (test) { const m = ballClock(); if (ballStage === 'check' && m != null && outs().length) { const x = outFind(m); if (x) ball.o = x.o; else ballStart('This looks like a new speaker or pair of earbuds.'); } }
+    k.fillStyle = hit ? '#eafff1' : '#2ee66b'; k.fillRect(16, floor, w - 32, 5); if (hit) { k.fillStyle = 'rgba(46,230,107,' + 0.45 * hit + ')'; k.fillRect(16, floor - 10, w - 32, 25); }
+    const near = Math.min(t, BALL_MS - t), flat = near < 45 ? 1 - 0.28 * (1 - near / 45) : 1; k.fillStyle = '#ffd23c'; k.beginPath(); k.ellipse(w / 2, floor - up - r * flat, r / flat, r * flat, 0, 0, 7); k.fill();
+  };
+  requestAnimationFrame(paint);
+}
+const ballMove = v => { if (ballStage !== 'set') return; const R = $('ballR'); ball.o = Math.max(+R.min, Math.min(+R.max, v)); R.value = ball.o; if (!ball.moved) { ball.moved = true; $('ballYes').disabled = !test; } };
+$('ballR').oninput = ev => ballMove(+ev.target.value); $('ballLess').onclick = () => ballMove(ball.o - 8); $('ballMore').onclick = () => ballMove(ball.o + 8);
+$('ballTaps').onclick = clicksIntro; $('ballNo').onclick = () => ballStart();
+$('ballYes').onclick = () => {
+  if (!test || $('ballYes').disabled) return; if (ballStage === 'done') return tapLeave(); const says = lagMiddle(0);
+  if (ballStage === 'check') { localStorage.testedAt = Date.now(); outKeep(says, ball.o); return tapLeave(); }
+  ball.tries.push(ball.o + ball.known); const all = ball.tries.slice().sort((a, b) => a - b), now = v => v - ball.known;
+  if (all.length === 1) return ballTry(now(all[0]));
+  let a = all[0], b = all[1]; if (all.length > 2 && all[2] - b < b - a) { a = b; b = all[2]; }      // of three, the two that agree best
+  if (b - a > BALL_NEAR && all.length < 3) return ballTry(now((a + b) / 2), 'Those two were a bit apart, so one more to be sure.');
+  const o = ballClamp(Math.round(now((a + b) / 2))), rough = b - a > 90; localStorage.testedAt = Date.now(); if (tapFirst) sessionStorage.tested = '1'; outKeep(says, o); ball.o = o; tapWhy = '';
+  ballStage = 'done'; ballShow(rough ? 'Your tries were far apart. If the ball and the drum look off here, do it again.' : 'Watch it for a moment. The drum should hit right as the ball lands.');
 };
 function tapResult() {
   tapStop();
