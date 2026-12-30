@@ -570,7 +570,7 @@
   <label>Thickness: <span id="barThickV"></span></label>
   <input type="range" id="barThick" min="1" max="24" step="1">
   <div id="barPrev"><i class="ln"></i><i class="ln"></i><i class="ln"></i><b style="left:26%;animation-delay:0s"></b><b style="left:51%;animation-delay:-.45s"></b><b style="left:1%;animation-delay:-1.8s"></b><b style="left:76%;animation-delay:-1.35s"></b><div class="fall"><div id="barShow"></div><s></s><s></s></div></div>
-  <div class="dim">For the gold bar and the purple bars. The gold bar comes at the same moment for everyone, as close to the middle of the song as it can, right on a beat or halfway between two. If you jerk your phone, a tile that is already there stays for you to tap. If you press both sides, the bar takes that tile's place and earns its points.</div>
+  <div class="dim">For the gold bar and the purple bars. The gold bar comes at the same moment for everyone, as close to the middle of the song as it can, right on a beat or halfway between two. Purple bars always come on a tile. If you jerk your phone, the tile under a bar stays for you to tap. If you press both sides, the bar takes that tile's place and earns its points.</div>
   </div>
   </div>
   <div class="set">
@@ -899,7 +899,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 254;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 255;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2034,8 +2034,11 @@ class Engine {
     this.goldOn(now); return true;
   }
   goldOn(now) {
-    this.goldState = 1; this.goldFrom = now; this.goldUntil = now + this.boostMs; const k = this.goldTile; if (!k) return;
-    this.goldTile = null; this.clock = now; k.state = HIT; k.at = now; this.resolved++; this.perfect++; this.life = Math.min(100, this.life + 4 * this.heal); this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+    this.goldState = 1; this.goldFrom = now; this.goldUntil = now + this.boostMs; const k = this.goldTile; this.goldTile = null; if (k) this.stood(k, now);
+  }
+  /** A bar was caught that stood in for this tile: it earns what the tile would have, as a Perfect. */
+  stood(k, now) {
+    this.clock = now; k.state = HIT; k.at = now; this.resolved++; this.perfect++; this.life = Math.min(100, this.life + 4 * this.heal); this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
     this.add(this.streakPoints(100)); this.clean(now, true); this.sparks.push([k.lane, 1]); this.lastJudge = 1; this.lastJudgeAt = now;
   }
   /** When the gold bar comes. Where a single tap has its place at that very moment, and it is caught at both ends (goldStands), the bar takes it over (goldTile): the tile is not on the board, and catching the bar earns what it would have, as a Perfect. A bar that goes by costs nothing, and its tile is not counted. */
@@ -2047,7 +2050,7 @@ class Engine {
   /** The same jerk at an attack's bar. Gives that bar, once, or null. */
   strike(now) {
     const s = this.strikes.find(s => s.state === 0 && Math.abs(now - s.t) <= this.strikeWithin); if (!s) return null;
-    s.state = 1; s.at = now; return s;
+    s.state = 1; s.at = now; const k = s.tile; s.tile = null; if (k) this.stood(k, now); return s;
   }
   /** A press at the left (0) or right (1) end of a bar: as early or late as on Expert, whatever is played. Gives 0 for nothing there, 1 for one end, 2 for both at the same time. */
   side(which, lane, now) {
@@ -2083,7 +2086,7 @@ class Engine {
     this.grace = Math.min(150 * this.stretch, Math.max(30 * this.stretch, now - (this.drawn == null ? now : this.drawn))); this.drawn = now;
     this.clock = now;
     if (this.goldAt != null && this.goldState === 0 && now > this.goldAt + this.goldWithin) { this.goldState = 2; if (this.goldTile) { this.goldTile = null; this.real--; } }      // it went by
-    for (const s of this.strikes) if (s.state === 0 && now > s.t + this.strikeWithin) s.state = 2;
+    for (const s of this.strikes) if (s.state === 0 && now > s.t + this.strikeWithin) { s.state = 2; if (s.tile) { s.tile = null; this.real--; } }
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
@@ -2348,50 +2351,43 @@ function goldRoom(p, e = p.engine) {
   const at = e.goldAt; if (at == null) return; const stand = e.goldTile || standIn(e.tiles, at), n = e.tiles.length;
   e.tiles = e.tiles.filter(k => k.hold || k === stand || !goldShut(p, k, at)); e.real -= n - e.tiles.length;
 }
-/** The gold bar and the purple ones are never level with a key. BAR_HALF: half of their usual thickness, with a hair of air. BAR_WISH: with room for the sign on a purple bar too. */
-const BAR_HALF = 7.5, BAR_WISH = 24, barHalf = () => prefs.barThick / 2 + 1.5, PAD_REST = 130;
-const nearSpot = (spots, at, most = 1e9) => { let best = null, least = most; for (const s of spots) { const far = Math.abs(s.t - at) + s.off; if (far < least) { least = far; best = s; } } return best; };
+/** BAR_HALF: half of a bar's usual thickness, with a hair of air. PAD_REST: how long both thumbs need before and after one. */
+const BAR_HALF = 7.5, barHalf = () => prefs.barThick / 2 + 1.5, PAD_REST = 130;
 const barPx = p => H * p.line / p.approach, keyHalf = (p, t) => Math.min(H * 0.12, W / LANES * 1.2) * (t && t.ex ? KEY_SIZE.EXTREME : p.keySize) / 2;
 /** How far a bar at this time is from the nearest key above or below it, in pixels: below nothing where it would cross one. */
 const barRoom = (p, at, over) => { const px = barPx(p); let room = 1e4; for (const t of p.engine.tiles) { if (t.t - at > 4000) break; if (t === over) continue; room = Math.min(room, Math.max(t.t - at, at - t.t - t.hold) * px - keyHalf(p, t)); } return room; };
-/** Every moment of the song a bar could have to itself: { t, room, off }. On a beat where that is free, else on half or a quarter of one, else in the middle between two keys ([off]: how much less welcome that is, in ms). */
+/** The single taps a purple bar may come level with: { t, rank }. The same rules as for the gold bar, but it is always at a tile. [rank] 0: on a beat or halfway between two, with nothing too close. 1: elsewhere, with nothing too close. 2 and 3: the same, but one or two single taps beside it would be left out. */
 function barSpots(p) {
-  const ts = p.engine.tiles, px = barPx(p), half = keyHalf(p) / px, out = [], b = p.beats, last = ts[ts.length - 1].t; let from = ts[0].t + ts[0].hold + half, k = 0;
-  for (const t of ts) {
-    const a = from, z = t.t - half; from = Math.max(from, t.t + t.hold + half); if ((z - a) * px < 2 * 6) continue;
-    const put = (at, off) => { at = Math.round(at); const room = Math.min(at - a, z - at) * px; if (room >= BAR_HALF - 1.5 && !out.some((s, i) => i > out.length - 12 && Math.abs(s.t - at) < 40)) out.push({ t: at, room, off }); };
-    while (k > 0 && b[k] > a) k--; while (k + 1 < b.length && b[k + 1] < a) k++;
-    for (let i = k; i + 1 < b.length && b[i] < z; i++) for (let q = 0; q < 4; q++) { const at = b[i] + (b[i + 1] - b[i]) * q / 4; if (at > a && at < z) put(at, q ? q === 2 ? 300 : 700 : 0); }
-    put((a + z) / 2, 1200);
+  const all = p.engine.tiles, B = p.beats, out = [], most = Math.max(0, ...all.map(k => k.hold)) + 1500; let i = 0, a = 0, z = 0;
+  for (const k of all) {
+    while (all[a].t < k.t - most) a++; while (z < all.length && all[z].t < k.t + 1500) z++; const ts = all.slice(a, z);
+    if (standIn(ts, k.t) !== k) continue; let shut = 0; for (const o of ts) { if (o !== k && goldShut(p, o, k.t)) shut += o.hold ? 100 : 1; } if (shut > 2) continue;
+    while (i + 1 < B.length && B[i + 1] <= k.t) i++; const on = i + 1 < B.length && [B[i], (B[i] + B[i + 1]) / 2, B[i + 1]].some(b => Math.abs(b - k.t) <= 45); out.push({ t: k.t, rank: (on ? 0 : 1) + (shut ? 2 : 0) });
   }
-  return out.filter(s => s.t < last).sort((a, b) => a.t - b.t);
+  return out;
 }
-/** Just before the song starts, on this phone's own screen and with its own settings: every purple bar that would still touch a key moves to the nearest free place. With tiles
- *  at its ends a bar needs as much room as they do, and time for both thumbs; where a song has no such place, the few taps in the way are left out. */
-function settleBars(p) {
-  const e = p.engine, bars = [...e.strikes]; if (!p.show) goldRoom(p);      // (a run that is shown has the tiles it had)
-  if (e.goldAt != null) e.goldThick = barThick(p, e.goldAt, standIn(e.tiles, e.goldAt)); e.sides = prefs.sides; if (!bars.length || !e.tiles.length) return;
-  const pad = Math.min(H * 0.12, W / LANES * 1.2) * KEY_SIZE.EXPERT / 2, rest = e.sides ? (PAD_REST * (p.rate || 1)) * barPx(p) - keyHalf(p) : 0, need = Math.max(BAR_HALF - 1.5, e.sides ? Math.max(pad + 2, rest) : 0), wish = Math.max(need, barHalf());
-  const all = barSpots(p), done = e.goldAt == null ? [] : [{ t: e.goldAt }], apart = t => done.every(o => Math.abs(o.t - t) >= 1400), last = e.tiles[e.tiles.length - 1].t;
-  for (const bar of bars) {
-    let at = bar.t;
-    if (barRoom(p, at) < wish || !apart(at)) {
-      const free = all.filter(s => apart(s.t) && s.t < last * 0.9), s = nearSpot(free.filter(s => s.room >= wish), at, 6000) || nearSpot(free.filter(s => s.room >= need), at, e.sides ? 9000 : 1e9);
-      if (s) at = s.t; else at = clearSpot(p, at, need, apart);
-    }
-    bar.t = at; done.push(bar);
+/** Every purple bar and the tile it is level with: single taps too close to it are left out, and for those who press both ends the bar takes the tile's place (strike pays for it). */
+function strikeRoom(p, e = p.engine) {
+  for (const s of e.strikes) {
+    const k = standIn(e.tiles, s.t), n = e.tiles.length; s.tile = null; s.over = k; e.tiles = e.tiles.filter(o => o.hold || o === k || !goldShut(p, o, s.t)); e.real -= n - e.tiles.length;
+    if (k && e.goldStands) { s.tile = k; s.over = null; e.tiles = e.tiles.filter(o => o !== k); }
   }
-  e.strikes.sort((a, b) => a.t - b.t);
-  for (const s of e.strikes) s.thick = barThick(p, s.t); if (e.goldAt != null) e.goldThick = barThick(p, e.goldAt);
+}
+/** Just before the song starts: room for the gold bar and the purple ones. A purple bar that is not at a tile (from a phone on an older version) goes to the nearest one it may have. */
+function settleBars(p) {
+  const e = p.engine; e.sides = prefs.sides; if (!p.show) goldRoom(p);      // (a run that is shown has the tiles it had)
+  if (e.strikes.length && e.tiles.length) {
+    const all = barSpots(p), done = e.goldAt == null ? [] : [e.goldAt];
+    for (const bar of e.strikes) {
+      if (!all.some(s => Math.abs(s.t - bar.t) < 2)) { const s = all.filter(s => done.every(o => Math.abs(o - s.t) >= 1400)).sort((a, b) => a.rank * 3000 + Math.abs(a.t - bar.t) - b.rank * 3000 - Math.abs(b.t - bar.t))[0]; if (s) bar.t = s.t; }
+      done.push(bar.t);
+    }
+    e.strikes.sort((a, b) => a.t - b.t); strikeRoom(p);
+  }
+  for (const s of e.strikes) s.thick = barThick(p, s.t, s.over); if (e.goldAt != null) e.goldThick = barThick(p, e.goldAt, standIn(e.tiles, e.goldAt));
 }
 /** As thick as Settings say, or thinner where the keys around it are closer than that. */
 const barThick = (p, t, over) => Math.max(1, Math.min(prefs.barThick, Math.floor(2 * barRoom(p, t, over) - 1)));
-/** Makes room for a bar near [at] where a song has none: on the beat with the fewest single taps in the way, never on a hold or a slide. Those taps are left out. */
-function clearSpot(p, at, need, apart) {
-  const e = p.engine, px = barPx(p), hits = t => e.tiles.filter(k => Math.max(k.t - t, t - k.t - k.hold) * px - keyHalf(p) < need), on = p.beats.length ? p.beats : [at];
-  let best = null, least = 1e9; for (const reach of [8000, 1e9]) { for (const b of on) { if (Math.abs(b - at) > reach || b < e.tiles[0].t + 1000 || b > e.tiles[e.tiles.length - 1].t * 0.9 || !apart(b)) continue; const h = hits(b); if (h.some(k => k.hold)) continue; const cost = h.length * 3000 + Math.abs(b - at); if (cost < least) { least = cost; best = Math.round(b); } } if (best != null) break; }
-  if (best == null) return at; const out = new Set(hits(best)); e.tiles = e.tiles.filter(k => !out.has(k)); e.real = e.tiles.length + (e.goldTile ? 1 : 0); return best;
-}
 /** The times around a bar where an attack may put no key of its own: [half] is half of that key's height, in pixels. */
 const barAway = (p, half) => { const e = p.engine, px = barPx(p), ms = Math.max((half + (e.sides ? Math.min(H * 0.12, W / LANES * 1.2) * KEY_SIZE.EXPERT / 2 : Math.max(barHalf(), BAR_HALF)) + 2) / px, e.sides ? PAD_REST * (p.rate || 1) : 0), bars = [...(e.goldAt == null ? [] : [e.goldAt]), ...e.strikes.map(s => s.t)];
   return (from, to = from) => bars.some(b => b > from - ms && b < to + ms); };
@@ -5169,7 +5165,7 @@ function botStep(bot, now) {
 /** Puts a bot in the other player's place: it says what another phone would say, and hears what this one sends. */
 function botJoin(p, d, notes) {
   const bot = botMake(d.bot, notes, p.keySize, p.engine.goldAt, d.deal || [], p.rate, p.diff === 'EXTREME'), stats = () => duelStats({ engine: bot.e });
-  goldRoom(p, bot.e); bot.climb = p.climb; bot.e.heal = p.engine.heal; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
+  goldRoom(p, bot.e); strikeRoom(p, bot.e); bot.climb = p.climb; bot.e.heal = p.engine.heal; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0; let done = false, told = 0;
   const hear = m => { if (m.loaded) setTimeout(() => duelGot({ loaded: 1, ...KNOWS }), 200);
     if (m.atk === 'roulette') return void setTimeout(() => { if (!d.ended && play === p && SLICES.includes(m.pick)) hear({ atk: m.pick }); }, WHEEL + WHEEL_REST);
     if (m.pot) bot.pot = { n: m.pot, last: Date.now() + 520, from: Date.now() + 520 + bot.B.see * (0.6 + 0.8 * Math.random()), done: 0 };
@@ -5285,11 +5281,11 @@ const ATK_MOST = 20, attacksFor = end => Math.min(ATK_MOST, 4 + Math.max(0, Math
  *  (unless [arms] were picked for the match: then both get the same of those, still at moments of their own), within the first four fifths of the song and on its beats. No two bars of either player come at the same time. */
 function battleDeal(p, gold, arms = [], many = 0, players = 2) {
   const ts = p.engine.tiles, end = ts[ts.length - 1].t, lo = Math.max(ts[0].t, 2500) + 2500, hi = end * 0.8; if (hi - lo < 5000) return Array.from({ length: players }, () => []);
-  const spots = barSpots(p).filter(s => s.t >= lo && s.t <= hi);      // never level with a key, and where the song has it, with room for the sign as well
+  const spots = barSpots(p).filter(s => s.t >= lo && s.t <= hi);      // always level with a single tap
   const mix = a => { for (let k = a.length - 1; k > 0; k--) { const r = Math.floor(Math.random() * (k + 1)); [a[k], a[r]] = [a[r], a[k]]; } return a; };
   const deck = n => { const out = []; while (out.length < n) out.push(...mix(arms.length ? [...arms] : Object.keys(ATTACKS))); return out.slice(0, n); };
   for (let count = Number.isInteger(many) && many > 0 ? Math.min(ATK_MOST, many) : attacksFor(end); count > 0; count--)
-   for (const [need, least] of [[BAR_WISH, 0.5], [barHalf(), 0.5], [BAR_HALF, 0.1], [BAR_HALF - 1.5, 0.1]]) { const free = spots.filter(s => s.room >= need), beat = free.filter(s => !s.off), on = (beat.length > 40 ? beat : free).map(s => s.t);
+   for (const [rank, least] of [[0, 0.5], [1, 0.2], [2, 0.2], [3, 0.1]]) { const on = spots.filter(s => s.rank <= rank).map(s => s.t);
     for (let ease = 1; ease > least; ease *= 0.75)      // short of room, they may come closer together, but never so close that one jerk could catch two
       for (let go = 0; go < 30; go++) {
         const times = Array.from({ length: players }, () => []), own = Math.max(1400, 6000 * ease), other = Math.max(1400, 3000 * ease), clear = Math.max(1400, 5000 * ease); let ok = true;
@@ -5310,8 +5306,8 @@ const usesOf = (kind, n) => Array.from({ length: ATTACKS[kind].uses || 1 }, (_, 
 const dealt = d => d.deal ? { bars: d.deal.map(s => [s.t, s.kind]) } : {};
 /** This player jerked the phone: if an attack's bar is at the line, the attack is theirs, and waits in a bubble at the right until it is used. */
 function battleStrike(p, now) {
-  const d = p.duel; if (!d || !d.battle || !d.live || d.them.state !== 'playing') return false;
-  const s = p.engine.strike(now); if (!s) return false;
+  const d = p.duel, use = d && d.battle && d.live && d.them.state === 'playing'; if (!use && !p.engine.strikes.some(s => s.tile)) return false;
+  const s = p.engine.strike(now); if (!s || !use) return !!s;      // (nobody left to attack: it still earns its tile's points)
   (p.stock || (p.stock = [])).push(...usesOf(s.kind, p.engine.strikes.indexOf(s)));
   p.earned = { kind: s.kind, at: performance.now() };
   return true;
@@ -5534,15 +5530,16 @@ function drawEnds(bar, y, now, open, [light, dark, mid], clock) {
 }
 /** The bars that carry an attack, on the board: violet, crackling, with the attack's sign in the middle. */
 function drawStrikes(p, now, hitY, pxPerMs, clock) {
-  const e = p.engine, open = openOf(p, now); if (!p.duel || !p.duel.live) return;
+  const e = p.engine, open = openOf(p, now); if (!p.duel) return;
   for (const s of e.strikes) {
+    if (!p.duel.live && !s.tile) continue;
     const y = hitY - (s.t - now) * pxPerMs; if (s.state === 1 || y < -40 || y > H + 60) continue;
     const fade = s.state === 2 ? Math.max(0, 1 - (now - s.t - e.strikeWithin) / 300) : 1; if (!fade) continue;
     const haze = g.createLinearGradient(0, y - 110, 0, y); haze.addColorStop(0, 'rgba(170,60,255,0)'); haze.addColorStop(1, 'rgba(170,60,255,.36)');
     g.globalAlpha = fade; g.fillStyle = haze; g.fillRect(0, y - 110, W, 110);
     g.shadowColor = ATK_COLOR; g.shadowBlur = glowOf(18); const bar = g.createLinearGradient(0, 0, W, 0), sh = clock * 0.0014 % 1;
     bar.addColorStop(0, '#6a1fb0'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#a63df0'); bar.addColorStop(sh, '#f6e0ff'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#a63df0'); bar.addColorStop(1, '#6a1fb0');
-    const thick = s.thick || 12, air = Math.max(6, barRoom(p, s.t)), sign = Math.max(11, Math.min(21, air)); g.fillStyle = bar; g.fillRect(0, y - thick / 2, W, thick); g.shadowBlur = 0;
+    const thick = s.thick || 12, air = Math.max(6, barRoom(p, s.t, s.over)), sign = Math.max(11, Math.min(21, air)); g.fillStyle = bar; g.fillRect(0, y - thick / 2, W, thick); g.shadowBlur = 0;
     g.strokeStyle = 'rgba(240,215,255,.9)'; g.lineWidth = 1.6;      // sparks that jump along the bar, drawn afresh a dozen times a second
     for (let b = 0; b < 2; b++) { g.beginPath(); for (let k = 0; k <= 16; k++) { const x = W * k / 16, j = Math.sin(k * 12.9898 + b * 78.2 + Math.floor(clock / 80) * 37.7) * 43758.5453, up = (j - Math.floor(j) - 0.5) * Math.min(30, 2 * air); k ? g.lineTo(x, y + up) : g.moveTo(x, y + up); } g.stroke(); }
     if (e.sides) drawEnds(s, y, now, open, ['#f6e0ff', '#7a22c8', '#c46bff'], clock);
@@ -6312,7 +6309,7 @@ function partyMark(d, s, lead) { const on = d.seats.filter(o => o !== s && o.sta
 function partyBot(p, d, s, notes, late) {
   const bot = botMake(s.bot, notes, p.keySize, p.engine.goldAt, (late ? ((d.bars || [])[s.i] || []).map(k => ({ t: k[0], kind: armsOf([k[1]])[0] || spun(), state: 0, at: 0 })) : d.hands ? d.hands[s.i] : []), p.rate, p.diff === 'EXTREME'), stats = () => duelStats({ engine: bot.e }), line = [];
   bot.waits = {}; bot.aims = now => { if (bot.mark == null) bot.mark = Math.random() < BOT_LEAD; const o = partyMark(d, s, bot.mark); if (!o || now < (bot.waits[o.i] || -1e9)) return null; bot.mark = null; return o.i; };
-  goldRoom(p, bot.e); bot.climb = p.climb; bot.e.heal = p.engine.heal; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0, near = { seat: s.i, clock: () => matchNow(p), engine: bot.e, song: p.song, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }; let done = false, told = 0;
+  goldRoom(p, bot.e); strikeRoom(p, bot.e); bot.climb = p.climb; bot.e.heal = p.engine.heal; const last = p.engine.tiles[p.engine.tiles.length - 1], end = last ? last.t + last.hold + 500 : 0, near = { seat: s.i, clock: () => matchNow(p), engine: bot.e, song: p.song, keySize: p.keySize, line: p.line, approach: p.approach, beats: p.beats, rate: p.rate }; let done = false, told = 0;
   if (late) {      // taken over in the middle of the song: it goes on from what it had
     const e = bot.e, now = matchNow(p), q = s.quick || {}; for (const t of e.tiles) if (t.t < now + 60) { t.state = MISSED; t.at = -1e6; e.resolved++; } e.first = e.tiles.findIndex(t => t.state === PENDING); if (e.first < 0) e.first = e.tiles.length;
     Object.assign(e, { score: s.score, perfect: q.perfect || 0, great: q.great || 0, good: q.good || 0, missedTiles: q.missed || 0, wrongTaps: q.wrong || 0, maxCombo: q.streak || 0, life: q.life > 0 ? q.life : 60 });
