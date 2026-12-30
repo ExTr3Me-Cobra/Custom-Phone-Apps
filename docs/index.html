@@ -934,7 +934,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 280;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 281;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2484,13 +2484,14 @@ const COBRA_ART = 'M42.5 0.3C41.9 0.4 40.5 0.6 39.5 0.7C38.5 0.9 36.7 1.2 35.6 1
 const TOKEN = px => { const c = (d, f) => `<use href="#cobraArt" transform="translate(${d} ${d})" fill="${f}"/>`; return `<svg viewBox="0 0 200 200" width="${px}" height="${px}" style="flex:none" aria-hidden="true"><circle cx="100" cy="100" r="96" fill="#ffd23c" stroke="#7a4d00" stroke-width="7"/><circle cx="100" cy="100" r="80" fill="#d98f0c" stroke="#a86a00" stroke-width="4"/><g transform="translate(43 39) scale(1.180)" fill-rule="evenodd">${c(2.6, '#6b3f00')}${c(-1.6, '#fffbe0')}${c(0, '#ffd84f')}</g><path d="M22 74a82 82 0 0 1 44-49" fill="none" stroke="#fff6cf" stroke-width="9" stroke-linecap="round"/></svg>`; };
 { const d = document.createElement('div'); d.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><path id="cobraArt" fill-rule="evenodd" d="${COBRA_ART}"/></svg>`; document.body.appendChild(d.firstChild); }
 const tokenWord = n => n.toLocaleString() + (n === 1 ? ' Cobra Coin' : ' Cobra Coins');
-/** What a new best score earns: the first record anyone sets on that difficulty, passing someone, or taking 1st place where there are more than two players with a record, or only Cobra. */
+/** What a new best score earns: the first record anyone sets on that difficulty, passing someone or one's own best, or taking 1st place where there are more than two players with a record, or only Cobra. */
 async function tokenWin(p, old, score) {
   if (!bountiesOn() || isAcc(p.song) || !me()) return; const id = p.song.id, who = me();
   try { await Promise.race([tree().then(t => people(t)), new Promise(ok => setTimeout(ok, 5000))]); } catch (e) {}      // the newest scores of the others are looked up first; without a connection, those last read count
   if (me() !== who) return; const others = (((board[id] || {})[p.scoreKey]) || []).filter(o => o.who !== who), placeOf = x => 1 + others.filter(o => o.score >= x).length, was = old ? placeOf(old.score) : others.length + 1, now = placeOf(score), passed = others.filter(o => o.score < score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score); let n = 0, why = '';
   if (!old && !others.length) { n = TOKEN_PAY.first; why = 'First record on this one'; }
   else if (passed.length && now < was) { const top = now === 1 && (others.length >= 2 || others[0].who === BOSS); n = top ? TOKEN_PAY.top : TOKEN_PAY.pass; why = top ? 'You took 1st place' : 'You passed ' + shownName(passed[0].who, passed[0].name); }
+  else if (old && old.score > 0 && score > old.score) { n = TOKEN_PAY.pass; why = 'You beat your own best'; }
   if (!n) return; tokenOut.push({ who: me(), n, at: Date.now(), song: p.song.id, key: p.scoreKey, why }); keep('tokenOut', tokenOut); bountyBar(); sync(); diag('tokens', '+' + n + ' ' + p.scoreKey);
 tokenShows.push({ n, why, to: tokensNow() }); tokenNext();
 }
@@ -2565,7 +2566,7 @@ let unlocking = false;
 /** Pays for a bounty. What the player has is read from the library right before, so nothing is ever spent twice. */
 async function bountyUnlock(b, card) {
   if (unlocking || bountyIsOpen(b)) return;
-  if (tokensNow() < b.tokens) return askBox('Not enough Cobra Coins', 'This bounty takes ' + tokenWord(b.tokens) + ' and you have ' + tokensNow() + '. You get Cobra Coins for being the first to set a record, for passing someone, and most of all for taking 1st place.', 'OK');
+  if (tokensNow() < b.tokens) return askBox('Not enough Cobra Coins', 'This bounty takes ' + tokenWord(b.tokens) + ' and you have ' + tokensNow() + '. You get Cobra Coins for being the first to set a record, for passing someone or your own best, and most of all for taking 1st place.', 'OK');
   if (!(await askBox('Unlock this bounty?', 'It takes ' + tokenWord(b.tokens) + ' of your ' + tokensNow() + '. Then you can try to beat it as often as you like, until someone wins it.', 'Unlock', 'Cancel')) || unlocking) return;
   unlocking = true; let sorry = '';
   try {
@@ -5045,20 +5046,35 @@ function duelsShow() {
   keep('inSeen', seen); if (foldsOpen.has('duelOut')) outLooked(outNews());
   for (const b of document.querySelectorAll('#duels .fold')) { const open = foldsOpen.has(b.dataset.fold); b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); }
 }
-/** A list that was just opened below the middle of the screen: it glides up until its first invite is halfway up. A short list gets empty room under it, or there would be nothing to scroll. */
+/** Moves the 1v1 screen slowly to [to], unless a finger takes over. Empty room under the lists (duelRoom) lets it go there even where they end sooner; what is not needed for that is taken away after. */
+const foldFrom = {};      // where the screen stood when a list was opened
+let foldGlide = 0;
+function foldTo(to) {
+  const box = $('duels'), room = $('duelRoom'), from = box.scrollTop, at = performance.now(), turn = ++foldGlide, lack = y => Math.max(0, Math.ceil(room.offsetHeight + y + box.clientHeight - box.scrollHeight));
+  room.style.height = Math.max(room.offsetHeight, lack(Math.max(from, to))) + 'px';
+  const step = now => { if (turn !== foldGlide || !box.classList.contains('on')) return; const f = Math.max(0, Math.min(1, (now - at) / 650)); box.scrollTop = from + (to - from) * (f < .5 ? 4 * f * f * f : 1 - Math.pow(2 - 2 * f, 3) / 2); if (f < 1) requestAnimationFrame(step); else room.style.height = (to > 0 ? lack(to) : 0) + 'px'; };
+  requestAnimationFrame(step);
+}
+for (const k of ['touchstart', 'wheel']) $('duels').addEventListener(k, () => { foldGlide++; }, { passive: true });
+/** A list was opened: if it is below the middle of the screen, it comes up until its first invite is halfway. */
 function foldRise(list) {
-  const box = $('duels'), first = list.firstElementChild, view = box.getBoundingClientRect(); if (!first) return;
-  const by = first.getBoundingClientRect().top - (view.top + view.height / 2); if (by <= 0) return;
-  const to = box.scrollTop + by, room = $('duelRoom'); room.style.height = Math.max(0, Math.ceil(room.offsetHeight + to + box.clientHeight - box.scrollHeight)) + 'px'; box.scrollTo({ top: to, behavior: 'smooth' });
+  const box = $('duels'), first = list.firstElementChild, view = box.getBoundingClientRect(); if (!Object.keys(foldFrom).length) foldFrom.at = box.scrollTop; if (!first) return;
+  const by = first.getBoundingClientRect().top - (view.top + view.height / 2); if (by > 0) foldTo(box.scrollTop + by);
+}
+/** A list was shut: back to where the screen stood before any was opened. [tall]: how high the page was with it, so that nothing jumps. */
+function foldBack(top, tall) {
+  const box = $('duels'), room = $('duelRoom'); room.style.height = Math.max(0, room.offsetHeight + tall - box.scrollHeight) + 'px'; box.scrollTop = top;
+  if (foldsOpen.size) { const view = box.getBoundingClientRect(), first = $([...foldsOpen][0]).firstElementChild; return foldTo(Math.max(0, first ? top + first.getBoundingClientRect().top - view.top - view.height / 2 : top)); }      // the other list is still open: that one stays in the middle
+  foldTo(Math.min(top, ...Object.values(foldFrom))); for (const k in foldFrom) delete foldFrom[k];
 }
 const foldsOpen = new Set();      // the lists that are open on the 1v1 screen right now
-for (const b of document.querySelectorAll('#duels .fold')) b.onclick = () => { const id = b.dataset.fold; if (!foldsOpen.delete(id)) foldsOpen.add(id); duelsShow(); if (foldsOpen.has(id)) foldRise($(id)); else if (!foldsOpen.size) $('duelRoom').style.height = '0'; };
+for (const b of document.querySelectorAll('#duels .fold')) b.onclick = () => { const id = b.dataset.fold, box = $('duels'), top = box.scrollTop, tall = box.scrollHeight; if (!foldsOpen.delete(id)) foldsOpen.add(id); duelsShow(); if (foldsOpen.has(id)) foldRise($(id)); else foldBack(top, tall); };
 /** An invite or a challenge that was opened some other way (from its popup) is no longer new. */
 const inboxSeen = dir => { const seen = stored('inSeen', []); if (!seen.includes(dir)) keep('inSeen', [...seen, dir]); };
 const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
 // Coming into 1v1 from outside it (not when stepping back from its own screens): for now, a word of warning every time.
 function enterDuels() { partySide(false); showDuels(); if (!$('askBox').classList.contains('on')) askBox('1v1 is in development', 'This mode is still being worked on, so expect bugs.', 'Got it'); }
-function showDuels(note) { show('duels'); foldsOpen.clear(); $('duelRoom').style.height = '0'; $('duelNote').textContent = note || ''; duelBadge(); duelsShow(); duelsLook(); pushShow(); }
+function showDuels(note) { show('duels'); foldsOpen.clear(); foldGlide++; for (const k in foldFrom) delete foldFrom[k]; $('duelRoom').style.height = '0'; $('duels').scrollTop = 0; $('duelNote').textContent = note || ''; duelBadge(); duelsShow(); duelsLook(); pushShow(); }
 
 // ---- Notifications. This page cannot send any itself, so the PC helper does: a phone that allows them
 // leaves its address for them in the library (push/subs/<player>/), and the helper, which watches the 1v1s,
