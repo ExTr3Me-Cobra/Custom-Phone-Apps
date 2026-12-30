@@ -898,7 +898,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 248;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 249;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1990,6 +1990,7 @@ const RED = a => `rgba(229,72,77,${a == null ? 1 : a})`;
 // ---------------------------------------------------------------- the rules (the same as the Android app's)
 const MISS_COST = 150, WRONG_COST = 100, EXTRA_COST = 50;      // points a missed tile, a wrong tap and a missed tile of an Extreme take off the score
 const PENDING = 0, HIT = 1, HOLDING = 2, HELD = 3, MISSED = 4;
+const SHAKE_MOST = 14, SHAKE_SPARE = 2.5;
 class Engine {
   constructor(notes, keySize, stretch = 1, five = false) {
     this.tiles = notes.map(n => ({ t: n[0], lane: n[1], hold: n[2], to: n.length > 3 ? n[3] : n[1], state: PENDING, at: 0, pointer: -1, held: 0, crossed: 0, fingerLane: -1, reached: false, wiggleX: NaN, wiggleWay: 0, wiggleAt: -1e5, wiggleRate: 0 }))
@@ -2155,6 +2156,7 @@ class Engine {
     }
   }
   /** Shaking the finger from side to side while it holds a key earns extra points: more the sooner each turn follows the last. */
+  // At most SHAKE_MOST turns a second earn points, on every song alike: the fastest Cobra was ever measured at. SHAKE_SPARE: how many can be in hand, as no finger is that even.
   wiggle(pointer, x, now) {
     this.clock = now;
     for (let i = this.first; i < this.tiles.length; i++) {
@@ -2171,7 +2173,8 @@ class Engine {
         if (since >= 1 && since <= 400) {
           const rate = 1000 / since;
           tile.wiggleRate = tile.wiggleRate <= 0 ? rate : tile.wiggleRate * 0.6 + rate * 0.4;
-          const got = Math.max(1, Math.min(8, Math.floor(600 / since))); this.wiggles = (this.wiggles || 0) + 1; this.add(got);
+          this.wiggles = (this.wiggles || 0) + 1; const had = tile.spare == null ? SHAKE_SPARE : Math.min(SHAKE_SPARE, tile.spare + Math.max(0, now - tile.spareAt) * SHAKE_MOST / 1000 / this.stretch);
+          tile.spareAt = now; tile.spare = had >= 1 ? had - 1 : had; if (had >= 1) this.add(Math.max(1, Math.min(8, Math.floor(600 / since))));
         } else tile.wiggleRate = 0;
       }
     }
@@ -2444,7 +2447,7 @@ $('autoReset').onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1
  */
 const bestStill = (e, now) => bestOfAll(whatIsLeft(e, now));
 function whatIsLeft(e, now) {
-  const B = e.boostMs, W = e.worth, SHAKE = 0.2, ev = []; let hits = 0, wide = 0, back = 0;      // SHAKE: points for each ms of shaking: 25 turns a second
+  const B = e.boostMs, W = e.worth, SHAKE = 8 * SHAKE_MOST / 1000 / e.stretch, ev = []; let hits = 0, wide = 0, back = 0;      // SHAKE: the most points for each ms of shaking
   // ev: a hit or some points, [0] time, [1, 2] when a Perfect can come, [3, 4] a Great, [5, 6] anything, [7] points at x1, [8] whether it counts towards a bonus, [9] whether not counting costs anything, [10] the streak before it
   const add = (t, p0, p1, g0, g1, a0, a1, v, c, dear, combo) => { ev.push([t, p0, p1, g0, g1, a0, a1, v, c, dear, combo]); wide = Math.max(wide, a1 - t); back = Math.max(back, t - a0); };      // wide, back: how far after and before its time anything can come
   const streak = base => Math.floor(base * (100 + Math.min(e.combo + ++hits, 100)) / 100) * W + 0.5;
@@ -2453,7 +2456,7 @@ function whatIsLeft(e, now) {
     if (open) add(t.t, t.t - r.perfectWithin - r.ease, t.t + r.perfectWithin, t.t - r.greatWithin - r.ease, t.t + r.greatWithin, t.t - r.early, t.t + r.late + e.grace, streak(100), 1, 1, e.combo + hits);
     if (!t.hold) continue; const end = t.t + t.hold, slip = e.grace + 60;
     if (t.slide) { const steps = t.path.length - 1; for (let k = t.crossed; k < steps; k++) { const due = t.t + t.hold * (k + 0.5) / steps - 1, to = t.t + t.hold * (k + 1) / steps + 1; add(to, due - r.perfectWithin, to + r.perfectWithin, due - r.greatWithin, to + r.greatWithin, due - r.greatWithin, to + r.greatWithin + slip, streak(60), 1, 0, e.combo + hits); } }
-    else for (let at = open ? t.t : Math.max(t.t, now); at < end; at += 250) { const long = Math.min(250, end - at), a = at - 20, b = at + long + slip; add(at + long, a, b, a, b, a, b, (long * SHAKE + 8) * W, 0, 0, 0); }
+    else for (let at = open ? t.t : Math.max(t.t, now); at < end; at += 500) { const long = Math.min(500, end - at), a = at - 20, b = at + long + slip; add(at + long, a, b, a, b, a, b, (long * SHAKE + 8 * SHAKE_SPARE) * W, 0, 0, 0); }
     const a = t.slide ? end - slip : t.t - r.early, b = end + slip; add(end, a, b, a, b, a, b, (t.hold / 8 + 51) * W, 0, 0, 0);      // (a hold can be let go of early, for a bonus that is about to end)
   }
   return { ev: ev.sort((a, b) => a[0] - b[0]), wide, before: back, now, B, W, score: e.score, combo: e.combo, goldState: e.goldState, goldAt: e.goldAt, goldFrom: e.goldFrom, goldUntil: e.goldUntil, goldWithin: e.goldWithin, boostUntil: e.boostUntil, mult: e.mult, cleanHits: e.cleanHits };
