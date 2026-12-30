@@ -623,10 +623,6 @@
   <div class="dim">A missed tile or a wrong tap makes the music dip and go dull for a moment, with a soft thud.</div>
   </div>
   <div class="set">
-  <label id="quickRow"><input type="checkbox" id="quick" style="width:auto;margin-right:8px">Up to 120 frames a second</label>
-  <div class="dim">For phones with a 120 Hz screen. Off uses less battery.</div>
-  </div>
-  <div class="set">
   <label>Notifications</label>
   <div class="dim">This phone is told when someone invites you to a 1v1, and when the other player is ready and waiting for you.</div>
   <button class="line" id="pushSet" style="margin-top:8px">Turn on notifications</button>
@@ -775,7 +771,6 @@ const prefs = {
   get barThick() { return Math.max(1, Math.min(24, +(localStorage.barThick || 12))); }, set barThick(v) { localStorage.barThick = v; },     // the gold bar and the purple ones, in pixels
   get sides() { return localStorage.barSides === '1'; }, set sides(v) { localStorage.barSides = v ? '1' : '0'; },      // they are caught by pressing both of their ends at once, not by a jerk
   get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
-  get quick() { return localStorage.quick !== '0'; }, set quick(v) { localStorage.quick = v ? '1' : '0'; },      // up to 120 pictures a second on Android (see side)
   get duck() { return localStorage.duck !== '0'; }, set duck(v) { localStorage.duck = v ? '1' : '0'; },      // on unless switched off
 };
 
@@ -934,7 +929,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 281;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 282;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3678,13 +3673,14 @@ function boostColor(clock, tileT, deep) {
 // a worker. So a worker keeps the time: at each picture of the screen it asks the page for one, the page draws it as ever (on a canvas out of sight, side.back)
 // and hands it over, and the worker puts it on the canvas that lies over the game's own (sideC). Nothing else changes: touches, sound and judging go by the
 // clock, not by pictures. On a phone that is no faster for it the game goes back to its own canvas, and it is tried again after three days.
+// Only a moving song asks for pictures (nextFrame): in the menus, while paused and after the end, the worker stops by itself within a moment.
 const pageG = g; let paper = canvas;      // paper: the canvas that g draws on
 const side = { on: false, dead: false, work: null, back: null, g: null, next: null, timer: 0, late: 0, slow: 0, drew: false, busy: false, shown: false };
 const sideCode = `let c,x,want=false,late=false,idle=0,runs=false;
 const loop=()=>{if(want){want=false;late=false;idle=0;postMessage(0)}else{late=true;idle++}if(idle<40)requestAnimationFrame(loop);else runs=false};
 onmessage=e=>{const d=e.data;if(d.c){c=d.c;x=c.getContext('bitmaprenderer');return}if(d.b!==undefined)x.transferFromImageBitmap(d.b);if(!d.want)return;idle=0;
 if(late&&runs){late=false;want=false;postMessage(0)}else want=true;if(!runs){runs=true;late=false;requestAnimationFrame(loop)}};`;
-const sideCan = () => !side.dead && prefs.quick && /Android/.test(navigator.userAgent) && !!window.OffscreenCanvas && !!HTMLCanvasElement.prototype.transferControlToOffscreen && Date.now() >= +(localStorage.sideNo || 0);
+const sideCan = () => !side.dead && /Android/.test(navigator.userAgent) && !!window.OffscreenCanvas && !!HTMLCanvasElement.prototype.transferControlToOffscreen && Date.now() >= +(localStorage.sideNo || 0);
 /** The canvas over the game's own keeps the size it had first: Samsung's browser shows a picture of any other size unstretched, in a corner over the old one. So a new size gets a new canvas and a new worker. */
 function sideFresh() {
   if (!side.work) return; const old = $('sideC'), c = old.cloneNode(false), f = side.next; clearTimeout(side.timer); side.work.onmessage = side.work.onerror = null; side.work.terminate(); c.removeAttribute('width'); c.removeAttribute('height'); c.style.display = 'none'; old.replaceWith(c);
@@ -7153,8 +7149,7 @@ $('tutorial').onclick = tutorialStart;
 $('faceChange').onclick = () => showFace(false);
 if (!navigator.vibrate) $('buzzRow').closest('.set').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
-if (!/Android/.test(navigator.userAgent)) $('quickRow').closest('.set').style.display = 'none';
-$('quick').checked = prefs.quick; $('quick').onchange = ev => { prefs.quick = ev.target.checked; localStorage.removeItem('sideNo'); if (!prefs.quick && side.on) sideStop('switched off'); };
+if (localStorage.quick) { if (localStorage.quick === '0') localStorage.removeItem('sideNo'); localStorage.removeItem('quick'); }      // there was a switch for the 120 pictures a second once: everyone has them now
 $('duck').checked = prefs.duck; $('duck').onchange = ev => { prefs.duck = ev.target.checked; };
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
