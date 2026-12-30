@@ -330,6 +330,7 @@
   @keyframes stampIn { from { transform: translate(-50%,-50%) rotate(-30deg) scale(3.2); opacity: 0; } }
   #sheet.cash { isolation: isolate; } #sheetBills { display: none; } #sheet.cash #sheetBills { display: block; position: fixed; inset: 0; z-index: -1; --far: 110vh; background: radial-gradient(circle at 50% 0, rgba(30,190,90,.42), transparent 70%); } #sheet.cash.paid #sheetBills { background: radial-gradient(circle at 50% 0, rgba(210,40,40,.42), transparent 70%); }
   #sheet.cash h1 { background: linear-gradient(90deg, #35e07a 20%, #eaffc8 40%, #35e07a 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: cashFlow 3s linear infinite; } #sheet.cash.paid h1 { background-image: linear-gradient(90deg, #ff5a5a 20%, #ffe0e0 40%, #ff5a5a 60%); }
+  .bountyEye { width: 100%; margin: 6px 0 2px; padding: 9px 12px; min-height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 14px; background: #0b2415; color: #7dffac; border: 1.5px solid #35e07a; }
   .bCard { width: 100%; box-sizing: border-box; margin: 10px 0 0; padding: 12px 14px; border-radius: 16px; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 15px; font-weight: 600; } .bCard > div:first-child { flex: 1; min-width: 0; } .bCard b { display: block; color: #fff; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bCard .price { font-size: 21px; }
   #bountySet, .wallet { border: 2px solid #1f9a50 !important; background: linear-gradient(160deg, #0d2e1a, #0a1a10) !important; } #bountySet > label { color: #5cf39a; }
   .wallet { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; padding: 14px 16px; border-radius: 16px; } .wallet span { flex: 1; font-weight: 700; color: #b9f2cd; } .wallet span small { display: block; font-weight: 500; font-size: 12px; opacity: .8; margin-top: 2px; } .wallet b { font-size: 28px; font-weight: 900; color: #5cf39a; text-shadow: 0 0 14px rgba(53,224,122,.6); font-variant-numeric: tabular-nums; }
@@ -508,7 +509,6 @@
   <div class="dim" id="sheetGenre" style="margin-top:6px"></div></div><button id="ghostBtn" title="Play against a ghost"></button></div>
   <button class="line" id="rate" style="margin-top:10px"></button>
   <div class="dim" id="ghostNote" style="display:none;margin-top:8px;line-height:1.45;font-size:13px"></div>
-  <div id="sheetBounty"></div>
   <button class="line" id="autoReset" aria-pressed="false" style="display:none;margin-top:10px"></button>
   <div id="diffs" style="margin-top:10px"></div>
   <div id="sources"></div>
@@ -872,7 +872,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 234;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 235;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2203,7 +2203,7 @@ let ghostOut = stored('ghostOut', {});      // runs still to be sent to the libr
 /** A finished run as it is written in the library. */
 function ghostDoc(p) {
   const r = p.engine.run, run = []; for (let i = 0; i < r.length; i += 2) run.push(r[i] - (i ? r[i - 2] : 0), r[i + 1] - (i ? r[i - 1] : 0));      // written as steps, which is much shorter
-  return { levels: p.song.levelsHash, score: p.engine.score, key: p.scoreKey, stats: duelStats(p), run, at: Date.now() };
+  return { levels: p.song.levelsHash, score: p.engine.score, key: p.scoreKey, stats: duelStats(p), run, at: Date.now(), ...(p.tape ? { fingers: tapeOf(p.tape), gold: p.engine.goldAt == null ? [] : [p.engine.goldAt, p.engine.goldState === 1 ? Math.round(p.engine.goldFrom) : 0] } : {}) };
 }
 /** Puts a finished run in line for the library. */
 function ghostKeep(p) {
@@ -2243,7 +2243,7 @@ function ghostOf(doc) {
   if (doc && doc.at >= WIPED_AT && Array.isArray(doc.run) && doc.run.length >= 4 && doc.run.length % 2 === 0 && doc.run.length < 60000 && doc.run.every(Number.isFinite) && doc.score > 0 && doc.score <= 5e7) {
     const run = [], stats = {}; let at = 0, sc = 0; for (let i = 0; i < doc.run.length; i += 2) { at += doc.run[i]; sc += doc.run[i + 1]; run.push(at, sc); }
     for (const k in doc.stats || {}) if (/^[a-z]{1,12}$/.test(k) && Number.isFinite(doc.stats[k])) stats[k] = doc.stats[k];
-    out = { levels: String(doc.levels), score: +doc.score, stats: { ...stats, score: +doc.score }, run };
+    out = { levels: String(doc.levels), score: +doc.score, stats: { ...stats, score: +doc.score }, run }; if (Array.isArray(doc.fingers) && doc.fingers.length % 5 === 0 && doc.fingers.length < 150000 && doc.fingers.every(Number.isFinite)) out.fingers = doc.fingers; if (Array.isArray(doc.gold)) out.gold = doc.gold.map(Number).filter(Number.isFinite);
   }
   return out;
 }
@@ -2456,11 +2456,9 @@ function autoStep(p, now) {
   shade('<h2>Bounty out of reach</h2><div class="dim">Starting over</div>', true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
 }
 function bountySheet(song) {
-  const all = picking ? [] : bountiesOf(song), open = all.filter(b => !b.win), el = $('sheet'); el.classList.toggle('cash', !!all.length); el.classList.toggle('paid', !!all.length && !open.length);
-  $('sheetBills').innerHTML = all.length ? bills(18).replace(/^<div[^>]*>|<\/div>$/g, '') : '';
-  $('sheetBounty').innerHTML = all.map(b => `<button class="bCard${b.win ? ' paid' : ''}" data-b="${b.id}"><div><b>${b.win ? 'Claimed' : 'Bounty'} · ${esc(keyName(b.key))}</b><span class="dim">${b.win ? 'Won by ' + esc(shownName(b.win.who, b.win.name)) + ' with ' + b.win.score.toLocaleString() : 'Beat ' + esc(b.score.toLocaleString()) + ' first. Ghost always on'}</span></div><span class="price">${moneyOf(b.dollars)}</span>${bills(5, '110px')}</button>`).join('');
-  autoShow(open.length > 0 && !boss());
-  for (const c of document.querySelectorAll('#sheetBounty [data-b]')) c.onclick = () => { const b = bounties.find(b => b.id === c.dataset.b), fast = b && /@1\.5$/.test(b.key); if (b && fast !== prefs.fast) { prefs.fast = fast; showSheet(song); } };      // to the speed this one is for
+  // Only at the speed it is for: at the other one nothing says that there is a bounty.
+  const all = picking ? [] : bountiesOf(song).filter(b => FAST_KEY.test(b.key) === !!prefs.fast), open = all.filter(b => !b.win), el = $('sheet'); el.classList.toggle('cash', !!all.length); el.classList.toggle('paid', !!all.length && !open.length);
+  $('sheetBills').innerHTML = all.length ? bills(18).replace(/^<div[^>]*>|<\/div>$/g, '') : ''; autoShow(open.length > 0 && !boss());
   for (const d of document.querySelectorAll('#diffs .diff[data-d]')) {
     const b = picking ? null : bountyFor(song, d.dataset.d + (prefs.fast ? '@1.5' : '')); d.classList.toggle('cash', !!b); d.classList.toggle('paid', !!(b && b.win)); for (const x of d.querySelectorAll('.price, .stamp, .bills')) x.remove(); if (!b) continue;
     d.firstElementChild.insertAdjacentHTML('beforeend', `<span class="price">${moneyOf(b.dollars)}</span>`); d.insertAdjacentHTML('beforeend', bills(7, '130px') + (b.win ? stampHtml(b) : ''));
@@ -2521,6 +2519,75 @@ $('bountyAdd').onclick = () => { if (!boss() || bountyBusy) return; picking = { 
 $('bountyList').onclick = async ev => { const c = ev.target.closest('[data-cash]'), o = ev.target.closest('[data-off]'); if (!c && !o || bountyBusy) return; const b = bounties.find(b => b.id === (c ? c.dataset.cash : o.dataset.off)); if (!b) return;
   if (c) { const n = await askMoney(b.title + ' · ' + keyName(b.key), b.dollars); if (n != null && n !== b.dollars) bountyChange(b, { dollars: n }); return; }
   if (await askBox('Remove this bounty?', b.win ? 'The song goes back to normal. ' + shownName(b.win.who, b.win.name) + ' keeps the ' + moneyOf(b.dollars) + ' in their wallet.' : 'Nobody has won it. The song goes back to normal and it can no longer be won.', 'Remove', 'Cancel')) bountyChange(b, { off: true }); };
+// ---- Bounty Spectate: Cobra's run on an open bounty, to be watched by anyone, with white circles where his fingers were.
+/** The button under a song on the main page. */
+function showButton(open) {
+  const b = document.createElement('button'); b.className = 'bountyEye'; b.innerHTML = '<svg viewBox="0 0 32 20" width="26" height="17" aria-hidden="true"><path d="M2 10C6 4 10.500 1.500 16 1.500S26 4 30 10c-4 6-8.500 8.500-14 8.500S6 16 2 10z" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linejoin="round"/><circle cx="16" cy="10" r="4.200" fill="currentColor"/></svg>Bounty Spectate';
+  b.onclick = async ev => { ev.stopPropagation(); if (open.length < 2) return showRun(open[0]); pickFrom('Bounty Spectate', open.map(o => [o.id, keyName(o.key) + ' · ' + moneyOf(o.dollars)]), open[0].id, id => showRun(open.find(o => o.id === id))); }; return b;
+}
+async function showRun(b) {
+  const song = (await allSongs()).find(x => x.id === b.song); if (!song) return; sampleStop(); current = song; soundOn(); show('game'); shade('<h2>Loading</h2><div class="dim">Getting the run ready</div>', true); let run = null;
+  try { const at = 'bounties/' + b.id + '/run.json', t = await Promise.race([tree(), new Promise((_, no) => setTimeout(no, 12000))]); run = t[at] && await ghostRead(t[at], at); } catch (e) {}
+  if (!$('game').classList.contains('on')) return; if (run && run.levels !== song.levelsHash) { shade('<h2>This run cannot be shown</h2><div class="dim">The levels of this song were made again after it, or this phone has not got the newest ones yet.</div><button id="y">Back</button>'); $('y').onclick = showHome; return; } if (!run) { shade('<h2>The run would not load</h2><div class="dim">Check your connection and try again.</div><button id="x">Try again</button><button class="line" id="y">Back</button>'); $('x').onclick = () => showRun(b); $('y').onclick = showHome; return; }
+  startPlay(song, b.key.split('@')[0], true, { b, run });
+}
+/** Cobra's fingers over a whole run, as steps in one row of whole numbers: how, which finger, x and y in thousandths, and the time since the one before. */
+function tapeOf(q) {
+  const ids = new Map(), out = []; let at = 0; for (const [how, id, x, y, t] of q.touch) { if (how === 0) { let n = 0; while ([...ids.values()].includes(n)) n++; ids.set(id, n); } if (!ids.has(id)) continue; const now = Math.max(at, t); out.push(how, ids.get(id), Math.round(x * 1000), Math.round(y * 1000), now - at); at = now; if (how === 2) ids.delete(id); }
+  return out;
+}
+/**
+ * A run is kept as its score at every moment. From that, and the tiles, comes what was hit when: [time, what, ...] for the board to do again.
+ * Every change of the score is looked at in turn, and the tile, hold or slide found whose points it was.
+ */
+function showSteps(e, r, gold) {
+  const steps = [], drops = []; for (let i = 2; i < r.length; i += 2) if (r[i + 1] - r[i - 1] <= -MISS_COST) drops.push(r[i]);
+  const lost = t => { const from = t.t + e.late; return drops.some(d => d >= from && d <= from + 190 * e.stretch); };      // a tile that went by without a hit took its points off at a known moment
+  const act = (t, kind, a, b) => { steps.push([t, kind, a, b]); showAct(e, kind, a, b, t); }, gain = (tile, T) => { const off = Math.abs(T - tile.t), w = e.within(tile), base = off <= w.perfectWithin + (T < tile.t ? w.ease : 0) ? 100 : off <= w.greatWithin + (T < tile.t ? w.ease : 0) ? 70 : 40; return Math.round(Math.floor(base * (100 + Math.min(e.combo + 1, 100)) / 100) * e.times(T) * e.worth); };
+  if (gold && gold[1]) { e.jerkAt = gold[1]; }
+  for (let i = 0; i < r.length; i += 2) {
+    const T = r[i], S = r[i + 1]; if (e.jerkAt && T >= e.jerkAt && e.goldState === 0) act(e.jerkAt, 'gold'); showUpdate(e, T);
+    for (let turn = 0; turn < 6 && e.score !== S; turn++) {
+      const d = S - e.score; if (d < 0) { if (d === -WRONG_COST || S === 0) act(T, 'wrong', 0); break; }
+      const open = [], lanes = new Set(); for (let k = e.first; k < e.tiles.length; k++) { const t = e.tiles[k]; if (t.t - e.early > T) break; if (t.state === PENDING && !lanes.has(t.lane) && T <= t.t + e.late) { lanes.add(t.lane); open.push([t, k, gain(t, T)]); } }
+      const near = (a, b) => lost(a[0]) - lost(b[0]) || a[0].t - b[0].t, fit = open.filter(o => o[2] === d).sort(near)[0], held = e.tiles.findIndex((t, k) => k >= e.first && t.state === HOLDING && !t.slide && Math.abs(Math.round(Math.floor((T - t.t) / 8) * e.times(T) * e.worth) + (T - t.t >= t.hold - 150 ? Math.round(50 * e.times(T) * e.worth) : 0) - d) <= 2);
+      if (fit) { act(T, 'tap', fit[1]); continue; } if (held >= 0) { act(T, 'lift', held); break; }
+      const slide = e.tiles.findIndex((t, k) => k >= e.first && t.state === HOLDING && t.slide && t.crossed < t.path.length - 1 && T >= t.t + t.hold * (t.crossed + 0.5) / (t.path.length - 1) - e.greatWithin); if (slide >= 0) { const t = e.tiles[slide], before = t.crossed; act(T, 'slide', slide, t.path[t.crossed + 1]); if (t.crossed > before) continue; steps.pop(); }
+      const twice = !gold && e.goldAt != null && e.goldState === 0 && Math.abs(T - e.goldAt) <= e.goldWithin + 1500 && open.find(o => o[2] * 2 === d); if (twice) { act(Math.min(T, e.goldAt + e.goldWithin), 'gold'); continue; }
+      open.sort(near); let two = null; for (const a of open) for (const b of open) if (!two && a !== b && a[0].t <= b[0].t && Math.abs(a[2] + b[2] * (101 + Math.min(e.combo + 1, 99)) / (100 + Math.min(e.combo + 1, 100)) - d) <= 4) two = [a, b];
+      if (two) { act(T, 'tap', two[0][1]); act(T, 'tap', two[1][1]); break; }      // two at the same moment
+      if (open[0] && d >= 40 * e.worth && (e.times(T) === 1 || d >= 80 * e.worth) && Math.abs(open[0][0].t - T) <= e.greatWithin) act(T, 'tap', open[0][1]); break;      // the bonus was not quite the one thought; anything smaller is a wobble on a hold
+    }
+    e.score = S;
+  }
+  return steps;
+}
+function showUpdate(e, t) { e.drawn = t; const s = e.score; e.update(t); return s; }
+function showAct(e, kind, a, b, t) {
+  const tile = e.tiles[a]; if (kind === 'gold') { e.goldState = 1; e.goldFrom = t; e.goldUntil = t + e.boostMs; } else if (kind === 'wrong') { const next = e.tiles.slice(e.first).find(x => x.state === PENDING), lane = next ? next.lane : 0; e.wrongTap(lane, t); }
+  else if (kind === 'tap') e.tap(100 + a, tile.lane, t); else if (kind === 'lift') e.release(100 + a, t); else if (kind === 'slide') e.drag(100 + a, b, t);
+}
+/** Works out the whole run before it is shown, and the fingers: the real ones if they were kept, otherwise one on every tile that was hit. */
+function showReady(p) {
+  const w = p.show, e = p.engine, plan = new Engine(e.tiles.map(t => [t.t, t.lane, t.hold, t.to]), p.keySize, p.rate, p.diff === 'EXTREME'), g = w.run.gold; if (g) e.goldAt = g.length ? g[0] : null; plan.goldAt = e.goldAt;
+  w.steps = showSteps(plan, w.run.run, g); w.at = 0; w.ghost = 0; w.fingers = []; w.wait = []; w.hits = plan.perfect + plan.great + plan.good;
+  if (w.run.fingers && w.run.fingers.length) { const F = w.run.fingers, down = new Map(); let t = 0; for (let i = 0; i < F.length; i += 5) { const [how, id] = [F[i], F[i + 1]], x = F[i + 2] / 1000, y = F[i + 3] / 1000; t += F[i + 4]; let f = down.get(id); if (how === 0) { f = { pts: [], up: null }; w.wait.push(f); down.set(id, f); } if (!f) continue; f.pts.push([t, x, y]); if (how === 2) { f.up = t; down.delete(id); } } }
+  else { const mid = lane => (laneX(lane, p.diff === 'EXTREME' ? 1 : 0) + laneWide(lane, p.diff === 'EXTREME' ? 1 : 0) / 2) / W, on = new Map();
+    for (const [t, kind, a, b] of w.steps) { if (kind === 'tap') { const tile = plan.tiles[a], f = { pts: [[t, mid(tile.lane), 1]], up: tile.hold ? Math.max(t + 60, tile.t + Math.max(tile.held, tile.slide ? tile.hold * tile.crossed / (tile.path.length - 1) : 0)) : t + 90 * p.rate }; on.set(a, f); w.wait.push(f); if (tile.slide) { const n = tile.path.length - 1; for (let k = 1; k <= Math.min(n, tile.crossed); k++) f.pts.push([Math.max(t + k, tile.t + tile.hold * k / n), mid(tile.path[k]), 1]); } } } }
+  for (const f of w.wait) if (f.up == null) f.up = f.pts[f.pts.length - 1][0]; w.wait.sort((a, b) => a.pts[0][0] - b.pts[0][0]);
+  $('eyeBar').hidden = false; $('eyeWho').innerHTML = `<img src="${faceOf(BOSS)}" alt=""><span>Watching <b>${esc(shownName(BOSS))}</b></span>`; $('eyeNext').hidden = true; $('eyeOut').onclick = () => pause();
+}
+/** One picture of a run that is watched. Gives false when it is over. */
+function showFrame(p, now) {
+  const w = p.show, e = p.engine, r = w.run.run; while (w.at < w.steps.length && w.steps[w.at][0] <= now) { const [t, kind, a, b] = w.steps[w.at++]; showUpdate(e, t); showAct(e, kind, a, b, t); } showUpdate(e, now); e.life = Math.max(1, e.life);
+  while (w.ghost + 2 <= r.length && r[w.ghost] <= now) w.ghost += 2; e.score = w.ghost ? r[w.ghost - 1] : 0;      // the score is always the one of that moment
+  while (w.wait.length && w.wait[0].pts[0][0] <= now) w.fingers.push(w.wait.shift());
+  draw(p, now); g.setTransform(DPR, 0, 0, DPR, 0, 0); eyeFingers(p, p, w, now);
+  const last = e.tiles[e.tiles.length - 1]; if (!(now > p.totalMs + 300 || last && now > last.t + last.hold + 2500)) return true;
+  p.over = true; stopSound(); $('eyeBar').hidden = true; const b = w.b, s = w.run.stats, can = !boss() && bounties.some(x => x.id === b.id && !x.win && !x.off);
+  shade(`<h2>${esc(shownName(BOSS))}'s run</h2><div class="dim">${esc(p.song.title)} · ${esc(keyName(b.key))}</div><div class="big">${w.run.score.toLocaleString()}</div><div class="stats"><div><b>${s.accuracy || 0}%</b>Accuracy</div><div><b>${s.streak || 0}</b>Streak</div><div><b>${s.missed || 0}</b>Missed</div><div><b>${s.wrong || 0}</b>Wrong taps</div></div>${can ? `<button id="go">Beat it for ${moneyOf(b.dollars)}</button>` : ''}<button class="line" id="again">Watch again</button><button class="line" id="quit">Back to songs</button>`);
+  if (can) $('go').onclick = () => { prefs.fast = FAST_KEY.test(b.key); startPlay(p.song, p.diff); }; $('again').onclick = () => showRun(b); $('quit').onclick = quit; return false;
+}
 /** Right before a run at a bounty: is it still to be won, and what is the run to beat? 'over' when it is not. */
 async function bountyStart(b) {
   const t = await tree(), at = 'bounties/' + b.id + '/'; if (!t[at + 'bounty.json'] || t[at + 'won.json']) { await bountiesRead(t); return 'over'; }
@@ -2578,7 +2645,7 @@ function lootShow() {
 }
 /** Coins: a run of bright little bells. */
 function lootSound() { try { for (let k = 0; k < 14; k++) { const t = ctx.currentTime + 0.05 + k * 0.085 + (k > 11 ? 0.15 : 0), o = ctx.createOscillator(), v = ctx.createGain(); o.type = 'triangle'; o.frequency.value = [1318, 1568, 1976, 2637][k % 4] * (k > 11 ? 1.5 : 1); v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.09, t + 0.008); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(v); v.connect(ctx.destination); o.start(t); o.stop(t + 0.4); } } catch (e) {} }
-async function startPlay(song, diff, plain) {
+async function startPlay(song, diff, plain, watch) {
   hush(); if (!queue.length) queueNotes = [];
   const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 has the speed its invite says
   const chal = song.lesson == null && !duel ? chalNext : null; chalNext = null;      // a Player Challenge: against the run that was sent, at its speed
@@ -2611,11 +2678,11 @@ async function startPlay(song, diff, plain) {
   if (!song.vol || song.mixV !== MIX_V) { song.vol = songMix(buffer); song.mixV = MIX_V; delete song.low; }      // every song plays at about the same loudness
   // A song stays New, pinned at the top, until it is itself played or tried once. Playing another song leaves it New.
   if (song.lesson == null && song.fresh) { delete song.fresh; await patchSong(song.id, cur => { const { fresh, ...rest } = cur; return rest; }); }
-  const rate = song.lesson == null && (duel ? FAST_KEY.test(duel.key) : chal ? FAST_KEY.test(chal.c.key) : prefs.fast) ? 1.5 : 1;
+  const rate = song.lesson == null && (duel ? FAST_KEY.test(duel.key) : chal ? FAST_KEY.test(chal.c.key) : watch ? FAST_KEY.test(watch.b.key) : prefs.fast) ? 1.5 : 1;
   let ghost = null;      // no answer within a few seconds, or no connection: the song is played without
   if (chal) ghost = { foe: { who: chal.c.from, name: chalName(chal.c) }, run: chal.run };
-  else if (song.lesson == null && !duel && ghostOn()) try { ghost = await Promise.race([ghostFor(song, diff + (rate === 1 ? '' : '@1.5')), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
-  let prize = song.lesson == null && !duel && !chal && !plain && !boss() ? bountyFor(song, diff + (rate === 1 ? '' : '@1.5')) : null; if (prize && prize.win) prize = null;
+  else if (song.lesson == null && !duel && !watch && ghostOn()) try { ghost = await Promise.race([ghostFor(song, diff + (rate === 1 ? '' : '@1.5')), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
+  let prize = song.lesson == null && !duel && !chal && !plain && !watch && !boss() ? bountyFor(song, diff + (rate === 1 ? '' : '@1.5')) : null; if (prize && prize.win) prize = null;
   if (prize) {      // a run at a bounty: always against its ghost, whatever the ghost button says
     let got = null; try { got = await Promise.race([bountyStart(prize), new Promise(ok => setTimeout(ok, 12000))]); } catch (e) {}
     if (!$('game').classList.contains('on')) return;
@@ -2645,17 +2712,17 @@ async function startPlay(song, diff, plain) {
     approach: fallMs(doc.beats || []), line: prefs.line / 100, offset: prefs.offset,
     hint: song.hint || '', totalMs: Math.round((climb ? climbSound.sound : buffer).duration * 1000), bursts: [], seen: 0, paused: false, over: false, source: null, startAt: 0,
   };
-  if (chal) play.challenge = chal; if (prize) play.prize = prize;
+  if (chal) play.challenge = chal; if (prize) play.prize = prize; if (watch) play.show = { b: watch.b, run: watch.run }; else if (boss() && song.lesson == null && !climb && !(duel && duel.battle)) play.tape = { at: new Map(), touch: [], most: 20000 };
   if (climb) play.engine.heal = 0.5;
   // The gold bar passes halfway through the tiles, on phones whose motion sensor can be read (in the tutorial, only in its own lesson).
   resize();      // where the bars fit is worked out on the screen as it is
   const ts = play.engine.tiles, spot = ts.length ? goldSpot(play) : null;
-  if ((motionOk || prefs.sides) && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = spot;
+  if ((motionOk || prefs.sides || watch) && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = spot;
   if (ghost && ghost.run) { const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
     play.ghost = { own: !!ghost.own, opp: ghost.foe.who, oppName: ghost.foe.name, run: ghost.run.run, final: ghost.run.stats, at: 0, live: true, lean: 0, them: { score: 0 }, imgMe: img(me()), imgThem: img(ghost.foe.who) }; }
   if (duel && duel.party) { play.duel = duel; duelLoading = null; if (!(await partyLineUp(play, notes, spot))) return; }
   else if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) { const [mine, theirs] = battleDeal(play, spot, duel.arms, duel.count); play.engine.strikes = mine; if (duel.host) duel.deal = theirs; } if (duel.bot) botJoin(play, duel, notes); duelLoading = null; if (!(await duelLineUp(play))) return; }      // both phones start the song together
-  shade(null); resize(); settleBars(play);
+  shade(null); resize(); settleBars(play); if (watch) showReady(play);
   begin(0);
   requestAnimationFrame(frame);
 }
@@ -2680,7 +2747,7 @@ function onMotion(ev) {
   if (mag >= JERK * 0.3) { const at = performance.now(); if (!motionTry || at - motionTry.at > 400) motionTry = { max: 0, at, counted: false }; motionTry.at = at; motionTry.max = Math.max(motionTry.max, mag); }      // readings close together are one jerk
   if (mag < JERK) return;
   const t = performance.now(); if (t - lastJerk < 250) return; lastJerk = t; motionTry.counted = true;
-  if (play && !play.paused && !play.over && !play.engine.sides && !callOn(play, songNow()) && (play.engine.jerk(songNow()) || battleStrike(play, songNow())) && navigator.vibrate) navigator.vibrate(60);
+  if (play && !play.paused && !play.over && !play.show && !play.engine.sides && !callOn(play, songNow()) && (play.engine.jerk(songNow()) || battleStrike(play, songNow())) && navigator.vibrate) navigator.vibrate(60);
 }
 window.addEventListener('devicemotion', onMotion);
 document.addEventListener('click', ev => {
@@ -2889,16 +2956,17 @@ function pause() {
   const p = play; if (!p || p.paused || p.over) return;
   if (p.duel) { duelAsk(); return; }      // a 1v1 cannot be paused, only left
   p.paused = true; p.pausedAt = songNow(); stopSound();
-  p.engine.letGo(p.pausedAt);      // a tile being held ends here: it is not finished for you while the game is paused
+  if (p.tape) for (const id of [...p.tape.at.keys()]) eyeTouch(p, 2, id, 0, 0, p.pausedAt, p.tape);
+  if (!p.show) p.engine.letGo(p.pausedAt);      // a tile being held ends here: it is not finished for you while the game is paused
   shade('<h2>Paused</h2><button id="go">Carry on</button><button class="line" id="again">Start again</button><button class="line" id="quit">Back to songs</button>');
   $('go').onclick = async () => {      // the sound may have been taken away by a call: it is woken first
     $('go').disabled = true; if (!(await soundReady(() => play !== p || !p.paused))) return;
     if (play !== p || !p.paused) return; shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); requestAnimationFrame(frame); };
-  $('again').onclick = () => replay(p);
+  $('again').onclick = () => p.show ? showRun(p.show.b) : replay(p);
   $('quit').onclick = quit;
   if (p.song.lesson != null && !localStorage.tutorialDone) $('quit').remove();   // the first tutorial has to be finished
 }
-function quit() { const chal = play && play.challenge; if (play) { play.over = true; stopSound(); } play = null; if (chal) showDuels(); else showHome(); }
+function quit() { $('eyeBar').hidden = true; const chal = play && play.challenge; if (play) { play.over = true; stopSound(); } play = null; if (chal) showDuels(); else showHome(); }
 function shade(html, loads) { const s = $('shade'); s.classList.toggle('on', html != null); s.innerHTML = html || ''; s.style.removeProperty('--s'); slots.show(loads && matchLoads ? $('game') : null); }
 let matchLoads = false;      // the song that is loading is for a 1v1 or a 1v1v1
 /** An attack's sign, drawn on canvas [x] around the middle of where it stands, [size] wide. The two that are no attack fill up the reels of a match that allows only one or two kinds. */
@@ -3201,6 +3269,7 @@ function frame() {
   const beat = performance.now(), own = ctx.currentTime; if (!p.stood || p.stood.own !== own || beat - p.stood.seen > 300) p.stood = { own, at: p.stood && p.stood.own === own ? p.stood.at + (beat - p.stood.seen) : beat, seen: beat }; else p.stood.seen = beat;
   if (beat - p.stood.at > 800) { soundMend(p); return; }
   const now = songNow(), e = p.engine;
+  if (p.show) { keepPace(p, performance.now()); if (showFrame(p, now)) requestAnimationFrame(frame); return; }
   keepPace(p, performance.now()); if (!p.eye) diagFrame(p, beat, now);
   e.update(now); if (p.ghost) ghostStep(p, now);
   if (p.duel && p.duel.battle) { wheelStep(p, now); potStep(p, now); callTick(p, p, now); }
@@ -3669,15 +3738,15 @@ function diagTouch(p, ev, kind) {
   const L = diagOf(p); if (kind === 1) { L.on.add(ev.pointerId); L.downs++; } else if (!L.on.delete(ev.pointerId)) return;
   if (L.t.length < DIAG_TOUCH) { const late = Math.round(performance.now() - ev.timeStamp); L.t.push(Math.round(songNow()), kind, ev.pointerId % 1000, L.on.size, Math.round(100 * ev.clientX / W), Math.round(100 * ev.clientY / H), Math.max(-1, Math.min(9999, late)), L.was); } L.was = 2;
 }
-for (const [type, kind] of [['pointerdown', 1], ['pointerup', 0], ['pointercancel', 2]]) addEventListener(type, ev => { const p = play; if (p && p.source && !p.over && !p.eye && ev.target === canvas) try { diagTouch(p, ev, kind); } catch (e) {} });
+for (const [type, kind] of [['pointerdown', 1], ['pointerup', 0], ['pointercancel', 2]]) addEventListener(type, ev => { const p = play; if (p && p.source && !p.over && !p.eye && !p.show && ev.target === canvas) try { diagTouch(p, ev, kind); } catch (e) {} });
 // A finger the phone reports as a touch, but not as a tap: that is one the game never hears of.
-canvas.addEventListener('touchstart', ev => { const p = play; if (!p || !p.source || p.over || p.eye) return; const L = diagOf(p), n = ev.changedTouches.length; L.starts += n; setTimeout(() => { if (L.starts > L.downs) { if (L.lost.length < 100) L.lost.push([Math.round(songNow()), L.starts - L.downs]); L.downs = L.starts; } }, 60); }, { passive: true });
+canvas.addEventListener('touchstart', ev => { const p = play; if (!p || !p.source || p.over || p.eye || p.show) return; const L = diagOf(p), n = ev.changedTouches.length; L.starts += n; setTimeout(() => { if (L.starts > L.downs) { if (L.lost.length < 100) L.lost.push([Math.round(songNow()), L.starts - L.downs]); L.downs = L.starts; } }, 60); }, { passive: true });
 /** The song is over, or was left: what was noted of it joins the log. */
 function diagDone() {
   const p = diagRun; if (!p || (play === p && !p.over)) return; diagRun = null;
   try {
     const L = diagOf(p), s = duelStats(p), d = p.duel, ran = Math.max(1, L.last - L.from);
-    diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.diff, rate: p.rate, how: p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
+    diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.diff, rate: p.rate, how: p.show ? 'watching a bounty run' : p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
       ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost });
     diagNew = true; localStorage.diagOwed = ++diagOwed; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
     diag('song', p.song.title + ' ' + p.diff + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches');
@@ -3745,9 +3814,10 @@ canvas.addEventListener('pointerdown', ev => {
   ev.preventDefault();
   const p = play; if (!p || p.paused || p.over) return;
   try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
-  { const x = callOn(p, songNow()); if (x) { if (p.eyes) eyeTouch(p, 0, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev)); return callTap(p, x, ev); } }      // nothing goes through a call
+  { const x = callOn(p, songNow()); if (x) { if (p.eyes || p.tape) eyeTouch(p, 0, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev)); return callTap(p, x, ev); } }      // nothing goes through a call
   if (ev.clientY < safeTop + 70 && ev.clientX > W - 70) { pause(); return; }
-  if (p.eyes) eyeTouch(p, 0, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev));      // someone is watching
+  if (p.show) return;      // only watched
+  if (p.eyes || p.tape) eyeTouch(p, 0, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev));      // someone is watching
   if (potGrab(p, ev)) return;
   if (stockTap(p, ev.clientX, ev.clientY, songNow())) return;
   const now = touchTime(ev), e = p.engine;      // judged by when the finger landed
@@ -3757,8 +3827,8 @@ canvas.addEventListener('pointerdown', ev => {
   if (!hit && now > -600) e.wrongTap(lane, now); diagOf(p).was = hit ? 1 : 0;
 });
 canvas.addEventListener('pointermove', ev => {
-  const p = play; if (!p || p.paused || p.over) return;
-  if (p.eyes) eyeMove(p, ev);
+  const p = play; if (!p || p.paused || p.over || p.show) return;
+  if (p.eyes || p.tape) eyeMove(p, ev);
   if (callOn(p, songNow())) return;
   if (p.pot && p.pot.id === ev.pointerId) return potDrag(p, ev);
   // A slide only follows a finger that stays on the perfect line: within about a key's height of it.
@@ -3768,7 +3838,7 @@ canvas.addEventListener('pointermove', ev => {
   p.engine.drag(ev.pointerId, onLine ? laneOf(flipOf(p, songNow()) < 0 ? W - ev.clientX : ev.clientX - swayOf(p, songNow())) : -1, now);
   p.engine.wiggle(ev.pointerId, ev.clientX, now);
 });
-for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && p.eyes && !p.over) eyeTouch(p, 2, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev)); if (p && p.pot && p.pot.id === ev.pointerId) return potThrow(p, ev, type === 'pointercancel'); if (p && !p.paused && !p.over) p.engine.release(ev.pointerId, touchTime(ev)); });
+for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, ev => { const p = play; if (p && (p.eyes || p.tape) && !p.over) eyeTouch(p, 2, ev.pointerId, ev.clientX, ev.clientY, touchTime(ev)); if (p && p.pot && p.pot.id === ev.pointerId) return potThrow(p, ev, type === 'pointercancel'); if (p && !p.paused && !p.over && !p.show) p.engine.release(ev.pointerId, touchTime(ev)); });
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu']) canvas.addEventListener(type, ev => ev.preventDefault(), { passive: false });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (play && play.duel && play.duel.again && play.duel.again.on) play.duel.again.on(); return duelWatch(true); } if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) { duelMine('left'); partyHide(); if (play && play.duel && play.duel.again) play.duel.again.off(); } else pause(); allUnready(); });
 addEventListener('pagehide', () => { if (duelLoading) duelOff(duelLoading, true); else if (play && play.duel) { duelMine('left'); partyHide(true); } allUnready(); });
@@ -3919,6 +3989,7 @@ function songRow(s, favs) {
   const paid = picking ? [] : bountiesOf(s), open = paid.filter(b => !b.win), sum = (open.length ? open : paid).reduce((n, b) => n + b.dollars, 0); if (paid.length) row.classList.add('cash'); if (paid.length && !open.length) row.classList.add('paid');
   row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${isAcc(s) ? '<span class="accTag">ACCURATE</span>' : ''}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${paid.length ? `<span class="price">${moneyOf(sum)}</span>` : ''}${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>${paid.length ? bills(7, '110px') : ''}${paid.length && !open.length ? stampHtml(paid.sort((a, b) => b.win.at - a.win.at)[0]) : ''}`;
   row.onclick = () => { prefs.fast = false; showSheet(s); };      // a song's page always opens at normal speed
+  if (open.length) row.bounty = open;
   row.querySelector('.playTap').onclick = ev => { ev.stopPropagation(); if (sample && sample.id === s.id) sampleStop(); else sampleStart(s); };
   return row;
 }
@@ -3967,7 +4038,7 @@ async function listSongs() {
   const fresh = every.filter(x => x.fresh);
   for (const s of [...fresh, ...songs.filter(x => !x.fresh)]) {
     const row = songRow(s, favs);
-    $('songs').appendChild(row);
+    $('songs').appendChild(row); if (row.bounty) $('songs').appendChild(showButton(row.bounty));
   }
 }
 function showSheet(s) {
@@ -4041,7 +4112,7 @@ async function findNow() {
   const found = (await allSongs()).filter(x => { if (picking && picking.proud && !proudKeys(x).length) return false; const words = [...wordsOf(x.title), ...wordsOf(x.artist)], artist = wordsOf(x.artist).join(' ');
     return terms.every(t => words.some(w => w.startsWith(t))) || (terms.length > 0 && artist.startsWith(terms.join(' '))); }).sort(byTitle);
   $('findList').innerHTML = '';
-  for (const x of found) { const row = songRow(x, favs); row.classList.remove('fresh'); row.onclick = () => { backTo = 'find'; $('findIn').blur(); prefs.fast = false; showSheet(x); }; $('findList').appendChild(row); }
+  for (const x of found) { const row = songRow(x, favs); row.classList.remove('fresh'); row.onclick = () => { backTo = 'find'; $('findIn').blur(); prefs.fast = false; showSheet(x); }; $('findList').appendChild(row); if (row.bounty) $('findList').appendChild(showButton(row.bounty)); }
   $('findNote').textContent = found.length ? '' : terms.length ? (picking && picking.proud ? 'None of your scores match.' : 'No songs found.') : 'No songs yet.';
 }
 $('openFind').onclick = () => { show('find'); $('findIn').value = ''; findNow(); $('findIn').focus(); };
@@ -6023,12 +6094,12 @@ function drawParty(p, y0, clock) {
 const EYE_MS = 50, EYE_LAG = 320, EYE_FULL = 6000;      // EYE_FULL: with this much still waiting to go out (a slow line), a look is left out; the next one tells it all
 const eyeY = (p, y) => { const line = H * p.line; return +(y <= line ? y / line : 1 + (y - line) / (H - line)).toFixed(4); }, eyeYback = (p, y) => { const line = H * p.line; return y <= 1 ? y * line : line + (y - 1) * (H - line); };      // the line may sit elsewhere on the other phone
 /** A finger on the board of someone who is being watched. [how]: 0 it lands, 1 it moves, 2 it is lifted. */
-function eyeTouch(p, how, id, x, y, now) {
-  const q = p.eyes; if (!q) return; const was = q.at.get(id), t = performance.now(), put = (how, x, y, now) => { q.touch.push([how, id, +(x / W).toFixed(4), eyeY(p, y), Math.round(now)]); if (q.touch.length > 900) q.touch.shift(); };
+function eyeTouch(p, how, id, x, y, now, q = p.eyes) {
+  if (p.tape && q !== p.tape) eyeTouch(p, how, id, x, y, now, p.tape); if (!q) return; const was = q.at.get(id), t = performance.now(), put = (how, x, y, now) => { q.touch.push([how, id, +(x / W).toFixed(4), eyeY(p, y), Math.round(now)]); if (q.touch.length > (q.most || 900)) q.touch.shift(); };
   if (how && !was) return; if (how === 2 && !x) { x = was.x; y = was.y; }      // (a touch that is taken away can come without a place)
   if (how === 1) {
     // Up to eighty places a second for each finger. The last one that was left out is kept: it tells exactly where, and until when, the finger lay still.
-    if (now - was.now < (plainly ? 25 : 11) * (p.rate || 1) || Math.hypot(x - was.x, y - was.y) < 1) { was.wait = [x, y, now]; return; }
+    if (now - was.now < (q.most || plainly ? 25 : 11) * (p.rate || 1) || Math.hypot(x - was.x, y - was.y) < 1) { was.wait = [x, y, now]; return; }
     const step = 40 * (p.rate || 1); if (now - was.now > step) { const w = was.wait && now - was.wait[2] < step ? was.wait : [was.x, was.y, now - 16 * (p.rate || 1)]; if (w[2] > was.now) put(1, w[0], w[1], w[2]); }
   }
   if (how === 2) q.at.delete(id); else q.at.set(id, { t, x, y, now }); put(how, x, y, now);
@@ -6128,7 +6199,10 @@ function eyeBar(p, d) {
 function eyeFrame(p, w) {
   const now = Math.min(songNow(), w.newest + 80), clock = performance.now(), v = w.v; while (w.queue.length && w.queue[0].t <= now) eyeTake(v, w.queue.shift(), now, clock);
   callTick(p, v, now); v.duel.outs = 0; draw(v, now); g.setTransform(DPR, 0, 0, DPR, 0, 0);
-  // The fingers of whoever is watched: white circles, with a ring where one comes down.
+  eyeFingers(p, v, w, now);
+}
+/** The fingers of whoever is watched: white circles, with a ring where one comes down. [v]: the board they are drawn on. */
+function eyeFingers(p, v, w, now) {
   w.fingers = w.fingers.filter(f => f.up == null || now - f.up < 260 * p.rate);
   for (const f of w.fingers) {
     if (f.pts[0][0] > now) continue; const [fx, fy] = eyeAt(f, now, p.rate), a = f.pts[0], x = fx * W, y = eyeYback(v, fy);
