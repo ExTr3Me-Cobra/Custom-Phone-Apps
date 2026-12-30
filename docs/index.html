@@ -228,6 +228,9 @@
   #slots.two .onearm { padding: 6px 6px 7px; border-radius: 18px; } #slots.two .reels { gap: 4px; padding: 5px; } #slots.two .said { font-size: 12px; } #slots.two button { height: 54px; }
   .onearm.won { animation: slotwin .28s linear 6 alternate; } @keyframes slotwin { to { border-color: #fff; box-shadow: 0 0 44px #ffd23c; } }
   #shade:has(.endTop) { padding-top: calc(env(safe-area-inset-top, 0px) + 74px); justify-content: safe center; }
+  /* after a run against a ghost: everything, with its three buttons, on one screen */
+  #shade .ghostEnd .versus .line { padding-top: 1px !important; padding-bottom: 1px !important; } #shade .ghostEnd .heads { margin: 2px 0 6px; } #shade .ghostEnd .heads img { width: 48px; height: 48px; margin-bottom: 3px; }
+  #shade .ghostEnd button { margin-top: 2px; margin-bottom: 2px; padding-top: 12px; padding-bottom: 12px; }
   .endTop { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 10px; }
   .endTop button { flex: 0 1 auto; width: auto; margin: 0; padding: 10px 14px; font-size: 15px; min-height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; background: #131c17; }
   .endTop .hi { border: 1px solid #f5d547; color: #f5d547; } .endTop .ch { border: 1px solid #ff7a1f; color: #ff8a3c; }
@@ -868,7 +871,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 232;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 233;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2912,12 +2915,12 @@ async function finish() {
   if (p.challenge) chalTried(p.challenge.c, e.score);
   const beat = !!p.prize && e.score > p.prize.score, isBest = await record(p);
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
-  shade(`${p.ghost ? '<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
+  shade(`${p.ghost ? '<div class="ghostEnd" style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${isBest ? '<div class="gold">New best score</div>' : ''}
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>`}
     <div class="dim" id="lean"></div><button class="line" id="fix" hidden></button>
-    ${p.challenge ? '<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">' + (chalWon(p.challenge.c) ? 'Play again' : 'Retry') + '</button>' + chalEnd(p) + '</div>' : p.ghost ? '' : '<button id="again">Play again</button>'}${p.challenge ? '' : (p.ghost ? '<div style="display:flex;gap:10px;width:100%;max-width:328px">' : '') + `<button class="line" id="other"${p.ghost ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>Change difficulty</button>`}<button class="line" id="quit"${p.ghost && !p.challenge ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.challenge ? 'Back to 1v1' : 'Back to songs'}</button>${p.ghost && !p.challenge ? '</div>' : ''}${p.ghost ? '</div>' : ''}${endTop(p)}`); $('shade').scrollTop = 0; endTopOn(p); if (beat) bountyBeaten(p);
+    ${p.challenge ? '<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">' + (chalWon(p.challenge.c) ? 'Play again' : 'Retry') + '</button>' + chalEnd(p) + '</div>' : '<button id="again">Play again</button>'}${p.challenge ? '' : (p.ghost ? '<div style="display:flex;gap:10px;width:100%;max-width:328px">' : '') + `<button class="line" id="other"${p.ghost ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>Change difficulty</button>`}<button class="line" id="quit"${p.ghost && !p.challenge ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.challenge ? 'Back to 1v1' : 'Back to songs'}</button>${p.ghost && !p.challenge ? '</div>' : ''}${p.ghost ? '</div>' : ''}${endTop(p)}`); $('shade').scrollTop = 0; endTopOn(p); if (beat) bountyBeaten(p);
   if ($('again')) $('again').onclick = () => replay(p); chalEndOn(p);
   otherOn(p);
   $('quit').onclick = quit;
