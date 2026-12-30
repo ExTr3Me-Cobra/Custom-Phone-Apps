@@ -2013,3 +2013,56 @@ def test_a_player_challenge_is_told_once(pc, fakes, hub, pushes):
     hub.put('challenges/cobra.puffy.abc1234/challenge.json', {**doc, 'tried': 90000})
     forge.check_mailbox(threads=False)
     assert [p[1:3] for p in pushes] == [('Cobra challenged you', '')]
+
+
+# ---- the players without a phone
+
+def test_two_visits_a_day_at_times_that_differ():
+    day, seen = forge.datetime.date(2027, 1, 1), set()
+    for n in range(400):
+        on = day + forge.datetime.timedelta(days=n)
+        times = {who: forge.visits(who, on) for who in forge.REGULARS}
+        assert times == {who: forge.visits(who, on) for who in forge.REGULARS}        # a restart changes nothing
+        assert times['clyde'] != times['jason']
+        for who, (a, b) in times.items():
+            assert b - a >= forge.REGULAR_APART - 3600                                 # (an hour for the clocks changing)
+            for at in (a, b):
+                assert 9 <= forge.datetime.datetime.fromtimestamp(at).hour <= 23
+                assert forge.visiting(who, at) and forge.visiting(who, at + 1799)
+                assert not forge.visiting(who, at - 1) and not forge.visiting(who, at + 1800)
+                seen.add(forge.datetime.datetime.fromtimestamp(at).strftime('%H:%M'))
+    assert len(seen) > 500
+
+
+def test_a_visit_keeps_the_mark_up_for_half_an_hour(monkeypatch):
+    refs, calls = {}, []
+
+    def gh(method, path, body=None, etag=None, timeout=30):
+        calls.append((method, path))
+        if path == '/git/trees':
+            return 201, {}, {'sha': 'tree'}
+        if path == '/git/commits':
+            assert body == {'message': 'online', 'tree': 'tree', 'parents': []}
+            return 201, {}, {'sha': f'note{len(calls)}'}
+        name = body['ref'][5:] if path == '/git/refs' else path[len('/git/refs/'):]
+        if method == 'POST':
+            assert name not in refs
+            refs[name] = body['sha']
+            return 201, {}, {}
+        if name not in refs:
+            return 422, {}, {}
+        if method == 'DELETE':
+            refs.pop(name)
+            return 204, {}, None
+        refs[name] = body['sha']
+        return 200, {}, {}
+    monkeypatch.setattr(forge, 'gh', gh)
+    start, on, up, renewed = forge.visits('clyde', forge.datetime.date(2027, 1, 5))[0], {}, 0, set()
+    for t in range(-60, 1900, 15):
+        forge.regulars_step(on, start + t)
+        is_up = 'heads/online/clyde' in refs
+        assert is_up == (0 <= t < 1800)
+        up += is_up
+        renewed.add(refs.get('heads/online/clyde'))
+    assert up == 120 and 14 <= len(renewed) <= 18
+    assert ('DELETE', '/git/refs/heads/online/clyde') in calls

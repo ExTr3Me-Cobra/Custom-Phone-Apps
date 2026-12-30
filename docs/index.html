@@ -330,6 +330,10 @@
   @keyframes stampIn { from { transform: translate(-50%,-50%) rotate(-30deg) scale(3.2); opacity: 0; } }
   #sheet.cash { isolation: isolate; } #sheetBills { display: none; } #sheet.cash #sheetBills { display: block; position: fixed; inset: 0; z-index: -1; --far: 110vh; background: radial-gradient(circle at 50% 0, rgba(30,190,90,.42), transparent 70%); } #sheet.cash.paid #sheetBills { background: radial-gradient(circle at 50% 0, rgba(210,40,40,.42), transparent 70%); }
   #sheet.cash h1 { background: linear-gradient(90deg, #35e07a 20%, #eaffc8 40%, #35e07a 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: cashFlow 3s linear infinite; } #sheet.cash.paid h1 { background-image: linear-gradient(90deg, #ff5a5a 20%, #ffe0e0 40%, #ff5a5a 60%); }
+  #autoReset { position: relative; z-index: 1; width: 100%; display: flex; align-items: center; gap: 13px; text-align: left; padding: 13px 15px; margin: 14px 0; min-height: 76px; border-radius: 18px; color: #ffd84a; background: #1c1503; border: 3px solid #ffd84a; box-shadow: 0 0 0 4px rgba(0,0,0,.55), 0 0 26px rgba(255,216,74,.5); }
+  #autoReset svg { flex: none; } #autoReset .say { flex: 1; min-width: 0; } #autoReset b { display: block; font-size: 21px; font-weight: 800; line-height: 1.15; } #autoReset small { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; line-height: 1.3; color: #f3e6b8; }
+  #autoReset .flip { flex: none; position: relative; width: 62px; height: 36px; border-radius: 18px; background: #57502f; transition: background .18s; } #autoReset .flip::after { content: ''; position: absolute; left: 4px; top: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .18s; }
+  #autoReset.on { color: #1c1503; background: #ffd84a; } #autoReset.on small { color: #3d3005; } #autoReset.on .flip { background: #1c1503; } #autoReset.on .flip::after { transform: translateX(26px); background: #ffd84a; }
   .bountyEye { width: 100%; margin: 6px 0 2px; padding: 9px 12px; min-height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 14px; background: #0b2415; color: #7dffac; border: 1.5px solid #35e07a; }
   .bountyEye.paid { background: #2a0d0d; color: #ffb0a8; border-color: #c23a33; }
   .bCard { width: 100%; box-sizing: border-box; margin: 10px 0 0; padding: 12px 14px; border-radius: 16px; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 15px; font-weight: 600; } .bCard > div:first-child { flex: 1; min-width: 0; } .bCard b { display: block; color: #fff; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bCard .price { font-size: 21px; }
@@ -510,7 +514,7 @@
   <div class="dim" id="sheetGenre" style="margin-top:6px"></div></div><button id="ghostBtn" title="Play against a ghost"></button></div>
   <button class="line" id="rate" style="margin-top:10px"></button>
   <div class="dim" id="ghostNote" style="display:none;margin-top:8px;line-height:1.45;font-size:13px"></div>
-  <button class="line" id="autoReset" aria-pressed="false" style="display:none;margin-top:10px"></button>
+  <button id="autoReset" style="display:none"></button>
   <div id="diffs" style="margin-top:10px"></div>
   <div id="sources"></div>
   <div class="dim" id="sheetNote" style="margin-top:12px"></div>
@@ -873,7 +877,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 237;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 238;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2406,8 +2410,8 @@ const stampHtml = b => `<div class="stamp"><img src="${faceOf(b.win.who)}" alt="
 // song with an open bounty, to those who can win it.
 const autoReset = () => localStorage.autoReset === '1';
 function autoShow(on) {
-  const b = $('autoReset'), is = autoReset(); b.style.display = on ? '' : 'none'; b.setAttribute('aria-pressed', is); b.style.borderColor = is ? '#2ee66b' : '';
-  b.innerHTML = `Auto reset: ${is ? 'On' : 'Off'}<span class="dim" style="display:block;font-size:12.5px;font-weight:500;margin-top:3px">Starts over once ${boss() ? 'your score' : 'the bounty'} is out of reach</span>`;
+  const b = $('autoReset'), is = autoReset(); b.style.display = on ? '' : 'none'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', is); b.classList.toggle('on', is);
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 3.500v4.500h4.500"/></svg><span class="say"><b>Auto reset: ${is ? 'On' : 'Off'}</b><small>Starts over once ${boss() ? 'your score' : 'the bounty'} is out of reach</small></span><i class="flip"></i>`;
 }
 $('autoReset').onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; autoShow(true); };
 /**

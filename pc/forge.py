@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import queue
+import random
 import re
 import secrets
 import shutil
@@ -2214,6 +2215,65 @@ def push_duel(kind: str, name: str, seats: list, tree: str, was, first: bool):
     return now
 
 
+# Players without a phone. Twice a day, at times that differ from day to day, each of them has the game open for half an hour:
+# their mark is kept in the library just as a phone keeps its own (see hereBeat in the web app). They never join a match.
+REGULARS = ('clyde', 'jason')
+REGULAR_FOR = 30 * 60                       # how long a visit lasts
+REGULAR_HOURS = (9.5, 23.0)                 # a visit begins between these hours of the PC's own clock
+REGULAR_APART = 3 * 3600                    # and the two of a day begin at least this far apart
+REGULAR_BEAT = 120                          # as often as a phone renews its mark
+
+
+def visits(who: str, day: datetime.date) -> list:
+    """When a day's two visits begin. Always the same for the same day, so a restart in between changes nothing."""
+    dice = random.Random(f'{who} {day.isoformat()}')
+    first, last = (int(h * 3600) for h in REGULAR_HOURS)
+    a = dice.randint(first, last - REGULAR_APART)
+    b = dice.randint(a + REGULAR_APART, last)
+    midnight = datetime.datetime.combine(day, datetime.time())
+    return [(midnight + datetime.timedelta(seconds=x)).timestamp() for x in (a, b)]
+
+
+def visiting(who: str, now: float) -> bool:
+    day = datetime.datetime.fromtimestamp(now).date()
+    return any(at <= now < at + REGULAR_FOR for at in visits(who, day))
+
+
+def regular_mark(who: str):
+    """Puts up a player's mark, or renews it."""
+    _, _, tree = gh('POST', '/git/trees', {'tree': [{'path': 'online', 'mode': '100644', 'type': 'blob', 'content': '.'}]})
+    status, _, note = gh('POST', '/git/commits', {'message': 'online', 'tree': tree['sha'], 'parents': []})
+    if status != 201:
+        return False
+    status, _, _ = gh('PATCH', '/git/refs/heads/online/' + who, {'sha': note['sha'], 'force': True})
+    if status in (404, 409, 422):
+        status, _, _ = gh('POST', '/git/refs', {'ref': 'refs/heads/online/' + who, 'sha': note['sha']})
+    return status in (200, 201)
+
+
+def regulars_step(on: dict, now: float):
+    """[on]: player -> when their mark was last renewed. A mark a stopped helper left behind goes out by itself after five minutes."""
+    for who in REGULARS:
+        if visiting(who, now):
+            if now - on.get(who, 0) >= REGULAR_BEAT - 5:
+                on[who] = now                   # an attempt counts, so trouble does not make it ask again and again
+                regular_mark(who)
+        elif who in on:
+            gh('DELETE', '/git/refs/heads/online/' + who)
+            on.pop(who)
+
+
+def regulars():
+    on = {}
+    while True:
+        try:
+            if library_config()[1] and (_LEFT['share'] >= 0.2 or time.time() >= _LEFT['reset']):
+                regulars_step(on, time.time())
+        except Exception as e:  # noqa: BLE001 - tried again in a moment
+            log('online marks:', type(e).__name__)
+        time.sleep(15)
+
+
 def mailbox():
     """Looks in the library every few seconds, for as long as the helper runs."""
     while True:
@@ -2947,6 +3007,7 @@ def main():
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=keep_ytdlp_fresh, daemon=True).start()
     threading.Thread(target=mailbox, daemon=True).start()
+    threading.Thread(target=regulars, daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log(f'Cobra Keys Forge is running. Status page: http://localhost:{PORT}')
     if show:
