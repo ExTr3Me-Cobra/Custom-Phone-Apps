@@ -899,7 +899,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 255;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 256;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -5252,8 +5252,8 @@ function drawCall(x, now, clock) {
   g.save(); g.translate(s.x, s.y); g.rotate(shake); g.scale(big, big); g.beginPath(); g.arc(0, 0, s.r, 0, 6.3); g.save(); g.clip();
   if (c.img) g.drawImage(c.img, s.left - s.x, s.top - s.y, s.w, s.h); else { g.fillStyle = '#ff3b30'; g.fillRect(-s.r, -s.r, 2 * s.r, 2 * s.r); g.fillStyle = '#fff'; rr(-s.r * 0.5, -s.r * 0.16, s.r, s.r * 0.3, s.r * 0.12); }
   g.restore(); g.strokeStyle = `rgba(255,255,255,${0.55 + 0.45 * hit})`; g.lineWidth = Math.max(2, s.r * 0.07); g.stroke(); g.restore();
-  if (x.taps) {      // how many taps it has had
-    const text = '(' + x.taps + '/' + CALL_TAPS + ')', size = 30 + 14 * hit; g.font = `900 ${size}px -apple-system,Roboto,sans-serif`; const half = g.measureText(text).width / 2 + 8, tx = Math.max(half, Math.min(W - half, s.x)), ty = s.y - s.r * 1.3 - 10;
+  if (x.taps || now - x.from >= 500 * (play && play.rate || 1)) {      // how many taps it has had: after half a second also that it had none
+    const text = '(' + (x.taps || 0) + '/' + CALL_TAPS + ')', size = 30 + 14 * hit; g.font = `900 ${size}px -apple-system,Roboto,sans-serif`; const half = g.measureText(text).width / 2 + 8, tx = Math.max(half, Math.min(W - half, s.x)), ty = s.y - s.r * 1.3 - 10;
     g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = '#000'; g.strokeText(text, tx, ty); g.fillStyle = '#ff2d2d'; g.fillText(text, tx, ty); }
   g.textAlign = 'center';
 }
