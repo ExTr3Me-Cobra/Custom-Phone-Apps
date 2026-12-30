@@ -77,7 +77,7 @@ else { Say 'Installing PyTorch for the processor (no NVIDIA card found, so split
 Check 'Installing PyTorch'
 
 Say 'Installing Demucs (instrument splitter) and yt-dlp (YouTube downloader)'
-& $uv pip install --python $py 'demucs==4.0.1' 'numpy' -U 'yt-dlp[default]'
+& $uv pip install --python $py 'demucs==4.0.1' 'numpy' -U 'yt-dlp[default,curl-cffi]'
 Check 'Installing Demucs and yt-dlp'
 
 # The icon next to the clock. Without these the helper still works, with its page in the browser instead.

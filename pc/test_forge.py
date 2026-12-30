@@ -225,6 +225,11 @@ class Fakes:
     def look(self, video):
         return {'id': video, 'title': 'Never Gonna', 'channel': 'Rick', 'duration': 212, 'url': 'https://www.youtube.com/watch?v=' + video}
 
+    clip_seconds = 45
+
+    def look_clip(self, url):
+        return {'title': 'Big Tune', 'channel': 'Maker', 'duration': self.clip_seconds, 'url': url}
+
     def search(self, title, artist, seconds, say):
         if title in self.fail_titles:
             raise RuntimeError('No good match on YouTube for this song.')
@@ -235,7 +240,7 @@ class Fakes:
                     {'video': vid + '-live', 'title': title + ' (Live)', 'channel': artist, 'seconds': 250},
                     {'video': vid + '-vid', 'title': title + ' (Official Video)', 'channel': 'Vevo', 'seconds': None}]}
 
-    def download(self, url, folder, say, m4a=False):
+    def download(self, url, folder, say, m4a=False, clip=False):
         self.downloads.append((url, m4a))
         say('Downloading the song', 0.5)
         (folder / self.gives).write_bytes(self.sound.get(url, b'SOUND of ' + url.encode()))
@@ -271,7 +276,7 @@ def pc(tmp_path, monkeypatch):
 
     def no_network(*a, **k):
         raise AssertionError('a test tried to reach the network')
-    for name in ('spotify_get', 'search', 'look', 'download', 'github'):
+    for name in ('spotify_get', 'search', 'look', 'look_clip', 'download', 'github'):
         monkeypatch.setattr(forge, name, no_network)
     p = Pc(tmp_path)
     yield p
@@ -282,7 +287,7 @@ def pc(tmp_path, monkeypatch):
 @pytest.fixture
 def fakes(pc, monkeypatch):
     f = Fakes()
-    for name in ('look', 'search', 'download', 'run_ffmpeg', 'add_job', 'silent_share'):
+    for name in ('look', 'look_clip', 'search', 'download', 'run_ffmpeg', 'add_job', 'silent_share'):
         monkeypatch.setattr(forge, name, getattr(f, name))
     return f
 
@@ -452,6 +457,53 @@ def test_youtube_and_unknown_links(pc, monkeypatch):
     monkeypatch.setattr(forge, 'spotify_get', lambda address: (address, embed_page(too_long)))
     s, got = pc.json('POST', '/jobs', pc.code, {'link': 'https://open.spotify.com/track/' + TRACK_ID})
     assert s == 400 and '10 minutes' in got['error']
+
+
+def test_clip_links():
+    plain = 'https://www.tiktok.com/@_/video/7106798200794926362'
+    for url in ('https://www.tiktok.com/@some.one_1/video/7106798200794926362?is_from_webapp=1&x=2', 'https://m.tiktok.com/v/7106798200794926362.html',
+                'https://tiktok.com/@a/photo/7106798200794926362', 'look at this https://www.tiktok.com/@a/video/7106798200794926362 wow'):
+        assert forge.link_clip(url) == plain, url
+    assert forge.link_clip('https://vm.tiktok.com/ZTR45GpSF/') == 'https://vm.tiktok.com/ZTR45GpSF'
+    assert forge.link_clip('https://www.tiktok.com/t/ZTRC5xgJp/?a=b') == 'https://www.tiktok.com/t/ZTRC5xgJp'
+    for url in ('https://www.tiktok.com/@someone', 'https://www.tiktok.com/@someone/live', 'https://www.tiktok.com/music/x-123456', 'https://tiktok.com.evil.com/@a/video/7106798200794926362',
+                'https://evil.com/@a/video/7106798200794926362', 'file://www.tiktok.com/@a/video/7106798200794926362', 'https://vm.tiktok.com/', 'hello'):
+        assert forge.link_clip(url) is None, url
+
+
+def test_clip_names():
+    assert forge.clip_name({'track': 'Big Fun', 'artists': ['A', 'B'], 'uploader': 'x'}) == ('Big Fun', 'A, B')
+    assert forge.clip_name({'track': 'original sound - x', 'title': 'So good #fyp  @bob', 'channel': 'Xavier'}) == ('So good', 'Xavier')
+    assert forge.clip_name({'title': 'TikTok video #123', 'uploader': 'x'}) == ('Clip by x', 'x')
+    assert forge.clip_name({}) == ('Clip', '')
+
+
+def test_a_clip_becomes_a_song(pc, fakes):
+    fakes.gives = 'song.mp4'
+    link = {'link': 'https://www.tiktok.com/@a/video/7106798200794926362', 'split': False}
+    for turn in range(2):               # the second time it is still here
+        job = pc.json('POST', '/jobs', pc.code, link)[1]['jobs'][0]
+        assert job['state'] == 'done' and job['song'] == 'song.m4a' and job['title'] == 'Big Tune' and job['artist'] == 'Maker' and job['seconds'] == 45
+        assert not job.get('video') and 'source' not in job and len(fakes.downloads) == 1
+
+
+@pytest.mark.parametrize('seconds,ok', [(300, True), (302, False)])
+def test_a_clip_has_a_longest_length(pc, fakes, seconds, ok):
+    fakes.clip_seconds = seconds
+    job = pc.json('POST', '/jobs', pc.code, {'link': 'https://vm.tiktok.com/ZTR45GpSF/'})[1]['jobs'][0] if ok else None
+    if not ok:
+        job = pc.json('POST', '/jobs', pc.code, {'link': 'https://vm.tiktok.com/ZTR45GpSF/', 'split': False})[1]['jobs'][0]
+        assert job['state'] == 'error' and job['error'] == 'That video is longer than 5 minutes.' and not fakes.downloads
+    else:
+        assert fakes.downloads
+
+
+def test_a_clip_that_fails_says_so_plainly(pc, fakes, monkeypatch):
+    def down(url):
+        raise RuntimeError('ERROR: [TikTok] 123: Your IP address is blocked')
+    monkeypatch.setattr(forge, 'look_clip', down)
+    job = pc.json('POST', '/jobs', pc.code, {'link': 'https://vm.tiktok.com/ZTR45GpSF/', 'split': False})[1]['jobs'][0]
+    assert job['state'] == 'error' and 'could not be fetched' in job['error'] and 'iktok' not in job['error'].lower()
 
 
 def test_the_web_gets_m4a_and_android_keeps_opus(pc, fakes):

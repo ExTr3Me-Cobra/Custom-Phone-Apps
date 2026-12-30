@@ -771,7 +771,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 207;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 208;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 async function gh(path, opt = {}) {
@@ -1488,7 +1488,7 @@ async function fetchFar(m) {
   try { await getFar(m); done(); await homeAgain(); }
   catch (e) { done(); failed.add(m.id); await listSongs(); say('Could not get that song: ' + e.message + '.'); }
 }
-const LINK = /https?:\/\/[^\s]*(spotify\.com|spotify\.link|youtube\.com|youtu\.be)[^\s]*/i;
+const LINK = /https?:\/\/[^\s]*(spotify\.com|spotify\.link|youtube\.com|youtu\.be|tiktok\.com)[^\s]*/i;
 /**
  * Leaves a request in the library for the owner's PC and waits for its answer, showing how it is getting on.
  * Songs the PC put in the library are then fetched onto this device. Gives back a note for the player, or ''.
@@ -1538,7 +1538,7 @@ async function addFromLink(text) {
   if ((busy && !queue.length) || queue.length >= QUEUE_MOST) return;
   const had = await accAsk();
   if ((busy && !queue.length) || queue.length >= QUEUE_MOST) return;
-  const item = { key: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: /spotify/i.test(m[0]) ? 'Adding from Spotify' : 'Adding from YouTube', note: '' };
+  const item = { key: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: /spotify/i.test(m[0]) ? 'Adding from Spotify' : /youtu/i.test(m[1]) ? 'Adding from YouTube' : 'Adding a song', note: '' };
   if (!queue.length) queueNotes = [];
   queue.push(item); busy = true; $('add').disabled = true; $('homeNote').textContent = '';
   if ($('home').classList.contains('on')) await listSongs();

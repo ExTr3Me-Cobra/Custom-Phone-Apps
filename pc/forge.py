@@ -224,6 +224,69 @@ def look(video: str) -> dict:
             'live': bool(info.get('is_live')) or info.get('live_status') in ('is_live', 'is_upcoming')}
 
 
+MAX_CLIP_SECONDS = 300      # no clip longer than five minutes
+CLIP_VIDEO = re.compile(r'/@[\w.-]*/(?:video|photo)/(\d{5,25})/?')
+CLIP_SHORT = {'vm.tiktok.com': r'/(\w{5,20})/?', 'vt.tiktok.com': r'/(\w{5,20})/?',
+              'www.tiktok.com': r'/t/(\w{5,20})/?', 'tiktok.com': r'/t/(\w{5,20})/?'}
+
+
+class ClipError(RuntimeError):
+    """A clip that is not taken. The message is for the person to read."""
+
+
+def clip_url(url: str):
+    """The plain address of the TikTok a link points at, or None when it isn't a link to one. Share links
+    ("vm.tiktok.com/...") stay short here: only TikTok knows where they lead."""
+    try:
+        u = urllib.parse.urlparse(url.strip())
+        host = (u.hostname or '').lower()
+    except ValueError:
+        return None
+    if u.scheme not in ('http', 'https'):
+        return None
+    if host in ('tiktok.com', 'www.tiktok.com', 'm.tiktok.com'):
+        m = CLIP_VIDEO.fullmatch(u.path) or re.fullmatch(r'/v/(\d{5,25})(?:\.html)?/?', u.path)
+        if m:
+            return 'https://www.tiktok.com/@_/video/' + m.group(1)
+    m = re.fullmatch(CLIP_SHORT[host], u.path) if host in CLIP_SHORT else None
+    return ('https://www.tiktok.com/t/' if '/t/' in u.path else f'https://{host}/') + m.group(1) if m else None
+
+
+def link_clip(text: str):
+    """The TikTok named somewhere in a piece of shared text, or None."""
+    for word in [text.strip()] + re.findall(r'https?://[^\s<>"\']+', text):
+        url = clip_url(word) or clip_url('https://' + word if '://' not in word else word)
+        if url:
+            return url
+    return None
+
+
+def clip_name(info: dict):
+    """(title, artist) for a clip: the song it uses when that is known, else what its maker wrote."""
+    maker = str(info.get('channel') or info.get('uploader') or '').strip()
+    track = str(info.get('track') or '').strip()
+    if track and not re.match(r'(?i)(original sound|son original|sonido original|som original|originalton|promoted music)', track):
+        artists = info.get('artists') if isinstance(info.get('artists'), list) else []
+        return track[:200], (', '.join(str(a) for a in artists if a) or str(info.get('artist') or '') or maker)[:200]
+    words = re.sub(r'\s+', ' ', re.sub(r'[#@]\S+', ' ', str(info.get('title') or ''))).strip(' .\u2026-|')
+    if not words or 'tiktok' in words.lower():
+        words = 'Clip by ' + maker if maker else 'Clip'
+    return words[:200], maker[:200]
+
+
+def look_clip(url: str) -> dict:
+    """What a TikTok is: {'title', 'channel', 'duration', 'url'}."""
+    import yt_dlp
+    with yt_dlp.YoutubeDL(ydl_options()) as ydl:
+        if CLIP_VIDEO.fullmatch(urllib.parse.urlparse(url).path) is None:       # a share link: followed one step, and only to one clip
+            url = clip_url(str((ydl.extract_info(url, download=False, process=False) or {}).get('url') or '')) or ''
+            if CLIP_VIDEO.fullmatch(urllib.parse.urlparse(url).path) is None:
+                raise ClipError('That link does not lead to one video.')
+        info = ydl.extract_info(url, download=False) or {}
+    title, channel = clip_name(info)
+    return {'title': title, 'channel': channel, 'duration': info.get('duration'), 'url': url}
+
+
 def search(title: str, artist: str, seconds: float, say) -> dict:
     """The best matching YouTube result as {'id', 'title', 'channel', 'duration', 'url'}."""
     import yt_dlp
@@ -275,9 +338,10 @@ def source_of(cand: dict) -> dict:
             'seconds': seconds if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) else None}
 
 
-def download(url: str, folder: Path, say, m4a: bool = False) -> Path:
+def download(url: str, folder: Path, say, m4a: bool = False, clip: bool = False) -> Path:
     """The sound of a YouTube video, as YouTube stores it (no re-encoding, so nothing is lost).
-    m4a: take YouTube's AAC version when there is one, because iPhones cannot play the Opus one."""
+    m4a: take YouTube's AAC version when there is one, because iPhones cannot play the Opus one.
+    clip: a TikTok. What is heard in the video itself, not the bare song that TikTok lists beside it."""
     import yt_dlp
 
     def hook(d):
@@ -288,6 +352,8 @@ def download(url: str, folder: Path, say, m4a: bool = False) -> Path:
 
     wanted = 'bestaudio[ext=m4a][acodec^=mp4a]/bestaudio[ext=m4a]/bestaudio/best' if m4a else \
         'bestaudio[acodec=opus]/bestaudio[ext=m4a]/bestaudio/best'
+    if clip:
+        wanted = 'best[vcodec!=none][acodec!=none]/bestaudio/best'
     opts = {**ydl_options(), 'format': wanted, 'max_filesize': MAX_DOWNLOAD,
             'outtmpl': str(folder / 'song.%(ext)s'), 'progress_hooks': [hook], 'overwrites': True}
     with yt_dlp.YoutubeDL(opts) as ydl:
@@ -712,7 +778,9 @@ def to_m4a(song: Path, folder: Path, say) -> Path:
 
 class Job:
     def __init__(self, key: str, title: str, artist: str, seconds: float, upload: Path | None = None,
-                 split: bool = True, video: str | None = None, m4a: bool = False, source: str | None = None):
+                 split: bool = True, video: str | None = None, m4a: bool = False, source: str | None = None,
+                 clip: str | None = None):
+        self.clip = clip            # a TikTok: its own sound is the song
         self.video = video          # a YouTube video the phone named itself: no search, this one
         self.split = split          # False: the phone only wants the song, not its instruments
         self.m4a = m4a              # True: hand the song back as AAC in an .m4a file (for the web game)
@@ -770,10 +838,10 @@ def cached(folder: Path):
 
 def run(job: Job):
     done = cached(job.folder)
-    if done and not job.upload and not job.video and not done.get('video'):
+    if done and not job.upload and not job.video and not job.clip and not done.get('video'):
         # Kept from before the sources were noted: the song is looked for afresh, so there is a choice of sources.
         done = None
-    if done and job.video and done.get('match'):
+    if done and (job.video or job.clip) and done.get('match'):
         job.title, job.artist = done['match'].get('title') or job.title, done['match'].get('channel') or job.artist
     if done and (done.get('split', True) or not job.split):
         os.utime(job.folder / 'done.json')
@@ -793,6 +861,21 @@ def run(job: Job):
         if job.upload:
             song = job.folder / ('song' + job.upload.suffix)
             shutil.move(str(job.upload), song)
+        elif job.clip:
+            job.say('Looking at the link')
+            try:
+                found = look_clip(job.clip)
+                if (found.get('duration') or 0) > MAX_CLIP_SECONDS + 1:
+                    raise ClipError('That video is longer than 5 minutes.')
+                job.title, job.artist = found['title'], found['channel']
+                match = {k: found.get(k) for k in ('title', 'channel', 'duration', 'url')}
+                job.say('Downloading the song', 0)
+                song = download(found['url'], job.folder, job.say, job.m4a, clip=True)
+            except ClipError:
+                raise
+            except Exception as e:  # noqa: BLE001 - the details are for this PC's log, not for the phone
+                log('clip failed:', job.clip, '|', str(e)[:300])
+                raise RuntimeError('That link could not be fetched. It may be private, removed or blocked right now')
         elif job.video:
             job.say('Looking at the YouTube link')
             found = look(job.video)
@@ -923,6 +1006,10 @@ def jobs_for_link(text: str, split: bool):
             raise LinkError('That song is longer than 10 minutes.')
         return jobs, skipped
     video = link_video(text)
+    clip = None if video else link_clip(text)
+    if clip:
+        return [add_job(Job('clip-' + hashlib.sha1(clip.encode()).hexdigest()[:16] + '-m4a', 'Clip', '', 0, split=split,
+                            m4a=True, clip=clip))], 0
     if not video:
         raise LinkError('That is not a Spotify or YouTube link.')
     return [add_job(Job('ytv-' + re.sub(r'\W', '_', video) + '-m4a', 'YouTube song', '', 0, split=split, video=video,
@@ -2606,7 +2693,7 @@ def keep_ytdlp_fresh():
         if not os.path.isfile(uv):
             return
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-        r = subprocess.run([uv, 'pip', 'install', '--python', sys.executable, '-U', 'yt-dlp[default]'],
+        r = subprocess.run([uv, 'pip', 'install', '--python', sys.executable, '-U', 'yt-dlp[default,curl-cffi]'],
                            capture_output=True, stdin=subprocess.DEVNULL, creationflags=flags, timeout=600)
         log('yt-dlp update:', 'ok' if r.returncode == 0 else r.stderr.decode('utf-8', 'replace')[-200:])
         if r.returncode == 0:                   # a failed update is tried again the next time the helper starts
