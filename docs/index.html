@@ -16,6 +16,7 @@
 <link rel="icon" href="icon-180.png">
 <style>
   :root { color-scheme: dark; color-scheme: only dark; }      /* "only": a browser that forces its own dark mode on pages leaves these colours alone */
+  @media (prefers-color-scheme: dark) { :root { color-scheme: only dark; } body { background-color: #0a0f0c; } }      /* some look for this rule instead */
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #0a0f0c; color: #e8f2ec; overflow: hidden;
     font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -335,6 +336,7 @@
   #autoReset svg { flex: none; } #autoReset .say { flex: 1; min-width: 0; } #autoReset b { display: block; font-size: 21px; font-weight: 800; line-height: 1.15; } #autoReset small { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; line-height: 1.3; color: #3b2600; font-weight: 600; }
   #autoReset .flip { flex: none; position: relative; width: 62px; height: 36px; border-radius: 18px; background: #6e5a2c; transition: background .18s; } #autoReset .flip::after { content: ''; position: absolute; left: 4px; top: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .18s; }
   #autoReset.on { border-color: #fff; box-shadow: 0 0 0 4px rgba(0,0,0,.55), 0 0 34px rgba(255,200,60,.95); } #autoReset.on .flip { background: #0f7a35; } #autoReset.on .flip::after { transform: translateX(26px); }
+  #autoReset { background: none; border-color: transparent !important; } #autoReset > :not(canvas) { opacity: 0; } #autoReset canvas { inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); border-radius: 18px; pointer-events: none; }      /* what is seen is a picture (autoPaint): Samsung's browser paints over the colours of a page, but not of a picture */
   .bountyEye { width: 100%; margin: 6px 0 2px; padding: 9px 12px; min-height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 14px; background: #0b2415; color: #7dffac; border: 1.5px solid #35e07a; }
   .bountyEye.paid { background: #2a0d0d; color: #ffb0a8; border-color: #c23a33; }
   .bCard { width: 100%; box-sizing: border-box; margin: 10px 0 0; padding: 12px 14px; border-radius: 16px; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 15px; font-weight: 600; } .bCard > div:first-child { flex: 1; min-width: 0; } .bCard b { display: block; color: #fff; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .bCard .price { font-size: 21px; }
@@ -585,8 +587,8 @@
   <div class="dim">A missed tile or a wrong tap makes the music dip and go dull for a moment, with a soft thud.</div>
   </div>
   <div class="set">
-  <label id="fullRow"><input type="checkbox" id="full" style="width:auto;margin-right:8px">Full screen</label>
-  <div class="dim">Lets phones with a 120 Hz screen draw songs at up to 120 pictures a second. Off uses less battery.</div>
+  <label id="quickRow"><input type="checkbox" id="quick" style="width:auto;margin-right:8px">Up to 120 frames a second</label>
+  <div class="dim">For phones with a 120 Hz screen. Off uses less battery.</div>
   </div>
   <div class="set">
   <label>Notifications</label>
@@ -684,9 +686,8 @@
   </div>
 </div>
 
-<canvas id="fastC" width="1" height="1" aria-hidden="true" style="position:fixed;inset:auto auto 0 0;width:1px;height:1px;opacity:.01;pointer-events:none"></canvas><!-- see fastOn -->
 <div id="game" class="screen">
-  <canvas id="c"></canvas>
+  <canvas id="c"></canvas><canvas id="sideC" aria-hidden="true" style="display:none;pointer-events:none"></canvas><!-- see side -->
   <div id="lineSet" hidden style="position:absolute;left:16px;right:16px;top:calc(12px + var(--safe-top, env(safe-area-inset-top)));z-index:3;padding:14px;border-radius:14px;background:#0a0f0c;border:1px solid #2c4034;text-align:center">
     <div class="dim" id="lineSetNo"></div><h2 id="lineSetTitle" style="margin:4px 0 6px;font-size:20px"></h2>
     <div class="dim" id="lineSetText" style="line-height:1.4"></div>
@@ -739,7 +740,7 @@ const prefs = {
   get barThick() { return Math.max(1, Math.min(24, +(localStorage.barThick || 12))); }, set barThick(v) { localStorage.barThick = v; },     // the gold bar and the purple ones, in pixels
   get sides() { return localStorage.barSides === '1'; }, set sides(v) { localStorage.barSides = v ? '1' : '0'; },      // they are caught by pressing both of their ends at once, not by a jerk
   get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
-  get full() { return localStorage.full !== '0'; }, set full(v) { localStorage.full = v ? '1' : '0'; },      // full screen, for 120 pictures a second (see fastOn)
+  get quick() { return localStorage.quick !== '0'; }, set quick(v) { localStorage.quick = v ? '1' : '0'; },      // up to 120 pictures a second on Android (see side)
   get duck() { return localStorage.duck !== '0'; }, set duck(v) { localStorage.duck = v ? '1' : '0'; },      // on unless switched off
 };
 
@@ -898,7 +899,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 250;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 251;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2222,7 +2223,7 @@ class Engine {
 const FIRST_TILE_MS = 2000, LEAD_MS = 1200, COUNT_MS = 3000;
 let ctx = null;          // the sound output, made on the first tap (phones only allow sound after a touch)
 let play = null;
-const canvas = $('c'), g = canvas.getContext('2d');
+const canvas = $('c'); let g = canvas.getContext('2d');      // (while a picture is drawn beside the page, g is another one: see side)
 
 // ---------------------------------------------------------------- ghosts
 // A finished run is kept with its score at every moment, as ghosts/<song>/<player>/<difficulty>.json in the library
@@ -2394,7 +2395,7 @@ async function soundReady(gone) {
 async function soundMend(p) {
   const at = songNow(); p.paused = true; p.engine.letGo(at); stopSound(); p.source = null;
   if (!(await soundReady(() => play !== p || p.over)) || play !== p || p.over) return;
-  shade(null); p.paused = false; p.stood = null; begin(at <= 0 ? 0 : Math.max(0, at - 600)); requestAnimationFrame(frame);
+  shade(null); p.paused = false; p.stood = null; begin(at <= 0 ? 0 : Math.max(0, at - 600)); nextFrame();
 }
 // THE SWITCH FOR BOUNTIES: false takes everything about them out of the game (colours, prices, stamps, forced ghost, winning, Cobra's list). What players already won
 // stays in their wallets, which go on showing while there is money in them. Nothing is deleted: true brings it all back as it was.
@@ -2436,8 +2437,22 @@ const stampHtml = b => `<div class="stamp"><img src="${faceOf(b.win.who)}" alt="
 const autoReset = () => localStorage.autoReset === '1';
 function autoShow(on) {
   const b = $('autoReset'), is = autoReset(); b.style.display = on ? '' : 'none'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', is); b.classList.toggle('on', is);
-  b.innerHTML = `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 3.500v4.500h4.500"/></svg><span class="say"><b>Auto reset: ${is ? 'On' : 'Off'}</b><small>Starts over once ${boss() ? 'your score' : 'the bounty'} is out of reach</small></span><i class="flip"></i>`;
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 3.500v4.500h4.500"/></svg><span class="say"><b>Auto reset: ${is ? 'On' : 'Off'}</b><small>Starts over once ${boss() ? 'your score' : 'the bounty'} is out of reach</small></span><i class="flip"></i><canvas aria-hidden="true"></canvas>`; autoPaint();
 }
+/** The gold switch as a picture, laid exactly over the words and the switch that stand there. */
+function autoPaint() {
+  const b = $('autoReset'), c = b.querySelector('canvas'), w = b.offsetWidth, h = b.offsetHeight; if (!c || !w) return; const is = autoReset(), d = Math.min(3, devicePixelRatio || 1), x = c.getContext('2d'), box = b.getBoundingClientRect(), k = box.width / w || 1;
+  c.style.inset = 'auto'; c.style.left = -b.clientLeft + 'px'; c.style.top = -b.clientTop + 'px'; c.style.width = w + 'px'; c.style.height = h + 'px'; c.width = Math.round(w * d); c.height = Math.round(h * d); x.scale(d, d);
+  const at = el => { const r = el.getBoundingClientRect(); return { x: (r.left - box.left) / k, y: (r.top - box.top) / k, w: r.width / k, h: r.height / k }; }, round = (l, t, ww, hh, r) => { x.beginPath(); x.roundRect(l, t, ww, hh, r); };
+  const gold = x.createLinearGradient(w / 2 - h / 2 - w / 4, 0, w / 2 + h / 2 + w / 4, h); for (const [p, col] of [[0, '#b8860b'], [0.28, '#f3c64b'], [0.46, '#fff0b0'], [0.62, '#e3ab25'], [1, '#a8740a']]) gold.addColorStop(p, col);
+  round(1.5, 1.5, w - 3, h - 3, 16.5); x.fillStyle = gold; x.fill(); x.lineWidth = 3; x.strokeStyle = is ? '#fff' : '#ffe9a0'; x.stroke();
+  const icon = at(b.querySelector('svg')); x.save(); x.translate(icon.x, icon.y); x.scale(icon.w / 24, icon.h / 24); x.lineWidth = 2.6; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#2a1a00'; for (const p of b.querySelectorAll('svg path')) x.stroke(new Path2D(p.getAttribute('d'))); x.restore();
+  x.textBaseline = 'middle';
+  for (const [el, col] of [[b.querySelector('b'), '#2a1a00'], [b.querySelector('small'), '#3b2600']]) { const r = at(el), f = getComputedStyle(el), tall = parseFloat(f.lineHeight) || r.h; x.font = f.fontWeight + ' ' + f.fontSize + ' ' + f.fontFamily; x.fillStyle = col;
+    const lines = ['']; for (const word of el.textContent.split(' ')) { const more = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + word : word; if (x.measureText(more).width > r.w + 1 && lines[lines.length - 1]) lines.push(word); else lines[lines.length - 1] = more; } lines.forEach((t, n) => x.fillText(t, r.x, r.y + tall * (n + 0.5))); }
+  const f = at(b.querySelector('.flip')); round(f.x, f.y, f.w, f.h, f.h / 2); x.fillStyle = is ? '#0f7a35' : '#6e5a2c'; x.fill(); x.beginPath(); x.arc(f.x + (is ? f.w - f.h / 2 : f.h / 2), f.y + f.h / 2, f.h / 2 - 4, 0, 6.3); x.fillStyle = '#fff'; x.fill();
+}
+if (window.ResizeObserver) new ResizeObserver(() => autoPaint()).observe($('autoReset'));
 $('autoReset').onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; autoShow(true); };
 /**
  * The most this run could still end with, never less than what is possible: every tile a Perfect, the streak never broken, held tiles shaken as fast as a
@@ -2729,7 +2744,7 @@ async function startPlay(song, diff, plain, watch) {
   hush(); if (!queue.length) queueNotes = [];
   const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 has the speed its invite says
   const chal = song.lesson == null && !duel ? chalNext : null; chalNext = null;      // a Player Challenge: against the run that was sent, at its speed
-  matchLoads = !!duel; show('game'); fastOn(); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true);
+  matchLoads = !!duel; show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true);
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   if (!(await soundReady(() => duel && duel.off))) return;
@@ -2806,7 +2821,7 @@ async function startPlay(song, diff, plain, watch) {
   else if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) { const [mine, theirs] = battleDeal(play, spot, duel.arms, duel.count); play.engine.strikes = mine; if (duel.host) duel.deal = theirs; } if (duel.bot) botJoin(play, duel, notes); duelLoading = null; if (!(await duelLineUp(play))) return; }      // both phones start the song together
   shade(null); resize(); settleBars(play); if (watch) showReady(play);
   begin(0);
-  requestAnimationFrame(frame);
+  nextFrame();
 }
 // ---------------------------------------------------------------- the phone's motion sensor (for the gold bar)
 // Android gives it freely. An iPhone asks its owner once, and only from a tap: so the first tap after opening the
@@ -3043,7 +3058,7 @@ function pause() {
   shade('<h2>Paused</h2><button id="go">Carry on</button><button class="line" id="again">Start again</button><button class="line" id="quit">Back to songs</button>');
   $('go').onclick = async () => {      // the sound may have been taken away by a call: it is woken first
     $('go').disabled = true; if (!(await soundReady(() => play !== p || !p.paused))) return;
-    if (play !== p || !p.paused) return; shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); requestAnimationFrame(frame); };
+    if (play !== p || !p.paused) return; shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); nextFrame(); };
   $('again').onclick = () => p.show ? showRun(p.show.b) : replay(p);
   $('quit').onclick = quit;
   if (p.song.lesson != null && !localStorage.tutorialDone) $('quit').remove();   // the first tutorial has to be finished
@@ -3315,7 +3330,7 @@ const glowOf = n => plainly ? 0 : n, fewer = (n, less) => plainly ? less : n;
 function resize() {
   DPR = Math.min(3, window.devicePixelRatio || 1) * SHARP[sharp];
   W = canvas.clientWidth; H = canvas.clientHeight;
-  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR); if (side.back) { side.back.width = canvas.width; side.back.height = canvas.height; } sideHide();
 }
 addEventListener('resize', resize);
 function rr(x, y, w, h, r) {
@@ -3330,40 +3345,51 @@ function boostColor(clock, tileT, deep) {
   if (x > span) x = span * 2 - x;
   return hsv(88 + x, 0.8, deep ? 0.78 : 1);
 }
-// Browsers on Android hold a page to 60 pictures a second on a 120 Hz screen, but for the moments a finger drags. They let go of that for a page that
-// fills the whole screen and has a canvas in it, which they take for a game. So the whole app goes full screen at the first touch and stays so, as the browser
-// says how to leave it each time it is entered. (It only allows it right after a touch.) In the menus the game's own canvas is not in sight, hence the tiny one (fastC).
-// Once something has ended it, the back button above all, it waits for the next song. Never on an iPhone or iPad. A phone that gets no faster by it is left alone for three days, then tried again.
-const fastCan = () => /Android/.test(navigator.userAgent) && !!document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
-const fast = { on: false, slow: 0, held: false, tap: 0, pop: 0, did: 0 }, isFull = () => !!document.fullscreenElement;
-function fastOn() {
-  if (isFull() || !fastCan() || !prefs.full || Date.now() < +(localStorage.fastNo || 0)) return; fast.slow = 0;
-  try { Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(e => diag('full', 'refused: ' + e.message, boss())); } catch (e) {}
-}
-function fastOff() { if (!fast.on) return; fast.on = false; try { if (isFull()) Promise.resolve(document.exitFullscreen()).catch(() => {}); } catch (e) {} }
-document.addEventListener('fullscreenchange', () => {
-  if (isFull()) { fast.on = true; fast.held = false; diag('full', 'on, ' + innerWidth + 'x' + innerHeight, boss()); return; }
-  const ago = Date.now() - fast.tap; diag('full', { ended: fast.on ? 'by the phone' : 'by the app', on: (document.querySelector('.screen.on') || {}).id, hidden: document.hidden, focus: document.hasFocus(), touched: ago, back: Date.now() - fast.pop }, boss());
-  if (!fast.on) return; fast.on = false; fast.held = true;
-  if (!document.hidden && document.hasFocus() && ago > 400) setTimeout(() => { if (isFull() || Date.now() - fast.pop < 800) return; fast.did = Date.now(); dispatchEvent(new PopStateEvent('popstate')); }, 200);      // the back button: the browser kept it for itself to leave the full screen (unless the app was told of it too)
-});
-addEventListener('click', ev => { fast.tap = Date.now(); if (isFull() || fast.held || $('signin').classList.contains('on') || (ev.target.closest && ev.target.closest('input, textarea, select, label, a'))) return; setTimeout(() => { if (!fast.held) fastOn(); }, 0); }, true);      // after the touch has done its own work
-/** What the last seconds of a song in full screen say about this phone: how fast it can go, or that it gains nothing. */
-function fastSeen(fps) {
-  if (!fast.on) return; const top = phone.hzMax || 60;
-  if (fps > top * 1.15) { phone.hzMax = RATES.reduce((best, r) => Math.abs(r - fps) < Math.abs(best - fps) ? r : best, RATES[0]); keep('phone', phone); }
-  if (fps > 75) { fast.slow = 0; return; } if (++fast.slow === 5) { localStorage.fastNo = Date.now() + 3 * 864e5; diag('run', 'full screen gives no more than ' + Math.round(fps) + ' pictures a second'); }
-}
-/** A trial, only on Cobra's own phone and once for each opening of the app: does a canvas that is drawn beside the page (in a worker) get more pictures a second than the page does? Ten seconds into a song a dot of one pixel is drawn that way for three seconds, and both rates go into the log. */
-let sideTried = false;
-function sideTrial(p) {
-  if (sideTried || !boss() || !/Android/.test(navigator.userAgent) || !HTMLCanvasElement.prototype.transferControlToOffscreen || songNow() < 10000 * (p.rate || 1)) return; sideTried = true;
+// ---- Up to 120 pictures a second on Android. The browsers there hold a page to 60 on a 120 Hz screen, but not a canvas that is shown from beside the page, in
+// a worker. So a worker keeps the time: at each picture of the screen it asks the page for one, the page draws it as ever (on a canvas out of sight, side.back)
+// and hands it over, and the worker puts it on the canvas that lies over the game's own (sideC). Nothing else changes: touches, sound and judging go by the
+// clock, not by pictures. On a phone that is no faster for it the game goes back to its own canvas, and it is tried again after three days.
+const pageG = g; let paper = canvas;      // paper: the canvas that g draws on
+const side = { on: false, dead: false, work: null, back: null, g: null, next: null, timer: 0, late: 0, slow: 0, drew: false, busy: false, shown: false };
+const sideCode = `let c,x,want=false,late=false,idle=0,runs=false;
+const loop=()=>{if(want){want=false;late=false;idle=0;postMessage(0)}else{late=true;idle++}if(idle<40)requestAnimationFrame(loop);else runs=false};
+onmessage=e=>{const d=e.data;if(d.c){c=d.c;x=c.getContext('bitmaprenderer');return}if(d.b!==undefined)x.transferFromImageBitmap(d.b);if(!d.want)return;idle=0;
+if(late&&runs){late=false;want=false;postMessage(0)}else want=true;if(!runs){runs=true;late=false;requestAnimationFrame(loop)}};`;
+const sideCan = () => !side.dead && prefs.quick && /Android/.test(navigator.userAgent) && !!window.OffscreenCanvas && !!HTMLCanvasElement.prototype.transferControlToOffscreen && Date.now() >= +(localStorage.sideNo || 0);
+function sideStart() {
+  if (side.on) return true; if (!sideCan()) return false;
   try {
-    const code = 'onmessage=e=>{const c=e.data,g=c.getContext("2d");let n=0,a=0;const f=t=>{if(!a)a=t;else n++;g.fillStyle=n%2?"#0a0f0c":"#0b100d";g.fillRect(0,0,1,1);if(t-a<3000)requestAnimationFrame(f);else{postMessage(Math.round(n*1000/(t-a)));close()}};requestAnimationFrame(f)}';
-    const dot = $('fastC').cloneNode(); dot.id = 'sideC'; document.body.append(dot); const off = dot.transferControlToOffscreen(), url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), w = new Worker(url), L = diagOf(p), n0 = L.frames, t0 = performance.now();
-    const end = what => { clearTimeout(late); w.terminate(); URL.revokeObjectURL(url); dot.remove(); diag('run', 'pictures a second for three seconds: page ' + Math.round((L.frames - n0) * 1000 / (performance.now() - t0)) + ', beside the page ' + what + ', full screen ' + isFull(), true); }, late = setTimeout(() => end('no answer'), 6000);
-    w.onmessage = ev => end(ev.data); w.onerror = ev => end('failed: ' + ev.message); w.postMessage(off, [off]);
-  } catch (e) { diag('run', 'drawing beside the page: ' + e.message, true); }
+    if (!side.work) { side.back = new OffscreenCanvas(canvas.width || 1, canvas.height || 1); side.g = side.back.getContext('2d'); const off = $('sideC').transferControlToOffscreen(), url = URL.createObjectURL(new Blob([sideCode], { type: 'text/javascript' }));
+      side.work = new Worker(url); side.work.onmessage = sideGo; side.work.onerror = ev => sideStop('failed: ' + ev.message, true); side.work.postMessage({ c: off }, [off]); }
+    side.on = true; side.slow = side.late = 0; side.back.width = canvas.width; side.back.height = canvas.height;
+  } catch (e) { sideStop('failed: ' + e.message, true); }
+  return side.on;
+}
+function sideGo() { clearTimeout(side.timer); const f = side.next; side.next = null; if (f) f(); }
+/** Back to the game's own canvas: for good (until the app is opened again) if it does not work here. */
+function sideStop(why, dead) { diag('run', 'pictures beside the page: ' + why, true); side.on = false; if (dead) side.dead = true; sideHide(); if (side.next) { clearTimeout(side.timer); side.next = null; requestAnimationFrame(frame); } }
+/** Something else is going to draw on the game's own canvas: the one over it goes out of sight. */
+function sideHide() { if (!side.shown || side.busy) return; side.shown = false; $('sideC').style.display = 'none'; if (!side.dead) try { side.work.postMessage({ b: null }); } catch (e) {} }
+/** Asks for the next picture of the game. */
+function nextFrame() {
+  if (play && play.eye || !sideStart()) { requestAnimationFrame(frame); return; }
+  if (!side.shown) { side.shown = true; $('sideC').style.display = ''; }
+  side.next = frame; if (!side.busy) side.work.postMessage({ want: true });
+  clearTimeout(side.timer); side.timer = setTimeout(() => { if (!side.next) return; if (!document.hidden && ++side.late > 5) return sideStop('no answer'); requestAnimationFrame(sideGo); }, 250);      // never left waiting
+}
+function frame() {
+  if (!side.on || (play && play.eye)) { oneFrame(); return; }
+  side.busy = true; side.drew = false; g = side.g; paper = side.back;
+  try { oneFrame(); } finally {
+    g = pageG; paper = canvas; side.busy = false;
+    if (side.on) { const want = !!side.next; if (side.drew) { const b = side.back.transferToImageBitmap(); side.work.postMessage({ b, want }, [b]); } else if (want) side.work.postMessage({ want }); }
+  }
+}
+/** What the last seconds of a song say about this phone: how fast it can go, or that it gains nothing by it. */
+function rateSeen(fps) {
+  const top = phone.hzMax || 60; if (fps > top * 1.1) { phone.hzMax = RATES.reduce((best, r) => Math.abs(r - fps) < Math.abs(best - fps) ? r : best, RATES[0]); keep('phone', phone); }
+  if (!side.on) return; if (fps > 70) { side.slow = side.late = 0; return; }
+  if (++side.slow >= (fps < 50 ? 2 : 4)) { localStorage.sideNo = Date.now() + 3 * 864e5; setTimeout(() => sideStop('no more than ' + Math.round(fps) + ' a second'), 0); }
 }
 /** Holds the game to the phone's own top rate (the highest it has ever been seen to redraw at). Every two seconds
  *  of play the pictures drawn are counted. Short of the top rate, the game is drawn a step less sharp, which is
@@ -3376,7 +3402,7 @@ function keepPace(p, clock) {
   if (f.sum < 2000) return;
   const fps = f.n * 1000 / f.sum; f.n = 0; f.sum = 0;
   if (f.skip > 0) { f.skip--; return; }      // the first seconds of a song, and the ones after a change, are not judged
-  fastSeen(fps); const top = phone.hzMax || 60;
+  rateSeen(fps); const top = phone.hzMax || 60;
   const note = () => { if (sharp || plainly) keep('paceKept', { sharp, plain: plainly, at: paceKept ? paceKept.at : Date.now() }); else localStorage.removeItem('paceKept'); };
   const set = to => { sharp = to; sessionStorage.sharp = to; resize(); f.skip = 1; }, bare = to => { plainly = to; f.skip = 1; };
   if (pace.tried) { const t = pace.tried; pace.tried = null; if (fps < top * 0.93 && fps < t.fps * (t.plain ? 1.04 : 1.08)) { if (t.plain) { pace.full = true; bare(false); } else { pace.stuck = true; set(t.was); } note(); return; } note(); }
@@ -3384,14 +3410,14 @@ function keepPace(p, clock) {
   if (!pace.stuck && sharp < SHARP.length - 1) { pace.tried = { was: sharp, fps }; set(sharp + 1); }
   else if (!plainly && !pace.full && fps < Math.min(60, top) * 0.9) { pace.tried = { plain: true, fps }; bare(true); }
 }
-function frame() {
+function oneFrame() {
   const p = play; if (!p || p.paused || p.over) return;
   // A clock that stands still for most of a second is stuck: the game would stay frozen.
   const beat = performance.now(), own = ctx.currentTime; if (!p.stood || p.stood.own !== own || beat - p.stood.seen > 300) p.stood = { own, at: p.stood && p.stood.own === own ? p.stood.at + (beat - p.stood.seen) : beat, seen: beat }; else p.stood.seen = beat;
   if (beat - p.stood.at > 800) { soundMend(p); return; }
   const now = songNow(), e = p.engine;
-  if (p.show) { keepPace(p, performance.now()); if (showFrame(p, now)) requestAnimationFrame(frame); return; }
-  keepPace(p, performance.now()); if (!p.eye) { diagFrame(p, beat, now); if (!p.duel) sideTrial(p); }
+  if (p.show) { keepPace(p, performance.now()); if (showFrame(p, now)) nextFrame(); return; }
+  keepPace(p, performance.now()); if (!p.eye) diagFrame(p, beat, now);
   e.update(now); if (p.ghost) ghostStep(p, now);
   if (p.duel && p.duel.battle) { wheelStep(p, now); potStep(p, now); callTick(p, p, now); }
   // A short buzz on a mistake: a tile that slipped past, or a wrong tap.
@@ -3402,7 +3428,7 @@ function frame() {
   if ((p.prize || p.goal) && autoStep(p, now)) return;
   const lastTile = e.tiles.length ? e.tiles[e.tiles.length - 1] : null;
   if (now > p.totalMs + 300 || (e.finished && lastTile && now > lastTile.t + lastTile.hold + 2500 && now > p.totalMs - 4000)) { finish(); return; }
-  requestAnimationFrame(frame);
+  nextFrame();
 }
 /** How far the middle lane is open: 1 on Extreme, and for the time of an Extreme attack, when it slides open and shut again; 0 on every other board. */
 function openOf(p, now) {
@@ -3418,6 +3444,7 @@ function laneAt(x, m) {
   return [lane, Math.max(0, Math.min(0.999, (x - laneX(lane, m)) / laneWide(lane, m))), lanes];
 }
 function draw(p, now) {
+  side.drew = true;
   const e = p.engine, clock = performance.now();
   g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalAlpha = 1;
   { const x = callOn(p, now); if (x) return drawCall(x, now, clock); }
@@ -3641,7 +3668,7 @@ function draw(p, now) {
   flat();
   drawWater(p, now, safeTop + 122, clock); drawSurge(p, now, clock);
   { const woozy = hexed(p, 'drunk', now, 700); if (woozy) {      // drunk: everything is seen twice, and the second one drifts about
-    const dx = (20 * Math.sin(now * 0.0023) + 8) * woozy, dy = 12 * Math.cos(now * 0.0031) * woozy; g.globalAlpha = 0.42 * woozy; g.drawImage(canvas, 0, 0, canvas.width, canvas.height, dx, dy, canvas.width / DPR, canvas.height / DPR); g.globalAlpha = 1; } }
+    const dx = (20 * Math.sin(now * 0.0023) + 8) * woozy, dy = 12 * Math.cos(now * 0.0031) * woozy; g.globalAlpha = 0.42 * woozy; g.drawImage(paper, 0, 0, paper.width, paper.height, dx, dy, paper.width / DPR, paper.height / DPR); g.globalAlpha = 1; } }
   { const dark = hexed(p, 'blackout', now, 180), low = Math.min(H / 2, hitY - bigH); if (dark) { g.globalAlpha = dark; g.fillStyle = '#000'; g.fillRect(0, 0, W, low); g.globalAlpha = 1; } }      // a blackout: the top half of the screen
   const y0 = safeTop;
   g.fillStyle = 'rgba(10,15,12,.85)'; g.fillRect(0, 0, W, y0 + 84);
@@ -3795,7 +3822,7 @@ function drawSurge(p, now, clock) {
 function drawFlash(p, now) {
   const x = hexOf(p, 'flash'); if (!x || now < x.from || now >= x.until) return;
   const at = now - x.from, clear = Math.max(0, (at - 650) / (x.until - x.from - 650)), light = Math.pow(1 - clear, 1.6);
-  if (!x.snap) { const c = x.snap = document.createElement('canvas'); c.width = Math.ceil(W / 3); c.height = Math.ceil(H / 3); c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height); }
+  if (!x.snap) { const c = x.snap = document.createElement('canvas'); c.width = Math.ceil(W / 3); c.height = Math.ceil(H / 3); c.getContext('2d').drawImage(paper, 0, 0, c.width, c.height); }
   g.globalAlpha = light; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
   g.globalAlpha = 0.3 * Math.min(1, at / 500) * (1 - clear); g.drawImage(x.snap, 0, 0, W, H); g.globalAlpha = 1;
 }
@@ -3874,7 +3901,7 @@ function diagDone() {
   try {
     const L = diagOf(p), s = duelStats(p), d = p.duel, ran = Math.max(1, L.last - L.from);
     diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.diff, rate: p.rate, how: p.show ? 'watching a bounty run' : p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
-      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), full: isFull(), w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost, w2: L.w, shakes: p.engine.wiggles || 0 });
+      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), side: side.on, w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost, w2: L.w, shakes: p.engine.wiggles || 0 });
     diagNew = true; localStorage.diagOwed = ++diagOwed; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
     diag('song', p.song.title + ' ' + p.diff + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches');
   } catch (e) { diag('error', 'the log of a song: ' + e); }
@@ -3993,7 +4020,7 @@ const lessons = () => LESSONS.filter(L => !L.gold || motionOk || prefs.sides).ma
 const lessonCount = () => lessons().length + 3;      // the tap sync before them, and the Perfect line's place and thickness after
 /** The tutorial from its start: why there is a tap sync, the tap sync itself, then the lessons. The first time, nothing of it can be skipped. */
 function tutorialStart() {
-  show('game'); g.clearRect(0, 0, canvas.width, canvas.height); play = null;
+  show('game'); sideHide(); g.clearRect(0, 0, canvas.width, canvas.height); play = null;
   shade(`<div class="dim">Tutorial · 1 of ${lessonCount()}</div><h2>Sync your sound</h2><div class="dim" style="max-width:320px;line-height:1.45">Phones, speakers and earbuds all play sound a little late. A quick tap sync measures that, so the tiles match the music. You will be asked to do one now and then.<br><br><b style="color:#e9f3ec">Always do a new tap sync in Settings if the sound does not feel like it matches the tiles, or when you change between speaker and headphones.</b></div>
     <button id="go">Start the tap sync</button>${localStorage.tutorialDone ? '<button class="line" id="quit">Back to songs</button>' : ''}`);
   $('go').onclick = () => { tapFirst = tapTour = true; tapWhy = ''; tapIntro(); };
@@ -4020,7 +4047,7 @@ function lessonSound(notes) {
   return buf;
 }
 function showLesson(i) {
-  const L = lessons()[i]; show('game'); g.clearRect(0, 0, canvas.width, canvas.height);
+  const L = lessons()[i]; show('game'); sideHide(); g.clearRect(0, 0, canvas.width, canvas.height);
   const again = !!localStorage.tutorialDone;
   shade(`<div class="dim">Tutorial · ${i + 2} of ${lessonCount()}</div><h2>${L.title}</h2><div class="dim" style="max-width:320px;line-height:1.45">${L.text}</div>
     <button id="go">Start</button>${again ? '<button class="line" id="quit">Back to songs</button>' : ''}`);
@@ -4874,7 +4901,7 @@ function showRoom(d) {
   if (held) { const r = room; roomWrite(r, { ready: held.ready, here: Date.now() }).catch(() => {}).then(() => { if (room === r) roomTick(); }); } else roomTick();
 }
 /** The button of the room: ready, or not any more. */
-async function roomReadyTap() { const r = room; if (!r || r.started) return; soundOn(); if (r.ready) return roomUnready(false); fastOn();
+async function roomReadyTap() { const r = room; if (!r || r.started) return; soundOn(); if (r.ready) return roomUnready(false);
     if (r.wish) { r.wish = false; return roomSay(); }
     if (!(await allSongs()).some(x => x.id === r.d.invite.song) || !(await soundHere(r.d.invite.song))) { if (room === r) { r.wish = true; r.has = false; roomSay(); songsWatch(); roomSong(r); } return; }      // this player is made ready when it has come
     if (room !== r || r.started || r.ready || document.hidden) return;      // the player moved on meanwhile
@@ -6408,7 +6435,7 @@ function eyeHear(p, d, from, v) {
   for (const [how, id, x, y, t] of Array.isArray(v.u) ? v.u : []) { if (![x, y, t].every(Number.isFinite)) continue; let f = w.down.get(id); if (how === 0) { f = { pts: [], up: null }; w.fingers.push(f); w.down.set(id, f); } if (!f) continue; if (how < 2 || !f.pts.length) f.pts.push([t, x, y]); if (how === 2) { f.pts.push([t, x, y]); f.up = t; w.down.delete(id); } }
   if (!w.sound) { w.sound = true; eyeSync(p, w, EYE_LAG); }
   w.low = Math.min(w.low, (v.t - songNow()) / p.rate); if (clock - w.lowAt > 2500) { if (w.low < 30 || w.low > 1500) eyeSync(p, w, w.low < 30 ? EYE_LAG + 200 : EYE_LAG); else { w.low = 1e9; w.lowAt = clock; } }      // it ran dry, or fell far behind
-  if (!w.on) { w.on = true; shade(null); eyeBar(p, d); requestAnimationFrame(function step() { if (play !== p || p.eye !== w || d.ended) return; eyeFrame(p, w); requestAnimationFrame(step); }); }
+  if (!w.on) { w.on = true; sideHide(); shade(null); eyeBar(p, d); requestAnimationFrame(function step() { if (play !== p || p.eye !== w || d.ended) return; eyeFrame(p, w); requestAnimationFrame(step); }); }
 }
 function eyeBar(p, d) {
   const w = p.eye, o = d.seats.find(o => o !== d.me && o !== w.s && o.state === 'playing'), bar = $('eyeBar'); bar.hidden = false; $('eyeWho').innerHTML = `<img src="${faceOf(w.s.who)}" alt=""><span>Watching <b>${esc(w.s.name)}</b></span>`;
@@ -6743,8 +6770,8 @@ $('tutorial').onclick = tutorialStart;
 $('faceChange').onclick = () => showFace(false);
 if (!navigator.vibrate) $('buzzRow').closest('.set').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
-if (!fastCan()) $('fullRow').closest('.set').style.display = 'none';
-$('full').checked = prefs.full; $('full').onchange = ev => { prefs.full = ev.target.checked; localStorage.removeItem('fastNo'); if (prefs.full) fastOn(); else fastOff(); };
+if (!/Android/.test(navigator.userAgent)) $('quickRow').closest('.set').style.display = 'none';
+$('quick').checked = prefs.quick; $('quick').onchange = ev => { prefs.quick = ev.target.checked; localStorage.removeItem('sideNo'); if (!prefs.quick && side.on) sideStop('switched off'); };
 $('duck').checked = prefs.duck; $('duck').onchange = ev => { prefs.duck = ev.target.checked; };
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
@@ -7100,9 +7127,9 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
   const open = id => { const el = $(id); return !!el && getComputedStyle(el).display !== 'none'; };
   const asking = () => open('leave'), stay = () => { clearTimeout(timer); $('leave').style.display = 'none'; if (high) walk(high); };
   const ask = left => { $('leaveSay').textContent = left > 1 ? 'Press back 2 more times to exit.' : 'Press back 1 more time to exit.'; $('leave').style.display = 'flex'; clearTimeout(timer); timer = setTimeout(stay, 6000); };
-  addEventListener('popstate', ev => {
+  addEventListener('popstate', () => {
     const at = now(); if (want !== null) { const mine = at === want; want = null; if (mine) return; }
-    const on = (document.querySelector('.screen.on') || {}).id; diag('phoneback', { on, at, full: isFull(), real: ev.isTrusted }); if (ev.isTrusted) { fast.pop = Date.now(); if (fast.pop - fast.did < 800) return walk(high); }      // one press, told twice
+    const on = (document.querySelector('.screen.on') || {}).id; diag('phoneback', { on, at });
     if (asking()) { if (at < 1) return ask(1); walk(1); return ask(2); }
     const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || $('loot').classList.contains('on') || $('askBox').classList.contains('on') || open('adder') || open('sorter') || !!picking || !['home', 'signin'].includes(on);
     if (!inside) { ask(at < 1 ? 1 : 2); if (at > 1) walk(1); return; }      // the main page: one step is left, so the second press from here on leaves the app
@@ -7130,6 +7157,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
   addEventListener('click', () => { if (asking()) stay(); else if (now() < TOP && want === null) { if (high > now()) walk(high); else { for (let k = now() + 1; k <= TOP; k++) try { history.pushState({ ck: k }, ''); high = k; } catch (e) {} } } }, true);
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+for (const k of ['full', 'fastNo']) localStorage.removeItem(k);      // left by a setting that is gone
 async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}     // asks the phone to keep the sign-in and the songs
   // A sign-in link carries the name and the key after the #; it signs this device in once.
