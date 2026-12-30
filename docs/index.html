@@ -934,7 +934,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 287;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 288;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -5119,18 +5119,18 @@ function pushShow(note) {
   $('pushSet').textContent = on ? 'Turn off notifications' : 'Turn on notifications';
   if (note !== undefined) { $('pushNote').textContent = note; if ($('duels').classList.contains('on') && note) $('duelNote').textContent = note; }
 }
+const pushPath = async sub => 'push/subs/' + me() + '/' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sub.toJSON().endpoint)))].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('') + '.json';
 // Gives this phone's address to the library, for the player signed in on it. [t] is the library's list of files.
-async function pushSave(t) {
+async function pushSave(t, anew) {      // [anew]: the address this phone has is no longer any good
   const reg = await navigator.serviceWorker.getRegistration(); if (!reg) throw new Error('not ready yet');
   const key = (await (await gh('/contents/push/key.json', { raw: true })).json()).key;
   let sub = await reg.pushManager.getSubscription();
-  if (sub && localStorage.pushKey !== key) { await sub.unsubscribe(); sub = null; }       // the helper was set up anew: its old key is no use
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64(key) });
-  const doc = sub.toJSON(), id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(doc.endpoint)))].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
-  const path = 'push/subs/' + me() + '/' + id + '.json', old = localStorage.pushOn;
+  if (sub && (anew || localStorage.pushKey !== key)) { await sub.unsubscribe(); sub = null; }       // the helper was set up anew: its old key is no use
+  if (!sub) try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64(key) }); } catch (e) { localStorage.pushBad = '1'; throw e; }      // allowed, and still this phone will not have it (see pushNag)
+  localStorage.removeItem('pushBad'); const doc = sub.toJSON(), path = await pushPath(sub), old = localStorage.pushOn;
   if (old && old !== path && t[old]) await dropFile(old, t[old]);                          // another name was signed in here before
   if (!t[path]) await putFile(path, new TextEncoder().encode(JSON.stringify({ endpoint: doc.endpoint, keys: doc.keys, at: Date.now() })));
-  localStorage.pushOn = path; localStorage.pushKey = key; localStorage.pushKeySha = t['push/key.json'] || '';
+  localStorage.pushOn = path; localStorage.pushAt = Date.now(); localStorage.pushKey = key; localStorage.pushKeySha = t['push/key.json'] || '';
 }
 async function pushOn() {
   if (!signedIn() || !localStorage.who) return pushShow('Sign in first.');
@@ -5152,13 +5152,18 @@ async function pushOff(quiet) {
   if (!quiet) pushShow('Notifications are off for this phone.');
 }
 // Looked at whenever the library is: the address is put back if it went missing, moved if the name on this
-// phone changed, and renewed if the helper has a new key.
+// phone changed, and renewed if the helper has a new key. Once an hour the phone itself is asked too: it can drop an address
+// without a word. An address the helper took out of the library was refused by the phone's maker, so a new one is made.
+let pushSeen = 0;
 async function pushKeep(t) {
   if (!pushIsOn() || !localStorage.who) return;
   const key = t['push/key.json'], want = localStorage.pushOn;
   if (!key) return;
-  if (want && t[want] && want.startsWith('push/subs/' + me() + '/') && localStorage.pushKeySha === key) return;
-  await pushSave(t);
+  if (want && t[want] && want.startsWith('push/subs/' + me() + '/') && localStorage.pushKeySha === key) {
+    if (Date.now() - pushSeen < 3600000) return; pushSeen = Date.now();
+    const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(); if (!reg || sub && await pushPath(sub) === want) return; return pushSave(t);
+  }
+  await pushSave(t, !!want && !t[want] && want.startsWith('push/subs/' + me() + '/') && Date.now() - (+localStorage.pushAt || 0) > 600000);
 }
 $('pushSet').onclick = () => pushIsOn() ? pushOff() : pushOn();
 // ---- What the phone has to allow, asked right at the start. There is no "no": the game waits here until it is allowed.
@@ -5167,11 +5172,18 @@ const permNeeds = () => [pushCan() && Notification.permission !== 'granted' && !
 let permTimer = 0;
 // Notifications that are not allowed keep no one out, but the question keeps coming back on the main screen: at
 // every open, after every song, and every two minutes while it stays open. It ends when they are allowed.
+// Allowed, and still not working on this phone: once a day. Turned off in the game's own settings is a choice, and is left alone.
+const pushLame = () => Notification.permission === 'granted' && !localStorage.pushOff && !!localStorage.pushBad;
 let nagAt = 0;
 async function pushNag() {
-  if (!signedIn() || !localStorage.who || !localStorage.tutorialDone || !pushCan() || Notification.permission === 'granted' || play || busy || test || picking || document.hidden || Date.now() - nagAt < 120000) return;
+  if (!signedIn() || !localStorage.who || !localStorage.tutorialDone || !pushCan() || Notification.permission === 'granted' && (!pushLame() || Date.now() - (+localStorage.pushDay || 0) < 86400000) || play || busy || test || picking || document.hidden || Date.now() - nagAt < 120000) return;
   if (!$('home').classList.contains('on') || $('tokenPop') || ['askBox', 'cheer', 'zoom', 'loot', 'duelPop'].some(id => $(id).classList.contains('on'))) return;
-  nagAt = Date.now();
+  nagAt = Date.now(); const lame = pushLame();
+  if (lame) {
+    localStorage.pushDay = Date.now();
+    if (!(await askBox('Notifications are not working', 'They are allowed, but this phone did not finish setting them up, so you will miss 1v1 invites.', 'Try again', 'Not now'))) return;
+    await pushOn(); if (!localStorage.pushOn || pushLame()) await askBox('Notifications are not on yet', $('pushNote').textContent, 'OK'); return;
+  }
   const how = iPhone() ? 'Open the iPhone\'s Settings, then Notifications, then Cobra Keys, and turn on Allow Notifications.' : 'Tap the icon next to the address (or hold the Cobra Keys app icon and choose App info), open Notifications or Permissions, and choose Allow.';
   if (Notification.permission === 'denied') { await askBox('Notifications are blocked', 'You will miss 1v1 invites. ' + how + ' This reminder stops once they are on.', 'OK'); nagAt = Date.now(); return; }
   if (!(await askBox('Turn on notifications', 'So you hear about 1v1 invites, and when the other player is ready.', 'Allow notifications', 'Not now'))) { nagAt = Date.now(); return; }
