@@ -868,7 +868,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 228;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 229;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2910,8 +2910,9 @@ async function finish() {
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>`}
     <div class="dim" id="lean"></div><button class="line" id="fix" hidden></button>
-    ${p.challenge ? '<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">' + (chalWon(p.challenge.c) ? 'Play again' : 'Retry') + '</button>' + chalEnd(p) + '</div>' : p.ghost ? '' : '<button id="again">Play again</button>'}<button class="line" id="quit">${p.challenge ? 'Back to 1v1' : 'Back to songs'}</button>${p.ghost ? '</div>' : ''}${endTop(p)}`); $('shade').scrollTop = 0; endTopOn(p); if (beat) bountyBeaten(p);
+    ${p.challenge ? '<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">' + (chalWon(p.challenge.c) ? 'Play again' : 'Retry') + '</button>' + chalEnd(p) + '</div>' : p.ghost ? '' : '<button id="again">Play again</button>'}${p.challenge ? '' : (p.ghost ? '<div style="display:flex;gap:10px;width:100%;max-width:328px">' : '') + `<button class="line" id="other"${p.ghost ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>Change difficulty</button>`}<button class="line" id="quit"${p.ghost && !p.challenge ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.challenge ? 'Back to 1v1' : 'Back to songs'}</button>${p.ghost && !p.challenge ? '</div>' : ''}${p.ghost ? '</div>' : ''}${endTop(p)}`); $('shade').scrollTop = 0; endTopOn(p); if (beat) bountyBeaten(p);
   if ($('again')) $('again').onclick = () => replay(p); chalEndOn(p);
+  if ($('other')) $('other').onclick = async () => { const song = (await allSongs()).find(x => x.id === p.song.id) || p.song; if (play !== p) return; p.over = true; stopSound(); play = null; showSheet(song); };      // the song's own page, with its difficulties
   $('quit').onclick = quit;
   // How the taps sat against the music over the whole song: if they lean one way, the sound timing is off by that much.
   // Only Cobra sees this readout and the button that changes the timing.
