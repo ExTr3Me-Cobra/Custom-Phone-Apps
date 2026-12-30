@@ -941,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 293;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 294;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2488,7 +2488,7 @@ const COBRA_ART = 'M42.5 0.3C41.9 0.4 40.5 0.6 39.5 0.7C38.5 0.9 36.7 1.2 35.6 1
 const TOKEN = px => { const c = (d, f) => `<use href="#cobraArt" transform="translate(${d} ${d})" fill="${f}"/>`; return `<svg viewBox="0 0 200 200" width="${px}" height="${px}" style="flex:none" aria-hidden="true"><circle cx="100" cy="100" r="96" fill="#ffd23c" stroke="#7a4d00" stroke-width="7"/><circle cx="100" cy="100" r="80" fill="#d98f0c" stroke="#a86a00" stroke-width="4"/><g transform="translate(43 39) scale(1.180)" fill-rule="evenodd">${c(2.6, '#6b3f00')}${c(-1.6, '#fffbe0')}${c(0, '#ffd84f')}</g><path d="M22 74a82 82 0 0 1 44-49" fill="none" stroke="#fff6cf" stroke-width="9" stroke-linecap="round"/></svg>`; };
 { const d = document.createElement('div'); d.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><path id="cobraArt" fill-rule="evenodd" d="${COBRA_ART}"/></svg>`; document.body.appendChild(d.firstChild); }
 const tokenWord = n => n.toLocaleString() + (n === 1 ? ' Cobra Coin' : ' Cobra Coins');
-/** What a new best score earns (beating a challenge of Cobra's earns as much as the most of these, once for each challenge: see record), only ever the highest that fits: the first record anyone sets on that difficulty, finishing it for the first time, passing someone or one's own best, or taking 1st place where there are more than two players with a record, or only Cobra. */
+/** What a new best score earns (beating a challenge of Cobra's earns at least as much as passing someone, once for each challenge: see tokenPay), only ever the highest that fits: the first record anyone sets on that difficulty, finishing it for the first time, passing someone or one's own best, or taking 1st place where there are more than two players with a record, or only Cobra. */
 async function tokenWin(p, old, score, best = old) {      // [old]: what earlier runs already earned with; [best]: the best score so far. They only differ in a Speed Climb
   if (!bountiesOn() || isAcc(p.song) || !me()) return tokenRun(p, 0); const id = p.song.id, who = me();
   try { await Promise.race([tree().then(t => people(t, [])), new Promise(ok => setTimeout(ok, 5000))]); } catch (e) {}      // the newest scores of the others are looked up first; without a connection, those last read count
@@ -2518,6 +2518,7 @@ function bountyCoins(id, how) {
   if (how === 'won') tokenGive(bountyPay(b ? b.dollars : 0), 'You beat a bounty', b ? b.song : '', b ? b.key : '', id); else if (h && h.who === me()) tokenGive(h.n, h.why, h.song, h.key);
 }
 function tokenPay(p, n, why) {
+  if (p.beatBoss && n < TOKEN_PAY.pass) { n = TOKEN_PAY.pass; why = 'You beat ' + shownName(BOSS, 'Theron') + '\'s challenge'; }      // the least a win over a challenge of Cobra's earns; what the run earns by itself goes first when that is more
   if (!n || isAcc(p.song) || !me()) return; const b = p.hit; if (b && coinTold[b.id] === 'won') return;
   if (b && !coinTold[b.id]) { coinHold[b.id] = { who: me(), n, why, song: p.song.id, key: p.scoreKey }; keep('coinHold', coinHold); return; }
   tokenGive(n, why, p.song.id, p.scoreKey);
@@ -3636,7 +3637,7 @@ async function record(p, cut) {
   else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
   p.hit = isBest || p.prize ? bountyHit(p, isBest) : null;
   if (climb && !p.short) gotKeep(p.song.id, p.song.levelsHash, e.score);
-  if (p.short) {} else if (p.beatBoss) tokenPay(p, TOKEN_PAY.top, 'You beat ' + shownName(BOSS, 'Theron') + '\'s challenge'); else if (climb ? e.score > had : isBest && e.score > 0) tokenWin(p, climb ? had ? { score: had } : null : old, e.score, old).catch(() => {}); else if (p.duel) tokenRun(p, 0); else if (p.chalTry && e.score > 0) tokenPay(p, TOKEN_PAY.first, 'You finished a try at the challenge');      // every finished try at a challenge that is still to be beaten earns something. A run that ends in dying never comes here, but for Speed Climb (climbCounts)
+  if (p.short) {} else if (climb ? e.score > had : isBest && e.score > 0) tokenWin(p, climb ? had ? { score: had } : null : old, e.score, old).catch(() => {}); else if (p.duel) tokenRun(p, 0); else if ((p.chalTry || p.beatBoss) && e.score > 0) tokenPay(p, TOKEN_PAY.first, 'You finished a try at the challenge');      // every finished try at a challenge that is still to be beaten earns something. A run that ends in dying never comes here, but for Speed Climb (climbCounts)
   if (higher && !p.duel) raisedShow(p);
   if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true, at: Date.now() } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => !cur.levelsHash || !p.song.levelsHash || cur.levelsHash === p.song.levelsHash || sameScores(cur.levels || {}, p.song.levelsHash) ? { ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } } : null); } catch (err) {} sync(); }
   return isBest;
