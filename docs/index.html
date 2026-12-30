@@ -877,7 +877,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 238;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 239;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2415,49 +2415,79 @@ function autoShow(on) {
 }
 $('autoReset').onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; autoShow(true); };
 /**
- * The most this run could still end with, never less than what is possible: every tile a Perfect, the streak never broken, the gold bar caught, held tiles
- * shaken faster than a finger can, and the x2 and x4 bonuses started at whichever moments pay best. [slack] is how far a tap may lie from its tile: where
- * that could move a tile into or out of a bonus, it is counted as inside.
+ * The most this run could still end with, never less than what is possible: every tile a Perfect, the streak never broken, held tiles shaken as fast as a
+ * finger can, and the gold bar and the x2 and x4 bonuses at whichever moments pay best. 25 Perfects start a bonus whether one likes it or not: putting it
+ * off takes a Great for each tile it is put off by, or a mistake, and that is taken off. Taps may lie anywhere in their window, so near the edges of a
+ * bonus the better side is counted.
  */
-function bestStill(e, now) {
-  const slack = e.early + e.late, ev = []; let hits = 0;      // ev: [time, points at x1, whether it counts towards a bonus]
-  const streak = base => base * (100 + Math.min(e.combo + ++hits + 4, 100)) / 100, SHAKE = 0.2;      // points for each ms of shaking: 25 turns a second
+const bestStill = (e, now) => bestOfAll(whatIsLeft(e, now));
+function whatIsLeft(e, now) {
+  const B = e.boostMs, W = e.worth, SHAKE = 0.2, ev = []; let hits = 0, wide = 0, back = 0;      // SHAKE: points for each ms of shaking: 25 turns a second
+  // ev: a hit or some points, [0] time, [1, 2] when a Perfect can come, [3, 4] a Great, [5, 6] anything, [7] points at x1, [8] whether it counts towards a bonus, [9] whether not counting costs anything, [10] the streak before it
+  const add = (t, p0, p1, g0, g1, a0, a1, v, c, dear, combo) => { ev.push([t, p0, p1, g0, g1, a0, a1, v, c, dear, combo]); wide = Math.max(wide, a1 - t); back = Math.max(back, t - a0); };      // wide, back: how far after and before its time anything can come
+  const streak = base => Math.floor(base * (100 + Math.min(e.combo + ++hits, 100)) / 100) * W + 0.5;
   for (let i = e.first; i < e.tiles.length; i++) {
-    const t = e.tiles[i], open = t.state === PENDING; if (t.extra || t.dead || !open && t.state !== HOLDING) continue;
-    if (open) ev.push([t.t, streak(100) + 1, 1]);
-    if (!t.hold) continue; const end = t.t + t.hold;
-    if (t.slide) { const steps = t.path.length - 1; for (let k = t.crossed; k < steps; k++) ev.push([t.t + t.hold * (k + 1) / steps, streak(60) + 1, 1]); }
-    else for (let at = open ? t.t : Math.max(t.t, now); at < end; at += 250) { const long = Math.min(250, end - at); ev.push([at + long, long * SHAKE + 8, 0]); }
-    ev.push([end, t.hold / 8 + 51, 0]);
+    const t = e.tiles[i], open = t.state === PENDING, r = e.within(t); if (t.extra || t.dead || !open && t.state !== HOLDING) continue;
+    if (open) add(t.t, t.t - r.perfectWithin - r.ease, t.t + r.perfectWithin, t.t - r.greatWithin - r.ease, t.t + r.greatWithin, t.t - r.early, t.t + r.late + e.grace, streak(100), 1, 1, e.combo + hits);
+    if (!t.hold) continue; const end = t.t + t.hold, slip = e.grace + 60;
+    if (t.slide) { const steps = t.path.length - 1; for (let k = t.crossed; k < steps; k++) { const due = t.t + t.hold * (k + 0.5) / steps - 1, to = t.t + t.hold * (k + 1) / steps + 1; add(to, due - r.perfectWithin, to + r.perfectWithin, due - r.greatWithin, to + r.greatWithin, due - r.greatWithin, to + r.greatWithin + slip, streak(60), 1, 0, e.combo + hits); } }
+    else for (let at = open ? t.t : Math.max(t.t, now); at < end; at += 250) { const long = Math.min(250, end - at), a = at - 20, b = at + long + slip; add(at + long, a, b, a, b, a, b, (long * SHAKE + 8) * W, 0, 0, 0); }
+    const a = t.slide ? end - slip : t.t - r.early, b = end + slip; add(end, a, b, a, b, a, b, (t.hold / 8 + 51) * W, 0, 0, 0);      // (a hold can be let go of early, for a bonus that is about to end)
   }
-  ev.sort((a, b) => a[0] - b[0]); const n = ev.length; if (!n) return e.score;
-  const gFrom = (e.goldState === 1 ? e.goldFrom : e.goldAt == null || e.goldState ? Infinity : e.goldAt - e.goldWithin) - slack, gTo = (e.goldState === 1 ? e.goldUntil : e.goldAt == null || e.goldState ? -Infinity : e.goldAt + e.goldWithin + e.boostMs) + slack;
-  const sum = new Float64Array(n + 1), count = new Int32Array(n + 1), nth = [];      // sums of the points and of the hits that count, up to each one
-  for (let i = 0; i < n; i++) { const [t, pts, c] = ev[i]; sum[i + 1] = sum[i] + Math.ceil(pts * e.worth + 1) * (t >= gFrom && t <= gTo ? 2 : 1); count[i + 1] = count[i] + c; if (c) nth.push(i); }
-  const from = t => { let a = 0, b = n; while (a < b) { const m = a + b >> 1; if (ev[m][0] < t) a = m + 1; else b = m; } return a; };      // the first at or after t
-  // v0[i]: the most from i on without a bonus and nothing counted. two[i] / four[i]: the same from the hit i that starts x2 / x4, with what the bonus adds.
-  const v0 = new Float64Array(n + 1), two = new Float64Array(n), four = new Float64Array(n), best2 = new Float64Array(n + 1);      // best2[m]: the best of (sum up to a hit, and on with x2 from there) over all hits from m on
-  const plain = (i, need) => { const m = nth[count[i] + Math.max(1, need) - 1]; return Math.max(sum[n] - sum[i], m === undefined ? 0 : best2[m] - sum[i]); };
-  const after = until => { const a = from(until - slack); return [from(until + slack), v0[a]]; };
-  const inside = (m, until, need) => {      // x2 is running until then: either it runs out, or [need] more hits within it raise it to x4 at the best moment
-    const [end, rest] = after(until), start = m; let top = 2 * (sum[end] - sum[start]) + rest;
-    for (let k = count[start] + need - 1; k < nth.length && nth[k] < end; k++) top = Math.max(top, 2 * (sum[nth[k] + 1] - sum[start]) + four[nth[k]]);
-    return top; };
-  for (let i = n - 1; i >= 0; i--) {
-    if (ev[i][2]) { const until = ev[i][0] + e.boostMs, back = from(ev[i][0] - slack), [end, rest] = after(until);
-      four[i] = 4 * (sum[end] - sum[back]) + rest;
-      two[i] = 2 * (sum[i + 1] - sum[back]) + inside(i + 1, until, 25); }
-    best2[i] = Math.max(best2[i + 1], ev[i][2] ? sum[i + 1] + two[i] : 0);
-    v0[i] = plain(i, 25);
-  }
-  const more = now < e.boostUntil ? e.mult >= 4 ? (([end, rest]) => 4 * sum[end] + rest)(after(e.boostUntil)) : inside(0, e.boostUntil, Math.max(1, 25 - e.cleanHits)) : plain(0, 25 - e.cleanHits);
-  return e.score + Math.ceil(more);
+  return { ev: ev.sort((a, b) => a[0] - b[0]), wide, before: back, now, B, W, score: e.score, combo: e.combo, goldState: e.goldState, goldAt: e.goldAt, goldFrom: e.goldFrom, goldUntil: e.goldUntil, goldWithin: e.goldWithin, boostUntil: e.boostUntil, mult: e.mult, cleanHits: e.cleanHits };
 }
-/** Looks now and then, in a run at a bounty with Auto reset on, whether it can still be won. If not: a word about it, and from the start again. */
+/** The sum itself. It takes a while on a long song, so a game has it done beside the game (see autoStep). It uses nothing but what it is given. */
+function bestOfAll(e) {
+  const { ev, wide, before, now, B, W } = e, n = ev.length; if (!n) return e.score;
+  const count = new Int32Array(n + 1), nth = []; for (let i = 0; i < n; i++) { count[i + 1] = count[i] + ev[i][8]; if (ev[i][8]) nth.push(i); }
+  const dearTo = new Int32Array(n + 1); for (let i = 0; i < n; i++) dearTo[i + 1] = dearTo[i] + (ev[i][8] && !ev[i][9] ? 1 : 0);      // slide steps: these can come late for nothing
+  const ramp = x => x <= 100 ? x * (x + 1) / 2 : 5050 + (x - 100) * 100;      // the sum of min(100, h) for h from 1 to x
+  // What it costs, at least, to have [d] of the hits from i to k not count towards the bonus: Greats, or a mistake, which starts the streak again as well.
+  const delay = (i, k, d, m) => { if (d <= 0) return 0; const greats = Math.max(0, d - (dearTo[k + 1] - dearTo[i])) * 29 * (100 + Math.min(ev[i][10], 100)) / 100 * W * m; if (greats <= 100) return greats;
+    const c = ev[i][10], rest = count[n] - count[k + 1] + 24; return Math.min(greats, mistake(c, rest)); };
+  const mistake = (c, rest) => Math.min(100, e.score) + 0.59 * W * Math.max(0, ramp(c + rest) - ramp(c) - ramp(rest));
+  let most = 0; const golds = [];
+  if (e.goldState === 1) golds.push([e.goldFrom, e.goldUntil]); else if (e.goldState === 0 && e.goldAt != null && now <= e.goldAt + e.goldWithin) { const from = Math.max(now - 60, e.goldAt - e.goldWithin), step = (e.goldAt + e.goldWithin - from) / 4; for (let k = 0; k < 4; k++) golds.push([from + k * step, from + (k + 1) * step + B]); }
+  else golds.push([1, 0]);
+  const val = new Float64Array(n), sum = new Float64Array(n + 1), plain = new Float64Array(n + 1), two = new Float64Array(n), four = new Float64Array(n), x2 = new Float64Array(n), x4 = new Float64Array(n), later = new Float64Array(n + 2);
+  for (const [g0, g1] of golds) {
+    for (let i = 0; i < n; i++) { const x = ev[i], v = x[7]; val[i] = g1 < g0 ? v : x[1] < g1 && x[2] > g0 ? 2 * v : x[3] < g1 && x[4] > g0 ? 1.41 * v : v; sum[i + 1] = sum[i] + val[i]; }
+    // A bonus of x[m] that runs from i on and ends somewhere from u0 to u1: what it adds up to together with the best of all that follows. need: hits until x2 becomes x4.
+    const bonus = (i, u0, u1, m, need) => {
+      let back = -1, more = 0, k = i; const some = m > 2 ? 1.6 : 1;      // back: the first that can come after it
+      for (; k < n && ev[k][0] - before < u1; k++) { const x = ev[k]; if (back < 0) { if (x[2] < u0) continue; back = k; } more += val[k] * ((x[1] < u1 ? m : x[3] < u1 ? 0.71 * m : x[5] < u1 ? some : 1) - 1); }
+      if (back < 0) back = k; let top = m * (sum[back] - sum[i]) + more + plain[back];
+      if (m === 2) for (let h = count[i] + need - 1; h < nth.length; h++) { const s = nth[h]; if (ev[s][1] >= u1) { if (ev[s][0] - before >= u1) break; continue; } top = Math.max(top, x4[s] - 2 * sum[i] + four[s] - delay(i, s, h - (count[i] + need - 1), 2)); }
+      return top; };
+    // Those just before the hit that starts a bonus may be tapped after it.
+    const begin = (s, was, m) => { let more = 0; for (let k = s - 1; k >= 0 && ev[k][0] + wide > ev[s][1]; k--) if (ev[k][2] > ev[s][1]) more += val[k] * (m - was); else if (ev[k][4] > ev[s][1]) more += val[k] * Math.max(0, 0.71 * m - was); return more; };
+    for (const s of nth) { x2[s] = sum[s + 1] + begin(s, 1, 2); x4[s] = 2 * sum[s + 1] + begin(s, 2, 4); }
+    const none = (i, need) => { let top = sum[n] - sum[i]; const slip = mistake(ev[i][10], 24); for (let h = count[i] + need - 1, d = 0; h < nth.length; h++, d++) { const s = nth[h]; if (d && later[h] - sum[i] - Math.min(slip, delay(i, s, d, 1)) <= top) break; top = Math.max(top, x2[s] + two[s] - sum[i] - delay(i, s, d, 1)); } return top; };
+    later[nth.length] = 0;
+    plain[n] = 0;
+    for (let i = n - 1; i >= 0; i--) {
+      if (ev[i][8]) { four[i] = bonus(i + 1, ev[i][1] + B, ev[i][2] + B, 4, 0); two[i] = bonus(i + 1, ev[i][1] + B, ev[i][2] + B, 2, 25); later[count[i]] = Math.max(later[count[i] + 1], x2[i] + two[i]); }      // later: the best start of a bonus from this hit on
+      plain[i] = none(i, 25);
+    }
+    most = Math.max(most, now < e.boostUntil ? bonus(0, e.boostUntil, e.boostUntil, e.mult, 25 - e.cleanHits) : none(0, e.mult > 1 ? 25 : 25 - e.cleanHits));
+  }
+  return e.score + Math.ceil(most);
+}
+/** Has the sum done beside the game, so that no picture is ever late because of it. Where that cannot be, it is done here. The answer lands in p.autoMost. */
+let sumMan = null, sumFor = null;
+function autoAsk(p, now) {
+  const left = whatIsLeft(p.engine, now), said = most => { if (sumFor === p) sumFor = null; p.autoMost = most; };
+  if (sumMan == null) try { sumMan = new Worker(URL.createObjectURL(new Blob([bestOfAll.toString() + '\nonmessage = m => postMessage(bestOfAll(m.data));'], { type: 'text/javascript' }))); } catch (e) { sumMan = false; }
+  if (!sumMan) return said(bestOfAll(left)); sumFor = p; sumMan.onmessage = m => { if (sumFor === p) said(m.data); }; sumMan.onerror = () => { sumMan = false; sumFor = null; }; sumMan.postMessage(left);
+}
+/** In a run at a bounty with Auto reset on: looks, after every slip and every few seconds, whether it can still be won. If not: a word about it, and from the start again. */
 function autoStep(p, now) {
-  const goal = p.prize || p.goal; if (!goal || !autoReset() || now < (p.autoAt || 0)) return false; const e = p.engine;
-  if (p.autoOff == null) p.autoOff = bestStill(e, now) <= goal.score;      // out of reach before the first tile (say, no gold bar on this phone): starting over would never end
-  p.autoAt = now + 1500 * p.rate; if (p.autoOff || !e.resolved || e.finished || bestStill(e, now) > goal.score) return false;
+  const goal = p.prize || p.goal; if (!goal || !autoReset() || p.autoOff) return false; const e = p.engine, slips = e.great + e.good + e.misses + ' ' + e.goldState;
+  if (p.autoMost != null) { const most = p.autoMost; p.autoMost = null;
+    if (!p.autoOnce) { p.autoOnce = true; if (most <= goal.score) { p.autoOff = true; return false; } }      // out of reach before the first tile (say, no gold bar on this phone): starting over would never end
+    p.autoLost = most <= goal.score; }
+  if (!p.autoLost && sumFor !== p && (p.autoSlips !== slips || now >= (p.autoAt || 0))) { p.autoSlips = slips; p.autoAt = now + 3000 * p.rate; autoAsk(p, now); }
+  if (!p.autoLost || !e.resolved || e.finished) return false;
   p.over = true; stopSound(); diag('run', 'auto reset at ' + e.score + ' of ' + goal.score);
   shade(`<h2>${p.goal ? 'Your score is' : 'Bounty'} out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
 }
