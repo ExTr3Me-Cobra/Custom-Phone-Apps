@@ -51,7 +51,7 @@ import com.labelrescue.core.usps.TrackingFormat
 /**
  * The confirmed number as scannable USPS barcodes on a white screen: the square GS1 DataMatrix
  * (IMmb) at the top and the bottom, the IMpb barcode with the printed number in the middle, the
- * three equally spaced. Full brightness while shown, so a scanner reads it off the phone. Back
+ * three equally spaced (an international number: its long barcode alone). Full brightness while shown, so a scanner reads it off the phone. Back
  * returns to the results, Print prints the barcode label (no DataMatrix), Done to the start screen.
  */
 @Composable
@@ -99,8 +99,8 @@ fun BarcodeScreen(
     if (picking) PrinterPicker(onPick = { picking = false; print(it) }, onClose = { picking = false })
     // A UPS 1Z number (UPS Only Label): the same screen with UPS's own barcode and a plain Data Matrix of the number.
     val ups = BarcodeImages.isUps(tracking)
-    val impb = remember(tracking, zip) { bitmap(if (ups) BarcodeImages.ups(tracking) else BarcodeImages.impb(tracking, zip)) }
-    val immb = remember(tracking, zip) { bitmap(if (ups) BarcodeImages.upsMatrix(tracking) else BarcodeImages.immb(tracking, zip)) }
+    val impb = remember(tracking, zip) { bitmap(BarcodeImages.linear(tracking, zip)) }
+    val immb = remember(tracking, zip) { BarcodeImages.square(tracking, zip)?.let { bitmap(it) } }
     Column(Modifier.fillMaxSize().background(Color.White).padding(horizontal = 16.dp, vertical = 12.dp)) {
         if (badBarcode) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Bad Barcode", color = Color(0xFFD50000), fontWeight = FontWeight.Black, fontSize = 40.sp,
@@ -109,7 +109,7 @@ fun BarcodeScreen(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
         Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
-            Matrix(immb)
+            immb?.let { Matrix(it) }   // none for an international number: the long barcode alone
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (ups) "UPS TRACKING #" else "USPS TRACKING #", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Crisp(impb, (if (ups) "UPS" else "USPS") + " barcode for $tracking", maxHeight = 120.dp, stretchHeight = true)
@@ -119,7 +119,7 @@ fun BarcodeScreen(
                     autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 18.sp, stepSize = 0.5.sp),
                     modifier = Modifier.padding(horizontal = 4.dp))
             }
-            Matrix(immb)
+            immb?.let { Matrix(it) }   // none for an international number: the long barcode alone
         }
         printStatus?.let { Text(it, color = if (it == "Printed." || it == "Printing...") Color(0xFF1B5E20) else Color(0xFFB00020), fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -24,6 +24,31 @@ object BarcodeImages {
         return Code128Writer().encode(contents, BarcodeFormat.CODE_128, 0, 0, mapOf(EncodeHintType.MARGIN to 10))
     }
 
+    /** An international number (two letters, nine digits, two letters: LT654797933GB). */
+    fun isInternational(tracking: String) = S10.matches(tracking)
+    private val S10 = Regex("[A-Z]{2}[0-9]{9}[A-Z]{2}")
+
+    /**
+     * An international number as those labels carry it (UPU S10): plain Code 128 of the 13 characters, no FNC1, no ZIP. There is
+     * no Data Matrix for it: the IMmb is a GS1 code, which has no place for a number with letters, and scanners refuse it (owner, Dec 30).
+     */
+    fun international(tracking: String): BitMatrix =
+        Code128Writer().encode(tracking, BarcodeFormat.CODE_128, 0, 0, mapOf(EncodeHintType.MARGIN to 10))
+
+    /** The long barcode for [tracking], by the kind of number it is. */
+    fun linear(tracking: String, zip: String? = null): BitMatrix = when {
+        isUps(tracking) -> ups(tracking)
+        isInternational(tracking) -> international(tracking)
+        else -> impb(tracking, zip)
+    }
+
+    /** The square code for [tracking]; null for an international number (see [international]). */
+    fun square(tracking: String, zip: String? = null): BitMatrix? = when {
+        isUps(tracking) -> upsMatrix(tracking)
+        isInternational(tracking) -> null
+        else -> immb(tracking, zip)
+    }
+
     /** A UPS 1Z number as UPS labels carry it: plain Code 128 (no FNC1), quiet zones included. */
     fun ups(tracking: String): BitMatrix =
         Code128Writer().encode(tracking, BarcodeFormat.CODE_128, 0, 0, mapOf(EncodeHintType.MARGIN to 10))

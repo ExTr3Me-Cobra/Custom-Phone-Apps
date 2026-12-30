@@ -41,4 +41,24 @@ class BarcodeImagesTest {
         assertTrue(ZxingDecoder().decode(image(BarcodeImages.upsMatrix(t), 6)).any { it.text == t })
         assertEquals("1Z 999 AA1 01 2345 6784", BarcodeImages.upsGrouped(t))
     }
+
+    /** International numbers: the plain Code 128 of the real labels, on screen and at the printer's dots on the owner's label. */
+    @Test fun internationalReadsBackAsTheNumber() {
+        // ZXing in GS1 mode shows a check symbol of value 102 (LX125692693NL) as a trailing separator: not in the barcode.
+        fun reads(img: GrayImage, t: String) = ZxingDecoder().decode(img).any { it.kind == com.labelrescue.core.barcode.BarcodeKind.CODE_128 && it.text.trimEnd('\u001d') == t }
+        for (t in listOf("LT654797933GB", "LX337420976JP", "LK291617095AU", "LZ504558990CN", "LX125692693NL")) {
+            assertTrue(BarcodeImages.isInternational(t))
+            org.junit.Assert.assertNull(BarcodeImages.square(t, "05448"))
+            val m = BarcodeImages.linear(t, "05448")
+            assertTrue(t, reads(image(m, 3, height = 120), t))
+            val p = com.labelrescue.core.print.PrintProfile.DEFAULT
+            val plan = com.labelrescue.core.print.LabelPlanner.plan(p.label, p.options.dpi, m.width, m.width, p.tweaks.longBarcode())!!
+            assertEquals(0, plan.dmCount)
+            assertEquals("bars in whole dots", m.width * plan.module, plan.barW)
+            assertTrue("bar width ${plan.module}", plan.module >= 3)
+            assertTrue("fits", plan.barX >= 0 && plan.barX + plan.barW <= plan.readW && plan.numberY + plan.numberH <= plan.readH)
+            assertTrue("$t printed", reads(image(m, plan.module, height = plan.barH), t))
+        }
+        for (t in listOf("9434650106151175671291", "1Z999AA10123456784")) assertTrue(!BarcodeImages.isInternational(t) && BarcodeImages.square(t) != null)
+    }
 }

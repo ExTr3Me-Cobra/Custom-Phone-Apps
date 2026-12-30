@@ -36,10 +36,10 @@ class LabelImage(val plan: LabelPlan, val mono: MonoImage, val reading: Bitmap)
 object LabelRenderer {
     fun render(tracking: String, zip: String?, size: LabelSize, dpi: Int, tweaks: LayoutTweaks = LayoutTweaks()): LabelImage? {
         val ups = BarcodeImages.isUps(tracking)   // a UPS 1Z number: UPS's own barcode / a plain Data Matrix, "UPS TRACKING #"
-        val full = if (ups) BarcodeImages.ups(tracking) else BarcodeImages.impb(tracking, zip)
-        val plain = if (zip != null && !ups) BarcodeImages.impb(tracking) else null
-        val dm = if (!tweaks.dataMatrix) null else if (ups) BarcodeImages.upsMatrix(tracking) else BarcodeImages.immb(tracking, zip)
-        val plan = LabelPlanner.plan(size, dpi, full.width, plain?.width, tweaks, dm?.width) ?: return null
+        val full = BarcodeImages.linear(tracking, zip)
+        val plain = if (zip != null) BarcodeImages.linear(tracking) else null
+        val dm = if (!tweaks.dataMatrix) null else BarcodeImages.square(tracking, zip)
+        val plan = LabelPlanner.plan(size, dpi, full.width, plain?.width, if (dm == null) tweaks.longBarcode() else tweaks, dm?.width) ?: return null
         val bars: BitMatrix = if (plan.withZip || plain == null) full else plain
         val bmp = Bitmap.createBitmap(plan.readW, plan.readH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)

@@ -91,7 +91,11 @@ data class LayoutTweaks(
     val dmGapMm: Double = 3.0,
     /** Dots shaved off each black bar's right edge (thermal printers spread black into the white gaps). */
     val barThinDots: Int = 0,
-)
+) {
+    /** The same label with the long barcode in place of the Data Matrix row, for a number that has no Data Matrix
+     *  (international): bars in whole dots, as wide as on real labels. */
+    fun longBarcode(): LayoutTweaks = if (dataMatrix) copy(dataMatrix = false, barDots = 0, barWidthMm = 0.0) else this
+}
 
 object LabelPlanner {
     /** The narrowest bar we print: 0.19 mm (0.0075 in). USPS wants 0.33 mm+; scanners read far less. */

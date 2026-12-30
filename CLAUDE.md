@@ -215,6 +215,10 @@ clean exam-package photos; ranks below real hard labels, never the same damage c
 
 
 ## Known state / pending (short; every older entry word for word: `docs/project-notes.md`, "Known state snapshot (CLAUDE.md, Dec 19 afternoon ...)" and "... Dec 22 afternoon ...": grep there by tool name, card id, export id or photo id before working on any of it)
+- **Dec 30 (owner: the Data Matrix printed for international numbers does not scan):** an international number (2 letters, 9 digits, 2 letters) now
+  shows and prints as plain Code 128 of the 13 characters (BarcodeImages.international; `linear` / `square` pick the code by kind of number), as on the
+  owner's real labels (LX / LK / LZ / LO read as code 128); no ZIP, no Data Matrix (the IMmb is GS1, which has no place for letters). Bars 3 dots
+  (0.38 mm) on the owner's label. USPS domestic and UPS prints unchanged. Not yet scanned from paper: ask the owner.
 - **Dec 27:** **Damaged-label rule changed by the owner ("yes change the rule"):** about half of NEW damaged labels train (see "New damaged labels are
   split"; checked on 40,000 made-up numbers: 50% training, 30% damaged exam, 20% final exam). Why: all 58 cropper cases on training labels are right,
   all 43 bad ones sit on test labels, so no export could teach the cutter anything. **Halt Watcher rebuilt on signs of life** (build 636; core HaltJudge +
