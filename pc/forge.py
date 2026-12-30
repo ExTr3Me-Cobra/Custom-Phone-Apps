@@ -225,6 +225,8 @@ def look(video: str) -> dict:
 
 
 MAX_CLIP_SECONDS = 300      # no clip longer than five minutes
+MIN_SECONDS = 10            # nothing shorter than this can be played
+TOO_SHORT = 'That video is shorter than 10 seconds.'
 CLIP_VIDEO = re.compile(r'/@[\w.-]*/(?:video|photo)/(\d{5,25})/?')
 CLIP_SHORT = {'vm.tiktok.com': r'/(\w{5,20})/?', 'vt.tiktok.com': r'/(\w{5,20})/?',
               'www.tiktok.com': r'/t/(\w{5,20})/?', 'tiktok.com': r'/t/(\w{5,20})/?'}
@@ -866,6 +868,8 @@ def run(job: Job):
             job.say('Looking at the link')
             try:
                 found = look_clip(job.clip)
+                if 0 < (found.get('duration') or 0) < MIN_SECONDS:
+                    raise ClipError(TOO_SHORT)
                 if (found.get('duration') or 0) > MAX_CLIP_SECONDS + 1:
                     raise ClipError('That video is longer than 5 minutes.')
                 job.title, job.artist = found['title'], found['channel']
@@ -883,6 +887,8 @@ def run(job: Job):
             found = look(job.video)
             if found.get('live'):
                 raise RuntimeError('That is a live stream, not a song.')
+            if 0 < (found.get('duration') or 0) < MIN_SECONDS:
+                raise RuntimeError(TOO_SHORT)
             if (found.get('duration') or 0) > MAX_SECONDS:
                 raise RuntimeError('That video is longer than 10 minutes.')
             job.title, job.artist = found['title'], found['channel']

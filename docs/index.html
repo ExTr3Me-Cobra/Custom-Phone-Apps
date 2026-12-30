@@ -792,10 +792,31 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 218;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 219;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
+// The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
+// So a phone sends its own changes one after the other. What a match is waiting for (invites, ready, results) does not wait long for that.
+let writing = null;
+async function inLine(path) {
+  const soon = /^\/contents\/(duels|parties|requests|challenges|push)\//.test(path), from = Date.now();
+  while (writing && Date.now() - from < (soon ? 1500 : 20000)) await Promise.race([writing, new Promise(ok => setTimeout(ok, 250))]);
+  let free; const mine = writing = new Promise(ok => { free = ok; }); return () => { if (writing === mine) writing = null; free(); };
+}
+/** A wait before something refused is sent again, never the same on two phones, or they would only get in each other's way once more. */
+const holdOff = turn => new Promise(ok => setTimeout(ok, (500 + 400 * turn) * (0.5 + Math.random())));
+// Right after a match every phone in it has things to save. They take turns: first the host, then the others. Until then the scores wait on the phone.
+let savesFrom = 0, calmTimer = 0;
+const mySave = () => Date.now() >= savesFrom;
+function matchSaved(seat) {
+  savesFrom = Date.now() + 4500 + 5500 * seat + Math.random() * 1500; clearTimeout(calmTimer);
+  const go = () => { if (play && !play.over || duelLoading) return; if (syncing || busy) { calmTimer = setTimeout(go, 2000); return; } sync(); }; calmTimer = setTimeout(go, savesFrom - Date.now() + 100);
+}
 async function gh(path, opt = {}) {
+  const done = path.startsWith('/contents/') && (opt.method === 'PUT' || opt.method === 'DELETE') && !opt.keepalive ? await inLine(path) : null;
+  try { return await ghSend(path, opt); } finally { if (done) done(); }
+}
+async function ghSend(path, opt) {
   let r, from = 0; const note = (s, bad) => diag('library', (opt.method || 'GET') + ' ' + path.slice(0, 90) + ' ' + s + ' in ' + (Date.now() - from) + ' ms', bad);
   try {
     from = Date.now(); r = await fetch('https://api.github.com/repos/' + repo() + path, { method: opt.method, body: opt.body, cache: 'no-store', keepalive: !!opt.keepalive,
@@ -821,7 +842,7 @@ async function putFile(path, bytes, sha) {
   for (let turn = 0; ; turn++) {
     const r = await gh('/contents/' + path, { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: ' + path, branch: 'main', content: b64(bytes), sha }) });
     if (r.status === 409 && turn < 5) {      // someone else wrote just now: after a second try, the file's newest mark is looked up
-      await new Promise(ok => setTimeout(ok, 600 + 400 * turn));
+      await holdOff(turn);
       if (turn >= 1) try { const now = (await tree())[path]; if (now) sha = now; } catch (e) {}
       continue; }
     if (r.status === 409) throw new Error('the library is busy, try again');
@@ -866,7 +887,7 @@ function logPlay(entry) { if (isAcc(entry.song || '') || (play && play.duel && p
            // an experiment's plays stay out of everyone's numbers
   plays.push(entry); if (plays.length > 2000) plays = plays.slice(-2000); keep('plays', plays); }
 async function flushPlays(t) {
-  if (!plays.length || !localStorage.who) return;
+  if (!plays.length || !localStorage.who || !mySave()) return;
   const months = {}; for (const e of plays) (months[new Date(e.at).toISOString().slice(0, 7)] = months[new Date(e.at).toISOString().slice(0, 7)] || []).push(e);
   for (const month in months) try {
     const path = 'plays/' + me() + '/' + month + '.json';
@@ -1000,6 +1021,7 @@ async function people(t) {
     if (learnt) await patchSong(x.id, cur => ({ ...cur, best: bestOf(cur.best, best) }));
     if (news) try {
       const doc = { name: localStorage.who || '', levels: now, best: Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.score])), at: Date.now(), era: ERA };
+      if (!mySave()) { (files[x.id] = files[x.id] || {})[me()] = doc; continue; }      // shown here already, saved in a moment
       // The file still holds bests from before the song was rebuilt: they are kept for lifetime stats before it is written over.
       if (marked && theirs.levels && theirs.levels !== now && Object.keys(theirs.best || {}).length) {
         const keepAt = 'plays/' + me() + '/rebuilt-' + x.id + '-' + String(theirs.levels).slice(0, 8) + '.json';
@@ -1362,6 +1384,7 @@ async function push(song, replace, known) {
 }
 let far = [], syncing = false;       // far: songs in the library that are not on this device yet
 const metaCache = new Map();
+const farWhy = {}, farNever = (m, e) => { const no = /it is (shorter|longer) than [^.]*/.exec(e.message); if (no) farWhy[m.id] = no[0] === 'it is shorter than 10 seconds' ? 'Too short. A song has to be at least 10 seconds' : 'Too long. A song can be up to 10 minutes'; return !!no; };      // what can never be played, and why
 const failed = new Set();      // songs that would not download this time; tapping one tries again
 /** Brings this device and the library in step: sends what the library lacks, takes changed levels, lists what is only there. */
 // Once on every device (version 171): everyone starts afresh. Best scores, games, 1v1 results, Profile Highlights and ghosts from before are taken off it. The library was
@@ -1457,7 +1480,7 @@ async function songsGet(t, wanted) {
     if (own) busy = true;
     farNow = m.id; farSay('Downloading');
     try { await getFar(m, !own); far = far.filter(x => x.id !== m.id); got = true; delete farTries[m.id]; }
-    catch (e) { failed.add(m.id); const n = farTries[m.id] = (farTries[m.id] || 0) + 1; setTimeout(() => failed.delete(m.id), Math.min(600000, 10000 * 2 ** n)); }      // tried again by itself, less and less often
+    catch (e) { failed.add(m.id); if (farNever(m, e)) continue; const n = farTries[m.id] = (farTries[m.id] || 0) + 1; setTimeout(() => failed.delete(m.id), Math.min(600000, 10000 * 2 ** n)); }      // tried again by itself, less and less often
     finally { delete farNotes[m.id]; farNow = null; if (own) busy = false; }
     if ($('home').classList.contains('on')) { await listSongs(); if (own) say(''); }
     if (room) roomSong(room);
@@ -1492,6 +1515,7 @@ async function bringSong(id, still) {
 /** Gets a song from the library onto this device: its details and levels, and with [sound] its sound too. One with no levels yet (fresh from the PC) gets them made here. */
 async function getFar(m, quiet, sound) {
   m = { ...m, title: String(m.title || 'Song').slice(0, 200), artist: String(m.artist || '').slice(0, 200) };
+  if (!m.levelsHash && m.durationMs > 0 && m.durationMs < 10000) throw new Error('it is shorter than 10 seconds');      // (known before anything is downloaded)
   if (!quiet) say('Getting ' + m.title + ' from your library');
   const audio = sound || !m.levelsHash ? await (await gh('/contents/songs/' + m.id + '/audio.m4a', { raw: true })).arrayBuffer() : undefined;
   const extra = { by: m.by || undefined, genre: named(m.genre) || undefined, video: m.video || undefined, cover: m.cover || undefined, sources: m.sources || undefined };
@@ -1505,10 +1529,11 @@ async function getFar(m, quiet, sound) {
   far = far.filter(x => x.id !== m.id);
 }
 async function fetchFar(m) {
+  if (farWhy[m.id]) return say(farWhy[m.id] + '.');
   if (busy) return; busy = true; failed.delete(m.id); farNow = m.id; farSay('Downloading');
   const done = () => { delete farNotes[m.id]; farNow = null; busy = false; };
   try { await getFar(m); done(); await homeAgain(); }
-  catch (e) { done(); failed.add(m.id); await listSongs(); say('Could not get that song: ' + e.message + '.'); }
+  catch (e) { done(); failed.add(m.id); farNever(m, e); await listSongs(); say('Could not get that song: ' + e.message + '.'); }
 }
 const LINK = /https?:\/\/[^\s]*(spotify\.com|spotify\.link|youtube\.com|youtu\.be|tiktok\.com)[^\s]*/i;
 /**
@@ -2029,6 +2054,7 @@ function ghostStamp(id, old, now) {
 }
 /** Sends the runs in line, each only when it beats the run that is there. */
 async function ghostFlush(t) {
+  if (!mySave()) return;
   for (const path of Object.keys(ghostOut)) try {
     const doc = ghostOut[path], [, id, who] = path.split('/'), now = t['songs/' + id + '/levels.json'], done = () => { if (ghostOut[path] === doc) delete ghostOut[path]; keep('ghostOut', ghostOut); };
     if (who !== me() || now !== doc.levels) { done(); continue; }      // the song is gone, or its levels were made afresh
@@ -2457,6 +2483,7 @@ const slots = (() => {
   function cheer(kind) {
     const old = box().querySelector('.yay'); if (old) old.remove(); const R = (a, b) => a + Math.random() * (b - a), of = list => list[Math.floor(Math.random() * list.length)];
     let way = Math.floor(Math.random() * 5); if (way >= last && last >= 0) way++; last = way; const at = box().getBoundingClientRect(), wrap = document.createElement('div'), paint = of(PAINT), power = R(0.8, 1.25), pace = R(0.85, 1.2), twist = Math.random() < 0.5 ? -1 : 1, icon = `url(${signOf(kind)})`;
+    if (me() === 'puffy') { const big = document.createElement('b'), size = Math.min(innerWidth * 0.95, innerHeight * 0.75); lastWay = 'finger'; wrap.className = 'yay'; wrap.style.left = innerWidth / 2 + 'px'; wrap.style.top = innerHeight / 2 + 'px'; big.textContent = '\u{1F595}'; big.style.cssText = `width:${size}px;height:${size}px;left:${-size / 2}px;top:${-size / 2}px;font-size:${size * 0.85}px;line-height:${size}px;text-align:center`; box().appendChild(wrap); wrap.appendChild(big); big.animate([{ transform: 'scale(.2)', opacity: 1, easing: 'cubic-bezier(.2,1.6,.4,1)' }, { transform: 'none', opacity: 1, offset: 0.1 }, { transform: 'none', opacity: 1, offset: 0.8 }, { transform: 'none', opacity: 0 }], { duration: 2500 }); setTimeout(() => wrap.remove(), 2600); return; }
     wrap.className = 'yay'; wrap.style.left = at.left + at.width / 2 + 'px'; wrap.style.top = at.top + at.height / 2 + 'px'; box().appendChild(wrap);
     const T = (x, y, turn, size) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${turn.toFixed(0)}deg) scale(${size.toFixed(2)})`, n = Math.round((plainly ? 16 : 38) * R(0.8, 1.15)) >> (way === 5 ? 1 : 0), shows = Array.from({ length: 3 + Math.floor(R(0, 3)) }, () => [R(-140, 140), R(-190, 60), of(paint)]);
     lastWay = ['burst', 'rain', 'fountain', 'fireworks', 'spiral', 'signs'][way];
@@ -3113,7 +3140,7 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
 // and every touch of the last few songs. It is kept on the phone and goes to the private library, logs/<player>/<phone>.json(.gz), one
 // file a phone, only while no song or match is going. Never in it: the library key, what is typed, and anyone's internet address.
 const DIAG_LINES = 1500, DIAG_RUNS = 5, DIAG_TOUCH = 12000, DIAG_REST = 4 * 60000, DIAG_SOON = 30000;
-let diagLines = stored('diag', []), diagRuns = stored('diagRuns', []), diagRun = null, diagSame = '', diagKept = 0, diagFresh = false, diagNew = false, diagUrgent = false, diagSent = 0, diagSending = false;
+let diagLines = stored('diag', []), diagRuns = stored('diagRuns', []), diagRun = null, diagSame = '', diagKept = 0, diagFresh = false, diagNew = false, diagUrgent = false, diagSent = 0, diagMore = Math.random() * 15000, diagSending = false;      // diagMore: phones that played together do not send theirs at the same moment
 const diagClean = v => String(v == null ? '' : v).replace(/<[^>]*>/g, ' ').replace(/(key=|bearer\s+)[^\s&"']+/gi, '$1(hidden)').replace(/gh[a-z]_\w+|github_pat_\w+/g, '(hidden)').replace(/\s+/g, ' ').trim();
 /** One line of the log. urgent: something went wrong, so it is sent sooner. The same line again and again is only counted. */
 function diag(kind, what, urgent) {
@@ -3159,8 +3186,8 @@ function diagDone() {
   } catch (e) { diag('error', 'the log of a song: ' + e); }
 }
 async function diagSend() {
-  if (diagSending || !diagFresh || play || room || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() - diagSent < (diagUrgent ? DIAG_SOON : DIAG_REST)) return;
-  diagSending = true; diagSent = Date.now(); const hurry = diagUrgent; diagFresh = diagUrgent = false;
+  if (diagSending || !diagFresh || play || room || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() < savesFrom + 6000 || Date.now() - diagSent < (diagUrgent ? DIAG_SOON : DIAG_REST) + diagMore) return;
+  diagSending = true; diagSent = Date.now(); diagMore = Math.random() * 15000; const hurry = diagUrgent; diagFresh = diagUrgent = false;
   try {
     if (!localStorage.diagPhone) localStorage.diagPhone = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     let bytes = textBytes(JSON.stringify({ who: localStorage.who, v: VERSION, at: Date.now(), phone, app: matchMedia('(display-mode: standalone)').matches || !!navigator.standalone, agent: navigator.userAgent, set: prefs, lines: diagLines.slice(-DIAG_LINES), runs: diagRuns })), end = '.json';
@@ -3413,7 +3440,7 @@ async function listSongs() {
   if (!proud) for (const m of far) {
     const stuck = failed.has(m.id) && farNow !== m.id;
     const row = document.createElement('div'); row.className = stuck ? 'row far' : 'row proc far';
-    row.innerHTML = `<div class="swatch${artTag(m) ? '' : ' bars'}" style="background:#1c2a22">${artTag(m) || '<i></i><i></i><i></i><i></i>'}</div><div class="grow"><b>${esc(m.title)}</b><span class="dim" data-far="${esc(m.id)}">${esc(stuck ? 'Could not download. Tap to try again' : farNotes[m.id] || (farNow === m.id ? 'Downloading' : 'Waiting for its turn'))}</span></div>`;
+    row.innerHTML = `<div class="swatch${artTag(m) ? '' : ' bars'}" style="background:#1c2a22">${artTag(m) || '<i></i><i></i><i></i><i></i>'}</div><div class="grow"><b>${esc(m.title)}</b><span class="dim" data-far="${esc(m.id)}">${esc(stuck ? farWhy[m.id] || 'Could not download. Tap to try again' : farNotes[m.id] || (farNow === m.id ? 'Downloading' : 'Waiting for its turn'))}</span></div>`;
     row.onclick = () => fetchFar(m);
     if (canDelete(m)) {       // a song that is only in the library can be deleted from there without getting it first
       const del = document.createElement('button'); del.className = 'plain'; del.textContent = 'Delete'; del.style.cssText = 'width:auto;flex:none;padding:8px 10px';
@@ -3555,13 +3582,13 @@ async function hereBeat() {
     if (!r.ok) return;
     const doc = await r.json(), ref = 'heads/online/' + me(), when = Date.parse(((doc.committer || {}).date) || ''); if (when) here.skew = when - Date.now();
     if (document.hidden) return;
-    const up = await gh('/git/refs/' + ref, { method: 'PATCH', ok: [404, 409, 422], body: JSON.stringify({ sha: doc.sha, force: true }) });
-    if (!up.ok) await gh('/git/refs', { method: 'POST', ok: [409, 422], body: JSON.stringify({ ref: 'refs/' + ref, sha: doc.sha }) });
+    const make = () => gh('/git/refs', { method: 'POST', ok: [409, 422], body: JSON.stringify({ ref: 'refs/' + ref, sha: doc.sha }) }), move = () => gh('/git/refs/' + ref, { method: 'PATCH', ok: [404, 409, 422], body: JSON.stringify({ sha: doc.sha, force: true }) });
+    const up = here.up ? await move() : await make(), put = up.ok ? up : here.up ? await make() : await move(); here.up = put.ok;
     if (document.hidden) hereGone();      // left while it was being made
   } catch (e) {} finally { here.busy = false; }
 }
 function hereGone() {
-  if (!here.at || !localStorage.libKey || !localStorage.who) return; here.at = 0;
+  if (!here.at || !localStorage.libKey || !localStorage.who) return; here.at = 0; here.up = false;
   gh('/git/refs/heads/online/' + me(), { method: 'DELETE', ok: [404, 409, 422], keepalive: true }).catch(() => {});
 }
 /** Looks who is on, and colours the dots on screen. Only while a page with dots is open. */
@@ -3600,14 +3627,15 @@ let duelNext = null, room = null;     // the match the next game belongs to; the
 const duelDocs = new Map();
 async function dropFile(path, sha) { if (sha) try { await gh('/contents/' + path, { method: 'DELETE', ok: [404, 409, 422], body: JSON.stringify({ message: 'Cobra Keys: delete ' + path, branch: 'main', sha }) }); } catch (e) {} }
 const dropping = new Set();
-async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir); setTimeout(() => dropping.delete(dir), 60000); for (let turn = 0; turn < 4; turn++) try { if (turn) await new Promise(ok => setTimeout(ok, 1500 * turn)); const t = await tree(), left = Object.keys(t).filter(path => path.startsWith(dir + '/')).sort((a, b) => /\/(invite|challenge)\.json$/.test(b) - /\/(invite|challenge)\.json$/.test(a)); if (!left.length) return; for (const path of left) await dropFile(path, t[path]); } catch (e) {} }
+async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir); setTimeout(() => dropping.delete(dir), 60000); for (let turn = 0; turn < 4; turn++) try { if (turn) await holdOff(3 * turn); const t = await tree(), left = Object.keys(t).filter(path => path.startsWith(dir + '/')).sort((a, b) => /\/(invite|challenge)\.json$/.test(b) - /\/(invite|challenge)\.json$/.test(a)); if (!left.length) return; for (const path of left) await dropFile(path, t[path]); } catch (e) {} }
 const duelBadge = () => { const n = duels.filter(d => d.to === me()).length + chalOpen().length; $('duelBadge').textContent = n || ''; $('duelBadge').style.display = n ? 'flex' : 'none'; $('openDuel').classList.toggle('hot', n > 0); };
+const doneAt = {};      // when a match ended on this phone
 async function duelsRead(t) {
   const list = [], done = stored('duelDone', []);
   for (const path in t) {
     const m = DUEL_DIR.exec(path) || PARTY_DIR.exec(path); if (!m || !m.slice(2, -1).includes(me())) continue;
     const dir = path.slice(0, -12), party = path.startsWith('parties/');
-    if (done.includes(dir)) { duelDrop(dir); continue; }      // played already: its files were still there
+    if (done.includes(dir)) { if (m[2] === me() || Date.now() - (doneAt[dir] || 0) > 30000) duelDrop(dir); continue; }      // played already: its files were still there. The host clears them away, the others only when that did not happen
     try { if (!duelDocs.has(t[path])) duelDocs.set(t[path], await (await gh('/contents/' + path, { raw: true })).json()); } catch (e) { const had = duels.find(d => d.dir === dir); if (had) list.push(had); continue; }      // not read this time: what is known of it stays
     const inv = duelDocs.get(t[path]); if (!inv || typeof inv !== 'object' || typeof inv.key !== 'string' || typeof inv.song !== 'string') continue;      // not an invite
     if (!party) { list.push({ dir, from: m[2], to: m[3], invite: inv }); continue; }
@@ -3940,13 +3968,13 @@ async function hushSay(ms, last) {
   if (hushed.busy) return; hushed.busy = true; const path = localStorage.pushOn ? localStorage.pushOn.replace('push/subs/', 'push/busy/') : ''; if (path !== hushed.path) { hushed.path = path; hushed.sha = null; }
   try {
     if (!path) return; hushed.until = ms ? Date.now() + ms : 0; const body = sha => JSON.stringify({ message: 'Cobra Keys: ' + path, branch: 'main', content: b64(textBytes(JSON.stringify({ for: Math.round(ms), at: Date.now() }))), sha: sha || undefined });
-    for (let turn = 0; turn < 4; turn++) { const r = await gh('/contents/' + path, { method: 'PUT', keepalive: !!last, ok: [409, 422], body: body(hushed.sha) }); if (r.ok) { hushed.sha = (await r.json()).content.sha; return; } await new Promise(ok => setTimeout(ok, 300 + 400 * turn)); hushed.sha = (await tree())[path] || null; }
+    for (let turn = 0; turn < 4; turn++) { const r = await gh('/contents/' + path, { method: 'PUT', keepalive: !!last, ok: [409, 422], body: body(hushed.sha) }); if (r.ok) { hushed.sha = (await r.json()).content.sha; return; } await holdOff(turn); hushed.sha = (await tree())[path] || null; }
   } catch (e) {} finally { hushed.busy = false; }
 }
 function hushStep(last) {
   const p = play, on = p && p.source && !p.over && !p.paused && !document.hidden && p.totalMs > 0 && iPhone() && pushIsOn() && !!localStorage.pushOn && !!signedIn();
-  if (on) { if (hushed.p !== p) { hushed.p = p; hushed.since = Date.now(); } if (hushed.until < Date.now() && Date.now() - hushed.since > 3000) { const ms = (p.totalMs - songNow()) / (p.rate || 1); if (ms > 5000) hushSay(ms + 4000); } }      // not for one started and dropped at once
-  else { hushed.p = null; if (hushed.until > Date.now() + 6000) hushSay(0, last === true); }      // left early: the phone can be told things again
+  if (on) { if (hushed.p !== p) { hushed.p = p; hushed.since = Date.now() + Math.random() * 3000; } if (hushed.until < Date.now() && Date.now() - hushed.since > 3000) { const ms = (p.totalMs - songNow()) / (p.rate || 1); if (ms > 5000) hushSay(ms + 4000); } }      // not for one started and dropped at once
+  else { hushed.p = null; if (hushed.until > Date.now() + 6000 && (last === true || mySave())) hushSay(0, last === true); }      // left early: the phone can be told things again
 }
 setInterval(hushStep, 1000); document.addEventListener('visibilitychange', () => hushStep(true));
 // Tapping a notification opens the 1v1 screen.
@@ -4084,7 +4112,7 @@ function roomWrite(r, doc, keepalive) {
 async function roomPut(r, doc, keepalive) {
   const send = sha => gh('/contents/' + roomPath(r, me()), { method: 'PUT', keepalive, ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify(doc))), sha }) });
   let res = await send(r.mineSha);
-  if (!res.ok && !keepalive) { try { r.mineSha = (await tree())[roomPath(r, me())]; } catch (e) {} res = await send(r.mineSha); }
+  if (!res.ok && !keepalive) { await holdOff(-0.7); try { r.mineSha = (await tree())[roomPath(r, me())]; } catch (e) {} res = await send(r.mineSha); }
   if (!res.ok) throw new Error('not written');
   if (r.mine === doc) r.unsent = false;
   { r.mineSha = r.wrote = (await res.json()).content.sha; const held = readyOn.get(r.d.dir); if (held) held.sha = r.mineSha; }
@@ -4435,15 +4463,15 @@ function stockTap(p, x, y, now) {
   return true;
 }
 /** An attack came in: it runs at once, with nothing said about it. */
-function battleHit(p, kind, n, pick, from = 0) {
-  if (p.source) diagOf(p).hex.push([Math.round(songNow()), String(kind).slice(0, 14) + (pick ? ' ' + String(pick).slice(0, 14) : '')]);
+function battleHit(p, kind, n, pick, from = 0, held = false) {
+  if (p.source && !held) diagOf(p).hex.push([Math.round(songNow()), String(kind).slice(0, 14) + (pick ? ' ' + String(pick).slice(0, 14) : '')]);
   const d = p.duel, A = Object.prototype.hasOwnProperty.call(ATTACKS, kind) && ATTACKS[kind];
   if (A && !p.source) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from); }, 500); return; }      // this phone's song has not started yet
   // Should the one before still be running (it can start a little late), this one waits for its end.
-  if (d.battle && A && p.hex && kind !== 'bombs' && kind !== 'extreme' && kind !== 'roulette' && p.hex.until > songNow()) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from); }, Math.min(p.hex.kind === 'call' ? 400 : 4000, (p.hex.until - songNow()) / p.rate + 20)); return; }
-  if (d.party && A && ((kind === 'roulette' && p.wheel) || (kind === 'extreme' && p.extremeUntil > songNow()))) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from); }, 400); return; }      // the same from both others at once: one after the other
+  if (d.battle && A && p.hex && kind !== 'bombs' && kind !== 'extreme' && kind !== 'roulette' && p.hex.until > songNow()) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from, true); }, Math.min(p.hex.kind === 'call' ? 400 : 4000, (p.hex.until - songNow()) / p.rate + 20)); return; }
+  if (d.party && A && ((kind === 'roulette' && p.wheel) || (kind === 'extreme' && p.extremeUntil > songNow()))) { setTimeout(() => { if (play === p && !d.ended) battleHit(p, kind, n, pick, from, true); }, 400); return; }      // the same from both others at once: one after the other
   if (!d.battle || !A || !Number.isInteger(n) || n < 0 || n > 99 || (d.took || (d.took = new Set())).has(from * 100 + n) || d.me.state !== 'playing') return;
-  d.took.add(from * 100 + n);
+  d.took.add(from * 100 + n); if (held && p.source) diagOf(p).hex.push([Math.round(songNow()), String(kind).slice(0, 14) + ' (after a wait)']);
   if (kind === 'roulette') { const now = songNow(); p.wheel = { pick: SLICES.includes(pick) ? pick : spun(), from: now, stop: now + WHEEL * p.rate, until: now + (WHEEL + WHEEL_REST) * p.rate }; return; }
   battleLand(p, kind);
 }
@@ -4893,7 +4921,7 @@ function duelEnd() {
   logPlay({ duel: 1, ...(d.battle ? { battle: 1 } : {}), won: won === 'draw' ? 'draw' : won, vs: d.opp, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: b.score, ended: d.me.state + '/' + d.them.state, by: localStorage.who || '', at: Date.now() });
   if (!d.bot && d.me.state === 'won' && d.begun && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }      // won before the song was over: what was played counts too
   if (!d.bot) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); }
-  if (!d.bot) setTimeout(() => duelDrop(d.dir), d.live ? 500 : 25000);      // the 1v1 leaves both queues
+  if (!d.bot) { doneAt[d.dir] = Date.now(); matchSaved(d.host ? 0 : 1); setTimeout(() => duelDrop(d.dir), d.live && d.host ? 500 : 31000); }      // the 1v1 leaves both queues
   shade(`<div style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:8px"><h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${won === true ? 'You win' : won === false ? 'You lose' : won === 'draw' ? 'Draw' : 'Match over'}</h2><div class="dim">${why} · ${esc(d.title)} · ${isClimb(d.key) ? 'Speed Climb' : esc(keyName(d.key))}</div>${d.bot ? '<div style="color:#ffd23c;font-weight:700;font-size:14px">Practice match: nothing was saved</div>' : ''}
     ${versus(a, b, won, d)}
     <div id="rematch" style="width:100%;margin-top:10px;text-align:center"></div><button class="line" id="quit">Back to 1v1</button></div>`);
@@ -5317,7 +5345,7 @@ function partyEnd(p, d, places, why, home) {
   if (d.ended) return; if (p.eye) eyeShut(p, d); d.ended = true; p.over = true; stopSound(); const mine = places[d.seat], shared = places.filter(n => n === mine).length > 1, won = mine === 1 && !shared, a = d.me.stats || duelStats(p), left = d.me.state === 'left';
   if (!d.bot) logPlay({ duel: 1, party: 1, ...(d.battle ? { battle: 1 } : {}), place: mine, won: won ? true : mine === 1 ? 'draw' : false, vs: foeAt(d, 'r').who, vsName: d.oppName, song: d.song, title: d.title, key: d.key, score: a.score, theirs: d.them.score, ended: d.seats.map(s => s.state).join('/'), by: localStorage.who || '', at: Date.now() });
   if (!d.bot && (d.me.state === 'won' || d.me.state === 'cut') && p.engine.resolved > 0) { const whole = p.engine.finished; if (whole) ghostKeep(p); record(p, !whole); }
-  if (d.dir) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); setTimeout(() => duelDrop(d.dir), d.host ? 500 : 4000); }
+  if (d.dir) { duels = duels.filter(x => x.dir !== d.dir); keep('duels', duels); duelBadge(); keep('duelDone', stored('duelDone', []).concat(d.dir).slice(-40)); doneAt[d.dir] = Date.now(); if (!d.bot) matchSaved(d.seat); setTimeout(() => duelDrop(d.dir), d.host ? 500 : 31000 + 5000 * d.seat); }
   if (home) { d.again = { hear() {}, lost() {}, slow: () => false }; shade(null); play = null; partyClose(d); showDuels(); sync(); return; }
   const list = d.seats.slice().sort((x, y) => places[x.i] - places[y.i] || x.i - y.i), N = (v, unit) => v == null ? '·' : v.toLocaleString() + (unit || '');
   const rows = [['Score', 'score'], ['Accuracy', 'accuracy', '%'], ['Stars', 'stars'], ['Streak', 'streak'], ['Perfect', 'perfect'], ['Great', 'great'], ['Good', 'good'], ['Missed', 'missed', '', 1], ['Wrong taps', 'wrong', '', 1], ['Life left', 'life', '%'], ['Song played', 'far', '%']];
@@ -6049,12 +6077,20 @@ function edges() {
 }
 edges(); addEventListener('resize', edges); addEventListener('orientationchange', () => setTimeout(edges, 300)); addEventListener('pageshow', edges);
 setTimeout(edges, 400); setTimeout(edges, 1500);
-// Pulling the main page down from its top reloads it: the newest version of the game and the newest library.
+// Pulling the main page down from its top looks for everything new in the library. The app is only started again when there is a newer version of it.
 { const NEED = 80; let from = null, far = 0;
   // While a finger drags it the pill follows at once; let go short of a refresh and it springs back up off the screen.
   const pill = (y, spring) => { const el = $('pull'); el.style.transition = spring ? 'transform .38s cubic-bezier(.5,-0.6,.6,1)' : 'none'; el.style.transform = 'translate(-50%,' + y + 'px)'; };
   let watch = 0, going = false;
   const away = () => { if (going) return; clearTimeout(watch); pill(-70, true); };
+  async function fresh() {
+    const rest = ms => new Promise(ok => setTimeout(ok, ms)), look = async () => {
+      sessionStorage.removeItem('triedFor'); await lookForUpdate();
+      for (const id of [...failed]) if (!farWhy[id]) failed.delete(id);      // songs that would not download are tried again
+      for (let i = 0; i < 40 && syncing; i++) await rest(150); await tree(); await sync(); duelsLook(); hereLook(); if ($('home').classList.contains('on') && !busy) await listSongs(); return true; };
+    pill(NEED * 0.6 - 30 + safeTop, true); let ok = false; try { ok = await Promise.race([Promise.all([look(), rest(600)]), rest(12000)]); } catch (e) {}
+    $('pull').textContent = ok ? 'Up to date' : 'Could not reach the library'; await rest(700); going = false; away();
+  }
   // A safety net under everything else: a pill that has not been moved for a moment is sent away and the pull is dropped,
   // whatever the phone did or did not report about the finger.
   const guard = () => { clearTimeout(watch); watch = setTimeout(() => { from = null; far = 0; away(); }, 900); };
@@ -6071,7 +6107,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if (ev && ev.touches && ev.touches.length) return;        // another finger is still down
     const go = from != null && far >= NEED && !busy && ev && ev.type === 'touchend';
     from = null; far = 0;
-    if (go) { going = true; clearTimeout(watch); $('pull').textContent = 'Refreshing'; setTimeout(() => location.reload(), 150); } else away();
+    if (go) { going = true; clearTimeout(watch); $('pull').textContent = 'Refreshing'; fresh(); } else away();
   };
   for (const k of ['touchend', 'touchcancel']) { addEventListener(k, end, true); document.addEventListener(k, end, true); $('home').addEventListener(k, end); }
   for (const k of ['pointerup', 'mouseup', 'click', 'blur']) addEventListener(k, () => { if (from == null || k !== 'pointerup') away(); }, true);     // any sign the finger is gone

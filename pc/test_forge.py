@@ -498,6 +498,15 @@ def test_a_clip_has_a_longest_length(pc, fakes, seconds, ok):
         assert fakes.downloads
 
 
+@pytest.mark.parametrize('seconds,ok', [(7, False), (10, True), (None, True)])
+def test_a_clip_has_a_shortest_length(pc, fakes, seconds, ok):
+    fakes.clip_seconds = seconds
+    job = pc.json('POST', '/jobs', pc.code, {'link': 'https://vm.tiktok.com/ZTR45GpSF/', 'split': False})[1]['jobs'][0]
+    assert bool(fakes.downloads) is ok
+    if not ok:
+        assert job['state'] == 'error' and job['error'] == 'That video is shorter than 10 seconds.'
+
+
 def test_a_clip_that_fails_says_so_plainly(pc, fakes, monkeypatch):
     def down(url):
         raise RuntimeError('ERROR: [TikTok] 123: Your IP address is blocked')
