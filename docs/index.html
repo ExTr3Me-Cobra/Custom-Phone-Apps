@@ -878,8 +878,9 @@ const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
 // So a phone sends its own changes one after the other. What a match is waiting for (invites, ready, results) does not wait long for that.
 let writing = null;
+const SOON = /^\/contents\/(duels|parties|requests|challenges|push)\//;
 async function inLine(path) {
-  const soon = /^\/contents\/(duels|parties|requests|challenges|push)\//.test(path), from = Date.now();
+  const soon = SOON.test(path), from = Date.now();
   while (writing && Date.now() - from < (soon ? 1500 : 20000)) await Promise.race([writing, new Promise(ok => setTimeout(ok, 250))]);
   let free; const mine = writing = new Promise(ok => { free = ok; }); return () => { if (writing === mine) writing = null; free(); };
 }
@@ -892,18 +893,45 @@ function matchSaved(seat) {
   savesFrom = Date.now() + 4500 + 5500 * seat + Math.random() * 1500; clearTimeout(calmTimer);
   const go = () => { if (play && !play.over || duelLoading) return; if (syncing || busy) { calmTimer = setTimeout(go, 2000); return; } sync(); }; calmTimer = setTimeout(go, savesFrom - Date.now() + 100);
 }
+// GitHub only answers so many questions a minute and an hour, for all phones together. When it says "too many", this phone leaves it alone for as long
+// as it asks (a minute when it does not say, longer when it goes on). What is unsaved stays on the phone and goes out afterwards. Only a tap still gets through.
+let quietTill = 0, quietRuns = 0, tappedAt = 0;
+addEventListener('pointerdown', () => { tappedAt = Date.now(); }, true);
+const tooBusy = () => Object.assign(new Error('the library is busy, try again in a few minutes'), { status: 429 });
+/** Whether an answer means "too many". (A key that is not allowed something gets a 403 as well, and that is no such thing.) */
+async function limitSaid(r) {
+  if (r.status !== 429 && r.status !== 403) return false;
+  const h = k => r.headers.get(k), none = h('x-ratelimit-remaining') === '0', now = Date.now();
+  let is = r.status === 429 || none || !!h('retry-after'); if (!is) try { is = /rate limit|abuse/i.test(await r.clone().text()); } catch (e) {}
+  if (is) limited(1000 * h('retry-after') || 0, 1000 * h('x-ratelimit-reset') - now - (here.skew || 0), none);
+  return is;
+}
+function limited(after, reset, none) {
+  if (Date.now() < quietTill && !after && !none) return;      // the answer to something asked before the last one said no
+  const most = reset > 0 ? Math.max(Math.min(reset, 3700000), after, 60000) : Math.max(after, 900000);
+  const wait = Math.min(most, none && reset > 0 ? reset : (after || 60000) * (Date.now() < quietTill ? 1 : 2 ** Math.min(quietRuns, 5))) + Math.random() * 5000;
+  if (Date.now() >= quietTill) quietRuns++; quietTill = Math.max(quietTill, Date.now() + wait);
+  diag('library', 'too many questions: left alone for ' + Math.round(wait / 1000) + ' s');
+  clearTimeout(limited.timer); limited.timer = setTimeout(() => { if (!document.hidden && !play && !duelLoading && !room) sync(); }, quietTill - Date.now() + 200);
+}
 async function gh(path, opt = {}) {
-  const done = path.startsWith('/contents/') && (opt.method === 'PUT' || opt.method === 'DELETE') && !opt.keepalive ? await inLine(path) : null;
-  try { return await ghSend(path, opt); } finally { if (done) done(); }
+  const changes = opt.url || path.startsWith('/contents/') && (opt.method === 'PUT' || opt.method === 'DELETE'), done = changes && !opt.keepalive ? await inLine(path) : null;
+  try {
+    const r = await ghSend(path, opt);
+    if (changes && !opt.url) { let d = {}; if (r.ok && !opt.keepalive) try { d = await r.clone().json(); } catch (e) {} const c = d.commit || {}; wrote({ [path.slice(10)]: (d.content || {}).sha || null }, c.sha, ((c.parents || [])[0] || {}).sha); }
+    return r;
+  } finally { if (done) done(); }
 }
 async function ghSend(path, opt) {
   let r, from = 0; const note = (s, bad) => diag('library', (opt.method || 'GET') + ' ' + path.slice(0, 90) + ' ' + s + ' in ' + (Date.now() - from) + ' ms', bad);
+  if (Date.now() < quietTill && !(opt.method && SOON.test(path) && Date.now() - tappedAt < 3000)) throw tooBusy();
   try {
-    from = Date.now(); r = await fetch('https://api.github.com/repos/' + repo() + path, { method: opt.method, body: opt.body, cache: 'no-store', keepalive: !!opt.keepalive,
+    from = Date.now(); r = await fetch(opt.url || 'https://api.github.com/repos/' + repo() + path, { method: opt.method, body: opt.body, cache: 'no-store', keepalive: !!opt.keepalive,
       signal: !opt.keepalive && window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(opt.raw || opt.body ? 180000 : 30000) : undefined,
-      headers: { Authorization: 'Bearer ' + (opt.key || localStorage.libKey), Accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json' } });
+      headers: { Authorization: 'Bearer ' + (opt.key || localStorage.libKey), Accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', ...(opt.etag ? { 'If-None-Match': opt.etag } : {}) } });
   } catch (e) { note('no answer (' + (e && e.name) + ')'); throw new Error('there is no connection'); }
-  if (Date.now() - from > 5000 || (!r.ok && r.status !== 404)) note(r.status);
+  if (Date.now() - from > 5000 || (!r.ok && r.status !== 404 && r.status !== 304)) note(r.status);
+  if (r.ok && quietRuns && from >= quietTill) quietRuns = 0; else if (await limitSaid(r)) throw tooBusy();
   if (!r.ok && !(opt.ok || []).includes(r.status)) {
     const e = new Error(r.status === 401 ? 'the key is wrong or was cancelled' : r.status === 404 ? 'it is not in the library' :
       r.status === 403 || r.status === 429 ? 'the library is busy, try again in a few minutes' : 'the library said no (' + r.status + ')');
@@ -923,11 +951,39 @@ async function putFile(path, bytes, sha) {
     const r = await gh('/contents/' + path, { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: ' + path, branch: 'main', content: b64(bytes), sha }) });
     if (r.status === 409 && turn < 5) {      // someone else wrote just now: after a second try, the file's newest mark is looked up
       await holdOff(turn);
-      if (turn >= 1) try { const now = (await tree())[path]; if (now) sha = now; } catch (e) {}
-      continue; }
+      if (turn >= 1) try { const now = (await tree())[path]; if (now && now !== sha && path.startsWith('plays/')) turn = 9; else if (now) sha = now; } catch (e) {}      // a list of games another device added to is read again first, at the next sync
+      if (turn < 9) continue; }
     if (r.status === 409) throw new Error('the library is busy, try again');
     return r.status === 422 ? null : (await r.json()).content.sha;
   }
+}
+// Several files at once: one request and one change to the library, instead of one for each (GitHub's createCommitOnBranch). It is all or nothing, and only
+// taken while the library is still as this phone saw it, so nothing another phone saved can be lost. Where that does not work, they go one by one as before.
+let oneGo = 0;      // how often it did not work since the app was opened: after two times it is not tried again
+const blobSha = async bytes => { const head = textBytes('blob ' + bytes.length + '\0'), all = new Uint8Array(head.length + bytes.length); all.set(head); all.set(bytes, head.length); return [...new Uint8Array(await crypto.subtle.digest('SHA-1', all))].map(b => b.toString(16).padStart(2, '0')).join(''); };
+/** [add]: files { path, bytes, was: the mark it had when it was read }, [del]: paths. Says 'done', 'changed' (one of them was written by someone else since) or 'apart' (send them one by one). */
+async function saveOnce(add, del) {
+  for (let turn = 0; turn < 5 && oneGo < 2; turn++) {
+    const t = await tree(), at = treeWas && treeWas.at, gone = del.filter(path => t[path]); if (!at) return 'apart';
+    if (add.some(f => (t[f.path] || '') !== (f.was || ''))) return 'changed'; if (!add.length && !gone.length) return 'done';
+    let doc; try {
+      doc = await (await gh('/graphql', { url: 'https://api.github.com/graphql', method: 'POST', body: JSON.stringify({ query: 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }', variables: { input: {
+        branch: { repositoryNameWithOwner: repo(), branchName: 'main' }, message: { headline: ('Cobra Keys: ' + (add.length ? add.map(f => f.path).join(', ') : 'delete ' + gone.join(', '))).slice(0, 300) }, expectedHeadOid: at,
+        fileChanges: { additions: add.map(f => ({ path: f.path, contents: b64(f.bytes) })), deletions: gone.map(path => ({ path })) } } } }) })).json();
+    } catch (e) { if (Date.now() < quietTill) throw e; oneGo++; return 'apart'; }
+    const oid = (((doc.data || {}).createCommitOnBranch || {}).commit || {}).oid, wrong = JSON.stringify(doc.errors || '');
+    if (oid) { oneGo = 0; const now = {}; for (const f of add) now[f.path] = f.sha = await blobSha(f.bytes); for (const path of gone) now[path] = null; wrote(now, oid, at); return 'done'; }
+    if (/RATE_LIMITED/.test(wrong)) { limited(0, 0, false); throw tooBusy(); }
+    if (!/STALE_DATA|expected branch to point/i.test(wrong)) { oneGo = 9; diag('library', 'files cannot be saved together here: ' + wrong.slice(0, 200)); return 'apart'; }
+    await holdOff(turn);      // another phone saved something in between: looked at again
+  }
+  return 'apart';
+}
+/** Saves what a sync collected: files { path, bytes, was, done(its new mark) }. What is not taken stays on the phone for the next sync. */
+async function saveAll(list) {
+  const how = list.length > 1 ? await saveOnce(list, []) : 'apart', t = how === 'changed' ? await tree() : null;
+  for (const f of list) { if (how === 'done') { f.done(f.sha); continue; } if (t && (t[f.path] || '') !== (f.was || '')) continue;
+    try { const sha = await putFile(f.path, f.bytes, f.was); if (sha) f.done(sha); } catch (e) {} }
 }
 // Every finished game is written down for good, for lifetime stats later: plays/<player>/<year-month>.json in the
 // library, one list a month. Games wait on this device until the library takes them, so none is lost offline. A best
@@ -966,15 +1022,16 @@ function addSums(a, b) {
 function logPlay(entry) { if (isAcc(entry.song || '') || (play && play.duel && play.duel.bot)) return;      // a match against a bot is never written down;
            // an experiment's plays stay out of everyone's numbers
   plays.push(entry); if (plays.length > 2000) plays = plays.slice(-2000); keep('plays', plays); }
-async function flushPlays(t) {
+let playsHad = {};      // this month's list as this phone last wrote it, so it is not read back every time
+async function flushPlays(t, all) {
   if (!plays.length || !localStorage.who || !mySave()) return;
   const months = {}; for (const e of plays) (months[new Date(e.at).toISOString().slice(0, 7)] = months[new Date(e.at).toISOString().slice(0, 7)] || []).push(e);
   for (const month in months) try {
     const path = 'plays/' + me() + '/' + month + '.json';
-    const had = t[path] ? await (await gh('/contents/' + path, { raw: true })).json() : [];
+    const had = !t[path] ? [] : playsHad.sha === t[path] ? playsHad.list : await (await gh('/contents/' + path, { raw: true })).json();
     const known = new Set(had.map(e => e.at + '|' + e.score + '|' + (e.earlier ? 1 : 0) + (e.duel ? 'd' : ''))), add = months[month].filter(e => !known.has(e.at + '|' + e.score + '|' + (e.earlier ? 1 : 0) + (e.duel ? 'd' : '')));
-    if (add.length && !(await putFile(path, textBytes(JSON.stringify(had.concat(add))), t[path]))) continue;      // not taken this time: tried again at the next sync
-    const done = new Set(months[month]); plays = plays.filter(e => !done.has(e)); keep('plays', plays);
+    const sent = new Set(months[month]), list = had.concat(add), done = sha => { if (sha) { t[path] = sha; playsHad = { sha, list }; keep('playSums', { ...stored('playSums', {}), [sha]: sumPlays(list) }); } plays = plays.filter(e => !sent.has(e)); keep('plays', plays); };      // not taken this time: tried again at the next sync
+    if (add.length) all.push({ path, bytes: textBytes(JSON.stringify(list)), was: t[path], done }); else done();
   } catch (e) {}
 }
 /** Deletes a song from the library: its sound, its levels and every other record of it, for everyone. */
@@ -1076,7 +1133,7 @@ async function modRead(t) {
     } catch (e) {}
 }
 /** Reads everyone's pictures and scores from the library, and adds this player's own best scores to it. */
-async function people(t) {
+async function people(t, pack) {
   await modRead(t);
   // Pictures.
   let changed = false;
@@ -1111,7 +1168,8 @@ async function people(t) {
         const keepAt = 'plays/' + me() + '/rebuilt-' + x.id + '-' + String(theirs.levels).slice(0, 8) + '.json';
         if (!t[keepAt] && !(await putFile(keepAt, textBytes(JSON.stringify({ song: x.id, title: x.title, artist: x.artist || '', name: theirs.name || localStorage.who || '', best: theirs.best, levels: theirs.levels, rebuilt: Date.now() }))))) throw 0;
       }
-      const path = 'scores/' + x.id + '/' + me() + '.json', sha = await putFile(path, textBytes(JSON.stringify(doc)), t[path]);
+      const path = 'scores/' + x.id + '/' + me() + '.json', bytes = textBytes(JSON.stringify(doc)), was = t[path]; let sha;
+      if (pack) { pack.push({ path, bytes, was, done: now => { t[path] = now; } }); sha = await blobSha(bytes); } else { sha = await putFile(path, bytes, was); if (sha) t[path] = sha; }
       (files[x.id] = files[x.id] || {})[me()] = doc; if (sha) docs[sha] = doc;
     } catch (e) {}
   }
@@ -1311,20 +1369,37 @@ async function genres(t) {
 }
 
 /** Every file in the library and its fingerprint: { 'songs/<id>/levels.json': sha, ... } */
-let treeWas = null;      // the last listing: { of: which library and key, tag, files }
-async function tree() {
-  const of = repo() + '|' + localStorage.libKey; let tag = '', at = 'main';
+let treeWas = null;      // the last listing: { of: which library and key, at: the change it shows, tag, files, seen: when it was last found to be right, n }
+let treeAsk = null, libWrites = 0;      // a look that is going on, and how many changes this phone has made: a look from before one of them is not good enough after it
+/** What this phone just changed itself is put in the listing, when nothing else came in between. */
+function wrote(files, at, before) {
+  libWrites++; if (!treeWas || !at || treeWas.at !== before) return;
+  const now = { ...treeWas.files }; for (const path in files) if (files[path]) now[path] = files[path]; else delete now[path];
+  treeWas = { ...treeWas, at, tag: '', files: now, seen: Date.now(), n: libWrites };
+}
+/** [old]: a listing found right at most so many ms ago will do. Everything that asks at the same moment shares one look. */
+async function tree(old = 0) {
+  const of = repo() + '|' + localStorage.libKey;
+  if (old && treeWas && treeWas.of === of && treeWas.n === libWrites && Date.now() - treeWas.seen < old) return { ...treeWas.files };
+  if (treeAsk && treeAsk.of === of && treeAsk.n === libWrites) return { ...await treeAsk.p };
+  const ask = treeAsk = { of, n: libWrites, p: treeLook(of) }; try { return { ...await ask.p }; } finally { if (treeAsk === ask) treeAsk = null; }
+}
+async function treeLook(of) {
+  if (Date.now() < quietTill) throw tooBusy();
+  const was = treeWas && treeWas.of === of ? treeWas : null, n = libWrites; let tag = '', at = 'main', busy = false;
   try {
     const r = await fetch('https://api.github.com/repos/' + repo() + '/git/ref/heads/main', { cache: 'no-store', signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
-      headers: { Authorization: 'Bearer ' + localStorage.libKey, Accept: 'application/vnd.github+json', 'If-None-Match': treeWas && treeWas.of === of ? treeWas.tag : '"-"' } });
-    if (r.status === 304 && treeWas && treeWas.of === of) return { ...treeWas.files };
-    if (r.ok) { const sha = ((await r.json()).object || {}).sha; if (/^[0-9a-f]{40,64}$/.test(sha || '')) { at = sha; tag = r.headers.get('etag') || ''; } }
+      headers: { Authorization: 'Bearer ' + localStorage.libKey, Accept: 'application/vnd.github+json', 'If-None-Match': was && was.tag || '"-"' } });
+    if (r.status === 304 && was) { was.seen = Date.now(); was.n = n; return was.files; }
+    if (r.ok) { const sha = ((await r.json()).object || {}).sha; if (/^[0-9a-f]{40,64}$/.test(sha || '')) { at = sha; tag = r.headers.get('etag') || ''; } } else busy = await limitSaid(r);
   } catch (e) {}
+  if (busy) throw tooBusy();
+  if (was && at === was.at) { was.tag = tag; was.seen = Date.now(); was.n = n; return was.files; }      // the newest change is this phone's own
   const doc = await (await gh('/git/trees/' + at + '?recursive=1')).json(), out = {};
   if (doc.truncated || !Array.isArray(doc.tree)) throw new Error('the library could not be read whole');
   for (const f of doc.tree) if (f.type === 'blob') out[f.path] = f.sha;
-  treeWas = tag ? { of, tag, files: out } : null;
-  return { ...out };
+  treeWas = tag ? { of, at, tag, files: out, seen: Date.now(), n } : null;
+  return out;
 }
 async function signIn(name, key, repoName) {
   key = (key || '').trim(); name = (name || '').trim().slice(0, 9).trim();     // nine characters fit beside the logo on every phone
@@ -1530,13 +1605,15 @@ async function sync() {
       } catch (e) {}
     }
     try { await wipeSend(); } catch (e) {}
-    try { await people(t); } catch (e) {}
+    const all = [];      // what this phone has to save of its own goes out together, further down
+    try { await people(t, all); } catch (e) {}
     try { await bountiesRead(t); await bountyCheck(); if (Object.keys(bountyOut).length) { await bountyFlush(); if ($('home').classList.contains('on')) lootShow(); } } catch (e) {}
     try { await duelsRead(t); } catch (e) {}
     pushKeep(t).catch(() => {});
-    try { await flushPlays(t); } catch (e) {}
+    try { await flushPlays(t, all); } catch (e) {}
     try { await bountyRaise(t); } catch (e) {}
-    try { await ghostFlush(t); } catch (e) {}
+    try { await ghostFlush(t, all); } catch (e) {}
+    try { await saveAll(all); } catch (e) {}
     try { await genres(t); } catch (e) {}
     if (await songsGet(t)) { try { await people(t); } catch (e) {} if ($('home').classList.contains('on') && !busy) await listSongs(); }     // this player's own scores on the songs that just came
   } catch (e) {} finally { syncing = false; }
@@ -1581,7 +1658,7 @@ async function songsWatch() {
   try {
     try { await soundsKeep(); } catch (e) {}
     if (syncing || play || duelLoading) return;
-    const wanted = room && !room.has ? room.d.invite.song : '', t = await tree(), tag = treeWas ? treeWas.tag : '';
+    const wanted = room && !room.has ? room.d.invite.song : '', t = await tree(wanted || far.length || songsMissed ? 0 : 9000), tag = treeWas ? treeWas.tag : '';      // nothing on its way: what the look for invites saw will do
     if (await outCheck(t)) return;
     if ((tag && tag === songsTag && !far.length && !wanted) || syncing || play || duelLoading) return;
     syncing = 'songs';
@@ -2146,13 +2223,13 @@ function ghostStamp(id, old, now) {
   keep('ghostOut', ghostOut);
 }
 /** Sends the runs in line, each only when it beats the run that is there. */
-async function ghostFlush(t) {
+async function ghostFlush(t, all) {
   if (!mySave()) return;
   for (const path of Object.keys(ghostOut)) try {
     const doc = ghostOut[path], [, id, who] = path.split('/'), now = t['songs/' + id + '/levels.json'], done = () => { if (ghostOut[path] === doc) delete ghostOut[path]; keep('ghostOut', ghostOut); };
     if (who !== me() || now !== doc.levels) { done(); continue; }      // the song is gone, or its levels were made afresh
     if (t[path]) { const old = await ghostRead(t[path], path); if (old && old.levels === doc.levels && old.score >= doc.score) { done(); continue; } }
-    if (await putFile(path, textBytes(JSON.stringify(doc)), t[path])) done();
+    all.push({ path, bytes: textBytes(JSON.stringify(doc)), was: t[path], done: sha => { t[path] = sha; done(); } });
   } catch (e) {}
 }
 async function ghostRead(sha, path) {
@@ -3560,8 +3637,8 @@ function drawSlide(p, tile, now, laneW, hitY, tapH, pxPerMs, slideHue, boost, cl
 // What this phone did and showed, so a problem can be looked into afterwards: screens, buttons, messages, errors, links between phones,
 // and every touch of the last few songs. It is kept on the phone and goes to the private library, logs/<player>/<phone>.json(.gz), one
 // file a phone, only while no song or match is going. Never in it: the library key, what is typed, and anyone's internet address.
-const DIAG_LINES = 1500, DIAG_RUNS = 5, DIAG_TOUCH = 12000, DIAG_REST = 4 * 60000, DIAG_SOON = 30000;
-let diagLines = stored('diag', []), diagRuns = stored('diagRuns', []), diagRun = null, diagSame = '', diagKept = 0, diagFresh = false, diagNew = false, diagUrgent = false, diagSent = 0, diagMore = Math.random() * 15000, diagSending = false;      // diagMore: phones that played together do not send theirs at the same moment
+const DIAG_LINES = 1500, DIAG_RUNS = 5, DIAG_TOUCH = 12000, DIAG_REST = 20 * 60000, DIAG_SOON = 5 * 60000;      // sent now and then, sooner after something went wrong, and before a song would drop out of it unsent
+let diagLines = stored('diag', []), diagRuns = stored('diagRuns', []), diagRun = null, diagSame = '', diagKept = 0, diagFresh = false, diagNew = false, diagUrgent = false, diagSent = +localStorage.diagSent || 0, diagOwed = +localStorage.diagOwed || 0, diagMore = Math.random() * 15000, diagSending = false;      // diagMore: phones that played together do not send theirs at the same moment
 const diagClean = v => String(v == null ? '' : v).replace(/<[^>]*>/g, ' ').replace(/(key=|bearer\s+)[^\s&"']+/gi, '$1(hidden)').replace(/gh[a-z]_\w+|github_pat_\w+/g, '(hidden)').replace(/\s+/g, ' ').trim();
 /** One line of the log. urgent: something went wrong, so it is sent sooner. The same line again and again is only counted. */
 function diag(kind, what, urgent) {
@@ -3602,13 +3679,13 @@ function diagDone() {
     const L = diagOf(p), s = duelStats(p), d = p.duel, ran = Math.max(1, L.last - L.from);
     diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.diff, rate: p.rate, how: p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
       ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost });
-    diagNew = true; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
-    diag('song', p.song.title + ' ' + p.diff + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches', d && !d.bot);
+    diagNew = true; localStorage.diagOwed = ++diagOwed; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
+    diag('song', p.song.title + ' ' + p.diff + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches');
   } catch (e) { diag('error', 'the log of a song: ' + e); }
 }
 async function diagSend() {
-  if (diagSending || !diagFresh || play || room || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() < savesFrom + 6000 || Date.now() - diagSent < (diagUrgent ? DIAG_SOON : DIAG_REST) + diagMore) return;
-  diagSending = true; diagSent = Date.now(); diagMore = Math.random() * 15000; const hurry = diagUrgent; diagFresh = diagUrgent = false;
+  if (diagSending || !diagFresh || play || room || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() < savesFrom + 6000 || Date.now() < quietTill || Math.abs(Date.now() - diagSent) < (diagOwed >= DIAG_RUNS - 1 ? 30000 : diagUrgent ? DIAG_SOON : DIAG_REST) + diagMore) return;
+  diagSending = true; localStorage.diagSent = diagSent = Date.now(); const owed = diagOwed; diagMore = Math.random() * 15000; const hurry = diagUrgent; diagFresh = diagUrgent = false;
   try {
     if (!localStorage.diagPhone) localStorage.diagPhone = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     let bytes = textBytes(JSON.stringify({ who: localStorage.who, v: VERSION, at: Date.now(), phone, app: matchMedia('(display-mode: standalone)').matches || !!navigator.standalone, agent: navigator.userAgent, set: prefs, lines: diagLines.slice(-DIAG_LINES), runs: diagRuns })), end = '.json';
@@ -3616,7 +3693,7 @@ async function diagSend() {
     const path = 'logs/' + me() + '/' + localStorage.diagPhone + end, had = stored('diagSha', {});
     let sha = await putFile(path, bytes, had.path === path ? had.sha : undefined);
     if (!sha) { const now = (await tree())[path]; sha = await putFile(path, bytes, now); }
-    keep('diagSha', { path, sha });
+    keep('diagSha', { path, sha }); localStorage.diagOwed = diagOwed = Math.max(0, diagOwed - owed);
   } catch (e) { diagFresh = true; diagUrgent = diagUrgent || hurry; } finally { diagSending = false; }
 }
 /** The log listens: buttons, errors, coming and going. */
@@ -4027,11 +4104,12 @@ function hereGone() {
 async function hereLook() {
   if (document.hidden || !localStorage.libKey || !document.querySelector('.screen.on [data-on], #ranks.on [data-on], #profile.on [data-on]')) return;
   try {
-    const list = await (await gh('/git/matching-refs/heads/online/')).json(), seen = {}, dates = {};
+    const r = await gh('/git/matching-refs/heads/online/', { etag: here.tag, ok: [304] });
+    if (r.status !== 304) { const list = await r.json(), seen = {}, dates = {};
     await Promise.all((Array.isArray(list) ? list : []).slice(0, 60).map(async o => {
       const m = /^refs\/heads\/online\/([a-z0-9-]{1,24})$/.exec(o.ref || ''), sha = (o.object || {}).sha; if (!m || !/^[0-9a-f]{40,64}$/.test(sha || '')) return;
       const at = here.dates[sha] || Date.parse(((await (await gh('/git/commits/' + sha)).json()).committer || {}).date) || 0; dates[sha] = at; seen[m[1]] = at; }));
-    here.seen = seen; here.dates = dates;
+    here.seen = seen; here.dates = dates; here.tag = r.headers.get('etag') || ''; }
   } catch (e) {}
   document.querySelectorAll('[data-on]').forEach(el => { const on = isOn(el.dataset.on); el.classList.toggle('on', on); el.setAttribute('aria-label', on ? 'Online' : 'Offline'); });
 }
@@ -4059,7 +4137,7 @@ let duelNext = null, room = null;     // the match the next game belongs to; the
 const duelDocs = new Map();
 async function dropFile(path, sha) { if (sha) try { await gh('/contents/' + path, { method: 'DELETE', ok: [404, 409, 422], body: JSON.stringify({ message: 'Cobra Keys: delete ' + path, branch: 'main', sha }) }); } catch (e) {} }
 const dropping = new Set();
-async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir); setTimeout(() => dropping.delete(dir), 60000); for (let turn = 0; turn < 4; turn++) try { if (turn) await holdOff(3 * turn); const t = await tree(), left = Object.keys(t).filter(path => path.startsWith(dir + '/')).sort((a, b) => /\/(invite|challenge)\.json$/.test(b) - /\/(invite|challenge)\.json$/.test(a)); if (!left.length) return; for (const path of left) await dropFile(path, t[path]); } catch (e) {} }
+async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir); setTimeout(() => dropping.delete(dir), 60000); for (let turn = 0; turn < 4; turn++) try { if (turn) await holdOff(3 * turn); const t = await tree(), left = Object.keys(t).filter(path => path.startsWith(dir + '/')).sort((a, b) => /\/(invite|challenge)\.json$/.test(b) - /\/(invite|challenge)\.json$/.test(a)); if (!left.length || left.length > 1 && await saveOnce([], left) === 'done') return; for (const path of left) await dropFile(path, t[path]); } catch (e) {} }
 const duelBadge = () => { const n = duels.filter(d => d.to === me()).length + chalOpen().length; $('duelBadge').textContent = n || ''; $('duelBadge').style.display = n ? 'flex' : 'none'; $('openDuel').classList.toggle('hot', n > 0); };
 const doneAt = {};      // when a match ended on this phone
 async function duelsRead(t) {
@@ -4266,12 +4344,8 @@ async function duelWatch(now) {
   if (watching || !signedIn() || !localStorage.who || document.hidden || room || duelLoading || syncing || (play && play.duel && (!play.duel.bot || play.duel.dir))) return;
   watching = true;
   try {
-    let changed = !!now || !watchTag, tag = watchTag;
-    try {
-      const r = await fetch('https://api.github.com/repos/' + repo() + '/git/ref/heads/main', { cache: 'no-store', headers: { Authorization: 'Bearer ' + localStorage.libKey, Accept: 'application/vnd.github+json', 'If-None-Match': watchTag || '"-"' } });
-      if (r.status !== 304) { tag = r.ok && r.headers.get('etag') || ''; changed = changed || tag !== watchTag || !tag; }
-    } catch (e) { changed = true; }
-    if (changed) { await duelsRead(await tree()); watchTag = tag; }
+    const t = await tree(), tag = treeWas ? treeWas.tag : '';
+    if (now || !tag || tag !== watchTag) { await duelsRead(t); watchTag = tag; }
   } catch (e) {} finally { watching = false; }
 }
 setInterval(() => duelWatch(), 10000);
@@ -4404,9 +4478,11 @@ async function hushSay(ms, last) {
     for (let turn = 0; turn < 4; turn++) { const r = await gh('/contents/' + path, { method: 'PUT', keepalive: !!last, ok: [409, 422], body: body(hushed.sha) }); if (r.ok) { hushed.sha = (await r.json()).content.sha; return; } await holdOff(turn); hushed.sha = (await tree())[path] || null; }
   } catch (e) {} finally { hushed.busy = false; }
 }
+// A helper that knows the online marks sends an iPhone nothing at all while its game is open (it says so with push/here.json), so while this phone's mark stands nothing needs saying.
+const markSays = () => !!(treeWas && treeWas.files['push/here.json']) && here.up && Date.now() - here.at < HERE_EVERY + 20000;
 function hushStep(last) {
   const p = play, on = p && p.source && !p.over && !p.paused && !document.hidden && p.totalMs > 0 && iPhone() && pushIsOn() && !!localStorage.pushOn && !!signedIn();
-  if (on) { if (hushed.p !== p) { hushed.p = p; hushed.since = Date.now() + Math.random() * 3000; } if (hushed.until < Date.now() && Date.now() - hushed.since > 3000) { const ms = (p.totalMs - songNow()) / (p.rate || 1); if (ms > 5000) hushSay(ms + 4000); } }      // not for one started and dropped at once
+  if (on) { if (hushed.p !== p) { hushed.p = p; hushed.since = Date.now() + Math.random() * 3000; } if (hushed.until < Date.now() && Date.now() - hushed.since > 3000 && !markSays()) { const ms = (p.totalMs - songNow()) / (p.rate || 1); if (ms > 5000) hushSay(ms + 4000); } }      // not for one started and dropped at once
   else { hushed.p = null; if (hushed.until > Date.now() + 6000 && (last === true || mySave())) hushSay(0, last === true); }      // left early: the phone can be told things again
 }
 setInterval(hushStep, 1000); document.addEventListener('visibilitychange', () => hushStep(true));
@@ -4575,12 +4651,15 @@ function roomWire(r, ch) {
   const go = () => { if (room === r && !r.started && r.ch === ch) roomStart(r, true); };
   ch.onopen = go; if (ch.readyState === 'open') setTimeout(go, 0);
 }
+/** GitHub wants a rest: the room says so, and goes on by itself. */
+const BUSY_NOTE = 'The library is busy right now. This screen goes on by itself in a few minutes.';
+function roomBusy(r) { if (Date.now() < quietTill) r.note = BUSY_NOTE; else if (r.note === BUSY_NOTE) r.note = ''; }
 /** While phones are being linked each step waits for the other phone's, so the library is asked more often. */
 function roomSoon(r) { if (r.bothAt && r.ready && !r.started) { clearTimeout(r.soon); r.soon = setTimeout(() => { if (room === r) roomTick(); }, 700); } }
 async function roomTick() {
   const r = room; if (r) roomSong(r); if (r && r.party) return partyTick(r); if (!r || r.busy || r.started) return; r.busy = true;
   try {
-    const t = await tree(); if (room !== r || r.started) return;
+    roomBusy(r); const t = await tree(); if (room !== r || r.started) return;
     if (!t[r.d.dir + '/invite.json']) { r.gone = true; clearInterval(r.timer); roomClose(r); room = null; readyOn.delete(r.d.dir); duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels(r.oppName + (r.host ? ' declined that 1v1.' : ' cancelled that 1v1.')); }
     const own = t[roomPath(r, me())];
     if (!r.unsent && r.wrote && own !== r.wrote) { if (r.odd === (own || 'none')) { if (Date.now() - r.oddAt > 2000) { r.unsent = true; r.odd = ''; } } else { r.odd = own || 'none'; r.oddAt = Date.now(); } } else r.odd = '';      // the other phone took this ready away though its player is here: twice in a row is no old answer
@@ -5550,7 +5629,7 @@ function partyWire(r, o, ch) {
 async function partyTick(r) {
   if (r.busy || r.started) return; r.busy = true; const on = () => room === r && !r.started, blank = sha => ({ method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1v1', branch: 'main', content: b64(textBytes('{}')), sha: sha || undefined }) });
   try {
-    const t = await tree(); if (!on()) return;
+    roomBusy(r); const t = await tree(); if (!on()) return;
     if (!t[r.d.dir + '/invite.json']) { r.gone = true; clearInterval(r.timer); roomClose(r); room = null; readyOn.delete(r.d.dir); duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels('That Free-For-All is off: ' + (r.host ? 'someone declined it.' : 'it was cancelled or declined.')); }
     const own = t[roomPath(r, me())];
     if (!r.unsent && r.wrote && own !== r.wrote) { if (r.odd === (own || 'none')) { if (Date.now() - r.oddAt > 2000) { r.unsent = true; r.odd = ''; } } else { r.odd = own || 'none'; r.oddAt = Date.now(); } } else r.odd = '';

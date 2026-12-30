@@ -859,6 +859,26 @@ def test_trouble_with_github_never_stops_the_helper(pc, fakes, hub):
     assert TOKEN not in pc.log() and TOKEN[-12:] not in pc.log() and TOKEN not in pc.ask('GET', '/')[2].decode()
 
 
+def test_the_pc_looks_less_often_when_the_allowance_runs_low(pc, fakes, hub, monkeypatch):
+    """The phones use the same key. What is left of the hour is theirs first; once it is full again the PC is as quick as before."""
+    left, reset, limit = [5000], [time.time() + 900], '5000'
+
+    def answer(*a, **k):
+        status, headers, data = hub(*a, **k)
+        return status, {**headers, 'x-ratelimit-limit': limit, 'x-ratelimit-remaining': str(left[0]), 'x-ratelimit-reset': str(int(reset[0]))}, data
+    monkeypatch.setattr(forge, 'github', answer)
+    monkeypatch.setattr(forge, '_LEFT', {'share': 1.0, 'reset': 0.0})
+    waits = []
+    for n in (5000, 2100, 1900, 900, 400, 1):
+        left[0] = n
+        waits.append(forge.check_mailbox(threads=False) / forge.POLL_SECONDS)
+    assert waits == [1, 1, 3, 8, 20, 20]
+    reset[0] = time.time() - 1                                           # a new hour
+    assert forge.check_mailbox(threads=False) == forge.POLL_SECONDS
+    forge.note_left({}), forge.note_left({'x-ratelimit-limit': 'x', 'x-ratelimit-remaining': '1'})       # answers that say nothing change nothing
+    assert forge.pace() == forge.POLL_SECONDS
+
+
 def test_no_token_means_no_calls(pc, fakes, monkeypatch):
     def nothing(*a, **k):
         raise AssertionError('GitHub must not be called without a token')
@@ -1460,6 +1480,7 @@ def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, mon
     forge.check_mailbox(threads=False)
     assert pushes == []
     assert len(hub.get('push/key.json')['key']) > 80 and (forge.home() / 'push-key.pem').exists()      # the public half is in the library, the private half stays here
+    assert hub.get('push/here.json') == {'here': 1}                         # the phones may leave out what they say about songs going on
     key = hub.get('push/key.json')['key']
     # A new invite: the invited player's phone is told, and nobody else's.
     hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})

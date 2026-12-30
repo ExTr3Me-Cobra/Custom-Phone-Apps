@@ -1048,7 +1048,7 @@ BRANCH = 'main'
 REQUEST_ID = re.compile(r'[A-Za-z0-9_-]{4,40}')
 SONG_ID = re.compile(r'[A-Za-z0-9_-]{4,64}')
 MAX_LIBRARY_AUDIO = 40_000_000     # bigger songs are not put in the library
-POLL_SECONDS = 1            # "nothing new" costs none of GitHub's hourly allowance. Not faster: GitHub also limits calls a minute, and the phones share this key
+POLL_SECONDS = 1            # "nothing new" costs none of GitHub's hourly allowance. Not faster: GitHub also limits calls a minute, and the phones share this key (see pace)
 CONFLICT_PAUSE = 1.5               # GitHub says "someone else just changed the library": wait, try again
 STATUS_KEEP_HOURS = 24
 MAX_AT_ONCE = 3                    # requests worked on at the same time
@@ -1118,6 +1118,27 @@ def github(method: str, path: str, token: str, body=None, headers=None, timeout:
             return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read(1_000_000)
 
 
+_LEFT = {'share': 1.0, 'reset': 0.0}     # how much of this hour's allowance GitHub says is left (the phones use the same one), and when it is full again
+PACE = ((0.4, 1), (0.2, 3), (0.1, 8), (0.0, 20))     # with at least this share left: look every so many times POLL_SECONDS
+
+
+def note_left(headers: dict):
+    """Every answer from GitHub says how many questions this key has left for the hour."""
+    try:
+        most, left = float(headers['x-ratelimit-limit']), float(headers['x-ratelimit-remaining'])
+        if most > 0 and headers.get('x-ratelimit-resource', 'core') == 'core':
+            _LEFT.update(share=left / most, reset=float(headers['x-ratelimit-reset']))
+    except (KeyError, TypeError, ValueError):
+        pass
+
+
+def pace() -> float:
+    """Seconds until the next look at the library: longer when the hour's allowance runs low, so the phones get what is left."""
+    if time.time() >= _LEFT['reset']:
+        return POLL_SECONDS
+    return POLL_SECONDS * next(times for share, times in PACE if _LEFT['share'] >= share)
+
+
 def gh(method: str, path: str, body=None, etag=None, timeout: float = 30):
     """A call about the library. Returns (status, headers, the JSON answer or None) for answers this
     program knows what to do with (2xx, 304, 404, 409, 422) and raises GitHubError for the rest."""
@@ -1132,6 +1153,7 @@ def gh(method: str, path: str, body=None, etag=None, timeout: float = 30):
     except Exception as e:  # noqa: BLE001 - no network, GitHub down, a time-out
         log('github could not be reached:', type(e).__name__)
         raise GitHubError('This PC could not reach GitHub. Is it online? It will keep trying.')
+    note_left(headers)
     if status == 401:
         raise GitHubError('GitHub did not accept the token. It may have expired: paste a new one.', 300)
     if status in (403, 429):
@@ -1753,7 +1775,7 @@ def check_mailbox(threads: bool = True) -> float:
             clean_old_status()
             tidy()
         LIBRARY.update(ok=True, message='Connected.', at=time.time())
-        return POLL_SECONDS
+        return pace()
     except GitHubError as e:
         LIBRARY.update(ok=False, message=e.message, at=time.time())
         _BOX['etag'] = None
@@ -2016,6 +2038,9 @@ def check_push(top: list):
         doc, sha = gh_read('push/key.json')
         if not isinstance(doc, dict) or doc.get('key') != keys[1]:
             gh_write('push/key.json', json.dumps({'key': keys[1]}).encode(), 'Cobra Keys: notification key', replace=True, sha=sha)
+        # Tells the phones that this helper sends an iPhone nothing while its game is open (see in_game): they need not say when a song is going.
+        if gh_read('push/here.json')[0] is None:
+            gh_write('push/here.json', b'{"here": 1}', 'Cobra Keys: the helper knows who is in the game')
         _PUSH['key_ok'] = True
     # Which phones take notifications.
     if 'push' in folders and folders['push'] != _PUSH['subs_tree']:
