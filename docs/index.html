@@ -80,7 +80,7 @@
   #sides3 { display: flex; gap: 8px; margin: 4px 0 2px; }
   #sides3 button { flex: 1 1 0; min-width: 0; margin: 0; padding: 12px 2px; background: #131c17; border: 2px solid #33443a; border-radius: 14px; color: #a9b8b0; font-size: 14px; font-weight: 800; line-height: 1.1; white-space: nowrap; }
   #sides3 button.on { border-color: #ff8a3c; background: #3a1505; color: #ffb37a; }
-  #chalNew { display: none; padding: 30px 16px; } #duels.chal .mode { display: none; } #duels.chal #chalNew { display: block; }
+  #chalNew { display: none; } #duels.chal .mode { display: none; } #duels.chal #chalNew { display: block; }
   .place { flex: none; display: inline-block; min-width: 40px; padding: 3px 7px; border-radius: 12px; text-align: center; font-size: 13px; font-weight: 900; font-style: normal; } .place.p1 { background: linear-gradient(#fff3b0, #ffc91f 45%, #c98a00); color: #4a3300; } .place.p2 { background: linear-gradient(#fff, #c6ced4 45%, #8b969e); color: #2b3338; } .place.p3 { background: linear-gradient(#f6c79c, #cd7f3c 45%, #8a4a17); color: #3a1c05; }
   .trio { width: 100%; max-width: 390px; } .trio .heads, .trio .line { display: grid; grid-template-columns: 76px repeat(3, minmax(0, 1fr)); align-items: center; } .trio .heads { margin: 6px 0 10px; } .trio .heads div { text-align: center; font-weight: 800; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .trio .heads img { display: block; width: 54px; height: 54px; margin: 6px auto; border-radius: 50%; object-fit: cover; background: #0a0f0c; } .trio .line { padding: 6px 0; border-top: 1px solid #1f2a24; font-variant-numeric: tabular-nums; } .trio .line span { font-size: 12px; color: #8a9a91; text-align: left; } .trio .line b { text-align: center; font-size: 15px; color: #cfd8d3; } .trio .line b.up { color: #2ee66b; }
@@ -202,6 +202,7 @@
   #slots { --cell: 70px; width: 264px; margin-left: auto; margin-right: auto; } #slots:not(.two) .onearm + .onearm { display: none; }
   #slots.two { --cell: 42px; display: flex; gap: 10px; width: 334px; margin-left: calc(50% - 167px); margin-right: calc(50% - 167px); }      /* two next to each other, for two thumbs */
   .onearm { box-sizing: border-box; flex: 1; min-width: 0; padding: 12px 12px 10px; border-radius: 22px; border: 3px solid #ffd23c; background: linear-gradient(#7a1230, #3a0718); box-shadow: 0 0 22px rgba(255,210,60,.28); text-align: center; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  #shade button[hidden] { display: none !important; }
   #slots[hidden] { display: none !important; }
   #slots .yay { position: fixed; width: 0; height: 0; pointer-events: none; z-index: 5; }
   #slots .yay b { position: absolute; display: block; opacity: 0; background-size: cover; will-change: transform, opacity; }
@@ -505,10 +506,10 @@
   <button class="mode" id="duelNew"><b>Traditional 1v1</b><small>You pick the song. Both play it at the same time. Highest score wins, and the match ends early if someone dies.</small></button>
   <button class="mode battle" id="duelBattle"><b>Battle 1v1</b><small>The same match, with attacks. Bars come down through the song: jerk your phone in time to make the other player's game harder.</small></button>
   <button class="mode climb" id="duelClimb"><b>Speed Climb 1v1</b><small>Every song on Normal, but it keeps getting faster: from normal speed up to 4x at the end. Highest score wins, and the match ends early if someone dies.</small></button>
-  <button class="mode" id="chalNew"><b>Challenge</b></button>
+  <button class="mode" id="chalNew"><b>Challenge</b><small>Challenge someone to beat one of your records</small></button>
   <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
   <h3 class="foldHead">Invites</h3>
-  <button class="fold" data-fold="duelOut"><span>Sent</span><em id="duelOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelOut"></div>
+  <button class="fold" data-fold="duelOut"><span>Sent</span><i class="isNew" id="duelOutNew">New</i><em id="duelOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelOut"></div>
   <button class="fold" data-fold="duelIn"><span>Received</span><i class="isNew" id="duelInNew">New</i><em id="duelInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelIn"></div>
 </div>
 <div id="room" class="screen">
@@ -740,7 +741,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, for a Profile Highlight { proud, slot, other }, or for a run to send as a challenge { proud, chal }
-const show = id => { if (!$(id).classList.contains('on')) diag('screen', id); if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
+const show = id => { if (!$(id).classList.contains('on')) diag('screen', id); if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); if (localStorage.chalOn && !['game', 'tap', 'perm', 'face', 'signin'].includes(id)) chalLeft();
   document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud)); document.getElementById('home').classList.toggle('chalPick', !!(picking && picking.chal));
   for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.bounty ? 'Pick a crown to put a bounty on' : picking.chal ? 'Pick a run to send as a challenge' : picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.party ? (picking.climb ? 'Speed Climb ' : picking.battle ? 'Battle ' : '') + 'Free-For-All' : picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT', 'EXTREME'];      // Easy is only used by the tutorial
@@ -933,7 +934,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 278;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 279;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1480,7 +1481,7 @@ async function outCheck(t) {
   if (!sha || sha === localStorage.outSeen || busy || play || duelLoading) return false;
   await Promise.race([pushOff(true).catch(() => {}), new Promise(ok => setTimeout(ok, 5000))]);      // its notifications go to the wrong name
   localStorage.outKey = localStorage.libKey; localStorage.outNote = localStorage.who || '';
-  for (const k of ['libKey', 'who', 'outSeen', 'prouds', 'proud', 'proudAt', 'usedRead', 'duels', 'faceAsk']) localStorage.removeItem(k);      // what was this name's own; songs, scores and settings stay
+  for (const k of ['libKey', 'who', 'outSeen', 'outKnown', 'prouds', 'proud', 'proudAt', 'usedRead', 'duels', 'faceAsk']) localStorage.removeItem(k);      // what was this name's own; songs, scores and settings stay
   location.reload(); return true;
 }
 /** Puts this player on everyone's list from the moment they sign in, by an empty card. One that is there already is never touched. */
@@ -2872,7 +2873,7 @@ async function askMoney(title, was) {
 let bountyBusy = false;
 async function bountySave(what) {
   if (!boss() || bountyBusy) return; bountyBusy = true; $('bountyNote').textContent = 'Saving';
-  try { await what(await tree()); await bountiesRead(await tree()); $('bountyNote').textContent = ''; } catch (e) { $('bountyNote').textContent = 'Could not save: ' + e.message + '.'; }
+  try { await what(await tree()); await bountiesRead(await tree()); $('bountyNote').textContent = ''; chalsRead(await tree()).catch(() => {}); } catch (e) { $('bountyNote').textContent = 'Could not save: ' + e.message + '.'; }
   bountyBusy = false; bountyShow();
 }
 /** Whether Cobra holds the crown of a song's difficulty. Only those can have a bounty. */
@@ -3139,7 +3140,7 @@ async function startPlay(song, diff, plain, watch) {
     play.ghost = { own: !!ghost.own, opp: ghost.foe.who, oppName: ghost.foe.name, run: ghost.run.run, final: ghost.run.stats, at: 0, live: true, lean: 0, them: { score: 0 }, imgMe: img(me()), imgThem: img(ghost.foe.who) }; }
   if (duel && duel.party) { play.duel = duel; duelLoading = null; if (!(await partyLineUp(play, notes, spot))) return; }
   else if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) { const [mine, theirs] = battleDeal(play, spot, duel.arms, duel.count); play.engine.strikes = mine; if (duel.host) duel.deal = theirs; } if (duel.bot) botJoin(play, duel, notes); duelLoading = null; if (!(await duelLineUp(play))) return; }      // both phones start the song together
-  shade(null); resize(); settleBars(play); if (watch) showReady(play);
+  shade(null); resize(); settleBars(play); if (watch) showReady(play); if (chal && !chalShut(chal.c)) localStorage.chalOn = chal.c.dir;
   begin(0);
   nextFrame();
 }
@@ -3375,12 +3376,12 @@ function pause() {
   p.paused = true; p.pausedAt = songNow(); stopSound();
   if (p.tape) for (const id of [...p.tape.at.keys()]) eyeTouch(p, 2, id, 0, 0, p.pausedAt, p.tape);
   if (!p.show) p.engine.letGo(p.pausedAt);      // a tile being held ends here: it is not finished for you while the game is paused
-  shade('<h2>Paused</h2><button id="go">Carry on</button><button class="line" id="again">Start again</button><button class="line" id="quit">' + (p.from ? 'Back to bounty' : 'Back to songs') + '</button>');
+  shade('<h2>Paused</h2><button id="go">Carry on</button><button class="line" id="again">Start again</button>' + (p.challenge && !chalShut(p.challenge.c) ? '<button class="line" id="giveUp" style="color:#ff6b6b">Give up</button>' : '') + '<button class="line" id="quit"' + chalHides(p) + '>' + (p.from ? 'Back to bounty' : p.challenge ? 'Back to 1v1' : 'Back to songs') + '</button>');
   $('go').onclick = async () => {      // the sound may have been taken away by a call: it is woken first
     $('go').disabled = true; if (!(await soundReady(() => play !== p || !p.paused))) return;
     if (play !== p || !p.paused) return; shade(null); p.paused = false; begin(Math.max(0, p.pausedAt - 600)); nextFrame(); };
   $('again').onclick = () => p.show ? showRun(p.show.b) : replay(p);
-  $('quit').onclick = quit;
+  $('quit').onclick = quit; chalEndOn(p);
   if (p.song.lesson != null && !localStorage.tutorialDone) $('quit').remove();   // the first tutorial has to be finished
 }
 function quit() { $('eyeBar').hidden = true; const chal = play && play.challenge, from = play && play.from; if (play) { play.over = true; stopSound(); } play = null; if (chal) showDuels(); else if (from) { showBounty(from); sync(); lootShow(); } else showHome(); }
@@ -3515,7 +3516,7 @@ function runFailed() {
   if ((p.prize || p.goal) && p.from && autoReset() && e.perfect + e.great + e.good + e.wrongTaps > 0) { diag('run', 'auto reset, died at ' + e.score); shade(`${broken}<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return; }
   shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>
     <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : p.ghost.own ? '. Your best run still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}</div>
-    ${p.challenge ? `<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">Retry</button>${chalEnd(p)}</div>` : '<button id="again">Try again</button><button class="line" id="other">' + (p.from ? 'All bounties' : 'Change difficulty') + '</button>'}<button class="line" id="quit">${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>`);
+    ${p.challenge ? `<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">Retry</button>${chalEnd(p)}</div>` : '<button id="again">Try again</button><button class="line" id="other">' + (p.from ? 'All bounties' : 'Change difficulty') + '</button>'}<button class="line" id="quit"${chalHides(p)}>${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>`);
   $('again').onclick = () => replay(p); chalEndOn(p); otherOn(p);
   $('quit').onclick = quit;
   // The buttons take no touch for one full second, so a tap meant for a tile cannot press one by accident.
@@ -3524,6 +3525,8 @@ function runFailed() {
 }
 /** After a try at a challenge that is not beaten yet: retry, or give up. */
 const chalEnd = p => chalShut(p.challenge.c) ? '' : '<button class="line" id="giveUp" style="color:#ff6b6b;flex:1;min-width:0">Give up</button>';
+/** Leaving is giving up, so there is no other way back until the challenge is over. */
+const chalHides = p => p.challenge && !chalShut(p.challenge.c) ? ' hidden' : '';
 function chalEndOn(p) { const b = $('giveUp'); if (b) b.onclick = async () => { if (await chalGiveUp(p.challenge.c) && play === p) quit(); }; }
 /** "Change difficulty" after a run: the song's own page, with its difficulties. */
 function otherOn(p) { if ($('other')) $('other').onclick = async () => { const song = (await allSongs()).find(x => x.id === p.song.id) || p.song; if (play !== p) return; p.over = true; stopSound(); play = null; if (p.from) showBounties(); else showSheet(song); }; }
@@ -3541,7 +3544,7 @@ async function finish() {
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>`}
     <div class="dim" id="lean"></div><button class="line" id="fix" hidden></button>
-    ${p.challenge ? '<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">' + (chalWon(p.challenge.c) ? 'Play again' : 'Retry') + '</button>' + chalEnd(p) + '</div>' : '<button id="again">Play again</button>'}${p.challenge ? '' : (p.ghost ? '<div style="display:flex;gap:10px;width:100%;max-width:328px">' : '') + `<button class="line" id="other"${p.ghost ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.from ? 'All bounties' : 'Change difficulty'}</button>`}<button class="line" id="quit"${p.ghost && !p.challenge ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>${p.ghost && !p.challenge ? '</div>' : ''}${p.ghost ? '</div>' : ''}${endTop(p)}`); $('shade').scrollTop = 0; endTopOn(p); if (beat) bountyBeaten(p);
+    ${p.challenge ? '<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">' + (chalWon(p.challenge.c) ? 'Play again' : 'Retry') + '</button>' + chalEnd(p) + '</div>' : '<button id="again">Play again</button>'}${p.challenge ? '' : (p.ghost ? '<div style="display:flex;gap:10px;width:100%;max-width:328px">' : '') + `<button class="line" id="other"${p.ghost ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.from ? 'All bounties' : 'Change difficulty'}</button>`}<button class="line" id="quit"${chalHides(p)}${p.ghost && !p.challenge ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>${p.ghost && !p.challenge ? '</div>' : ''}${p.ghost ? '</div>' : ''}${endTop(p)}`); $('shade').scrollTop = 0; endTopOn(p); if (beat) bountyBeaten(p);
   if ($('again')) $('again').onclick = () => replay(p); chalEndOn(p);
   otherOn(p);
   $('quit').onclick = quit;
@@ -4785,7 +4788,7 @@ const duelDocs = new Map();
 async function dropFile(path, sha) { if (sha) try { await gh('/contents/' + path, { method: 'DELETE', ok: [404, 409, 422], body: JSON.stringify({ message: 'Cobra Keys: delete ' + path, branch: 'main', sha }) }); } catch (e) {} }
 const dropping = new Set();
 async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir); setTimeout(() => dropping.delete(dir), 60000); for (let turn = 0; turn < 4; turn++) try { if (turn) await holdOff(3 * turn); const t = await tree(), left = Object.keys(t).filter(path => path.startsWith(dir + '/')).sort((a, b) => /\/(invite|challenge)\.json$/.test(b) - /\/(invite|challenge)\.json$/.test(a)); if (!left.length || left.length > 1 && await saveOnce([], left) === 'done') return; for (const path of left) await dropFile(path, t[path]); } catch (e) {} }
-const duelBadge = () => { const n = duels.filter(d => d.to === me()).length + chalOpen().length; $('duelBadge').textContent = n || ''; $('duelBadge').style.display = n ? 'flex' : 'none'; $('openDuel').classList.toggle('hot', n > 0); };
+const duelBadge = () => { const news = outNews().length, n = duels.filter(d => d.to === me()).length + chalOpen().length + news; $('duelOutNew').classList.toggle('on', news > 0); $('duelBadge').textContent = n || ''; $('duelBadge').style.display = n ? 'flex' : 'none'; $('openDuel').classList.toggle('hot', n > 0); };
 const doneAt = {};      // when a match ended on this phone
 async function duelsRead(t) {
   await modRead(t);      // an invite is announced under the name that goes for its sender right now
@@ -4811,9 +4814,13 @@ const CHAL_DIR = /^challenges\/(([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{
 const CHAL_FULL = /^challenges\/full\/([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.json$/;      // a challenge that found its player's inbox full: <from>.<to>
 let chals = stored('chalList', []), chalNext = null, chalSeen = stored('chalSeen', null), chalTry = stored('chalTry', {}), chalSay = stored('chalSay', {});      // chalTry: tries on this phone, dir -> best score, until the library has them; chalSay: the same for what this player said to one
 const chalName = c => shownName(c.from === me() ? c.to : c.from, c.from === me() ? c.toName : c.fromName);
-const chalBest = c => Math.max(c.tried || 0, chalTry[c.dir] || 0), chalWon = c => chalBest(c) > c.score, CHAL_SAID = { accepted: 'Accepted', denied: 'Denied', gaveup: 'Gave Up', beaten: 'Challenge Beaten' }, CHAL_HUE = { accepted: '#ffd23c', denied: '#ff6b6b', gaveup: '#ff6b6b', beaten: '#2ee66b' },
+const chalBest = c => Math.max(c.tried || 0, chalTry[c.dir] || 0), chalWon = c => chalBest(c) > c.score, CHAL_SAID = { accepted: 'Accepted', denied: 'Refused', gaveup: 'Gave Up', beaten: 'Passed' }, CHAL_HUE = { accepted: '#ffd23c', denied: '#ff6b6b', gaveup: '#ff6b6b', beaten: '#2ee66b' },
   /** Where a challenge stands: 'accepted', 'denied', 'gaveup', 'beaten', or '' while it waits for an answer. */
   chalState = c => chalWon(c) ? 'beaten' : chalSay[c.dir] || c.state || '', chalShut = c => ['beaten', 'denied', 'gaveup'].includes(chalState(c)), chalOpen = () => chals.filter(c => c.to === me() && !chalShut(c));
+/** Challenges this player sent whose outcome (refused, given up, passed) has not been looked at yet: they light up the swords and Sent until Sent is opened. */
+let outKnown = stored('outKnown', null); if (!outKnown) { outKnown = {}; for (const c of chals) if (chalShut(c)) outKnown[c.dir] = chalState(c); keep('outKnown', outKnown); }
+const outNews = () => chals.filter(c => c.from === me() && chalShut(c) && outKnown[c.dir] !== chalState(c));
+function outLooked(list) { if (!list.length) return; for (const dir in outKnown) if (!chals.some(c => c.dir === dir)) delete outKnown[dir]; for (const c of list) outKnown[c.dir] = chalState(c); keep('outKnown', outKnown); duelBadge(); }
 async function chalsRead(t) {
   const list = [], gone = stored('chalGone', []);
   for (const path in t) {
@@ -4823,6 +4830,7 @@ async function chalsRead(t) {
     const doc = duelDocs.get(t[path]); if (!doc || typeof doc !== 'object' || typeof doc.song !== 'string' || !CHAL_KEY.test(doc.key) || !(doc.score > 0 && doc.score <= 5e7) || !t[dir + '/run.json']) continue;
     if (!t['songs/' + doc.song + '/levels.json']) { chalDrop(dir); continue; }      // the song was deleted
     const c = { dir, from: m[2], to: m[3], fromName: String(doc.fromName || m[2]).slice(0, 24), toName: String(doc.toName || m[3]).slice(0, 24), song: doc.song, title: String(doc.title || 'a song').slice(0, 120), key: doc.key, score: +doc.score, tried: +doc.tried > 0 ? +doc.tried : 0, at: +doc.at || 0, state: ['accepted', 'denied', 'gaveup'].includes(doc.state) ? doc.state : '' };
+    if (c.from === me() && boss() && bounties.some(b => b.song === c.song && !b.off && !b.win)) { chalDrop(dir); continue; }      // Cobra has put a bounty on this song since: his challenges on it are taken back
     list.push(c);
     const best = Math.max(chalTry[dir] || 0, c.tried), said = chalSay[dir] || c.state;
     if (c.to === me() && (best > c.tried || said !== c.state)) try { if (await putFile(path, textBytes(JSON.stringify({ ...doc, ...(best > c.tried ? { tried: best, triedAt: Date.now() } : {}), ...(said ? { state: said } : {}) })), t[path])) { c.tried = best; c.state = said; } } catch (e) {}
@@ -4850,8 +4858,10 @@ function chalDrop(dir) { const gone = stored('chalGone', []); if (!gone.includes
 function chalAnswer(c, state) { chalSay[c.dir] = state; keep('chalSay', chalSay); duelBadge(); if ($('duels').classList.contains('on')) duelsShow(); (async () => { try { await chalsRead(await tree()); } catch (e) {} if ($('duels').classList.contains('on')) duelsShow(); })(); }
 /** Giving up asks once more. Gives true when it was done. */
 async function chalGiveUp(c) { if (!(await askBox('Give up?', chalName(c) + ' will see that you gave up on this challenge.', 'Give up', 'Cancel'))) return false; chalAnswer(c, 'gaveup'); return true; }
+/** A challenge that was started and then left, in whatever way (another screen, or the app was closed), is given up. Called on every change of screen, so also when the app opens. */
+function chalLeft() { const dir = localStorage.chalOn, c = chals.find(x => x.dir === dir); localStorage.removeItem('chalOn'); if (c && c.to === me() && !chalShut(c)) chalAnswer(c, 'gaveup'); }
 /** A finished try at a challenge: the best one is told to whoever sent it. */
-function chalTried(c, score) { if (!(score > chalBest(c))) return; chalTry[c.dir] = score; keep('chalTry', chalTry); duelBadge(); (async () => { try { await chalsRead(await tree()); } catch (e) {} })(); }
+function chalTried(c, score) { if (!(score > chalBest(c))) return; chalTry[c.dir] = score; keep('chalTry', chalTry); c.tried = score; duelBadge(); (async () => { try { await chalsRead(await tree()); } catch (e) {} })(); }
 /** How many challenges still wait to be beaten: from a player (side 2) or to one (side 3), by the library's newest list. */
 async function chalCount(t, side, who) {
   const all = Object.keys(t).filter(path => { const m = CHAL_DIR.exec(path); return m && m[side] === who && t['challenges/' + m[1] + '/run.json']; }); if (all.length < DUEL_MOST) return all.length;
@@ -4885,6 +4895,7 @@ $('chalNew').onclick = () => {
 };
 /** Who gets it, then once more to be sure. [docOf]: gives the run as it is written; [sent]: who has it already; [tell]: hears 'sending', then 'sent' or ''. */
 function chalTo(song, key, docOf, score, sent, tell) {
+  if (bountiesOf(song).length) return askBox('Not this song', 'There is a bounty on this song right now.', 'OK');
   if (chalFullNow()) return chalFull();
   const others = rankRows(0).filter(o => o.who !== me()); if (!others.length) return askBox('No one to challenge', 'There are no other players yet.', 'OK');
   pickFrom('Challenge who?', others.map(o => [o.who, o.name + (sent.has(o.who) ? ' (sent)' : '')]), null, async who => {
@@ -4913,7 +4924,7 @@ function chalShow(c) {
   box.innerHTML = `<div class="card" style="border-color:#ff7a1f;box-shadow:0 0 26px rgba(255,122,31,.35)"><img src="${faceOf(mine ? c.to : c.from)}" alt=""><h3 style="margin:8px 0 4px">${mine ? 'Your challenge to ' + esc(name) : esc(name) + ' challenged you'}</h3><div class="dim">${esc(c.title)} · ${esc(keyName(c.key))}</div>
     <div style="margin:12px 0 2px;font-size:13px;color:#9db5a8">Score to beat</div><div style="font-size:32px;font-weight:800;color:#ff8a3c">${c.score.toLocaleString()}</div>
     <div class="dim" style="margin:4px 0 14px">${chalWon(c) ? 'Beaten with ' + best.toLocaleString() : best ? (mine ? esc(name) + '\'s' : 'Your') + ' best try: ' + best.toLocaleString() : mine ? 'No finished try yet' : 'You have not finished a try yet'}</div>
-    ${mine && state ? `<div style="margin:-4px 0 14px;font-size:18px;font-weight:800;color:${CHAL_HUE[state]}">${CHAL_SAID[state]}</div>` : ''}${mine ? '' : state ? '<button id="chGo">Play</button><button class="line" id="chQuit" style="color:#ff6b6b">Give up</button>' : '<button id="chGo">Accept challenge</button><button class="line" id="chDeny" style="color:#ff6b6b">Deny challenge</button>'}<button class="line" id="chNo">${mine || state ? 'Close' : 'Decide later'}</button>${mine ? `<button class="line" id="chDrop" style="color:#ff6b6b">${chalShut(c) ? 'Remove' : 'Take it back'}</button>` : ''}</div>`;
+    ${mine ? `<div style="margin:-4px 0 14px;font-size:18px;font-weight:800;color:${chalShut(c) ? CHAL_HUE[state] : '#ff8a3c'}">${chalShut(c) ? CHAL_SAID[state] : 'Waiting'}</div>` : ''}${mine ? '' : state ? '<div class="dim" style="margin:0 0 4px">Retry as often as you like, but once you start, leaving counts as giving up.</div><button id="chGo">Play</button><button class="line" id="chQuit" style="color:#ff6b6b">Give up</button>' : '<div class="dim" style="margin:0 0 4px">Retry as often as you like, but once you start, leaving counts as giving up.</div><button id="chGo">Accept challenge</button><button class="line" id="chDeny" style="color:#ff6b6b">Deny challenge</button>'}<button class="line" id="chNo">${mine || state ? 'Close' : 'Decide later'}</button>${mine ? `<button class="line" id="chDrop" style="color:#ff6b6b">${chalShut(c) ? 'Remove' : 'Take it back'}</button>` : ''}</div>`;
   box.classList.add('on'); $('chNo').onclick = close; box.onclick = ev => { if (ev.target === box) close(); }; if (mine) $('chDrop').onclick = () => { close(); chalDrop(c.dir); };
   if ($('chGo')) $('chGo').onclick = () => { soundOn(); close(); if (!state) chalAnswer(c, 'accepted'); chalPlay(c); };
   if ($('chDeny')) $('chDeny').onclick = () => { close(); chalAnswer(c, 'denied'); }; if ($('chQuit')) $('chQuit').onclick = () => { close(); chalGiveUp(c); };
@@ -5020,7 +5031,7 @@ function duelsShow() {
   // What it is and who, then when it was sent. Everything else about it is said once it is opened.
   const line = (attr, dir, face, kind, mine, name, at, word, hue) => `<div class="rank inv" ${attr}="${esc(dir)}"><img src="${faceOf(face)}" alt="" draggable="false"><b>${kind} ${mine ? 'To' : 'From'} ${esc(name)}<small>${at ? new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}</small></b><em style="color:${hue}">${word}</em></div>`;
   const row = d => { const mine = d.from === me(), set = readyOn.has(d.dir) || (duelTheirs[d.dir] || {}).ready; return line('data-dir', d.dir, mine ? d.to : d.from, d.party ? 'Free-For-All' : '1v1', mine, oppNameOf(d), d.invite.at, set ? 'Ready' : 'Open', set ? '#2ee66b' : '#ff8a3c'); };
-  const chal = c => { const mine = c.from === me(); return line('data-chal', c.dir, mine ? c.to : c.from, 'Challenge', mine, chalName(c), c.at, CHAL_SAID[chalState(c)] || (mine ? 'Waiting' : 'Open'), CHAL_HUE[chalState(c)] || '#ff8a3c'); };
+  const chal = c => { const mine = c.from === me(); return line('data-chal', c.dir, mine ? c.to : c.from, 'Challenge', mine, chalName(c), c.at, mine && !chalShut(c) ? 'Waiting' : CHAL_SAID[chalState(c)] || 'Open', mine && !chalShut(c) ? '#ff8a3c' : CHAL_HUE[chalState(c)] || '#ff8a3c'); };
   // 1v1, Free-For-All and Challenge invites in the same two lists, the newest on top. (DUEL_MOST of each kind fit, which is said nowhere.)
   const waits = chalOpen(), all = [...duels.map(d => ({ x: d, at: d.invite.at || 0, html: row })), ...chals.filter(c => c.from === me() || waits.includes(c)).map(c => ({ x: c, at: c.at || 0, html: chal }))].sort((a, b) => b.at - a.at);
   const inc = all.filter(o => o.x.from !== me()), out = all.filter(o => o.x.from === me()), many = out.filter(o => o.html === row || !chalShut(o.x)).length;      // a challenge that was beaten, denied or given up on stays listed but is not counted
@@ -5031,11 +5042,16 @@ function duelsShow() {
   const seen = stored('inSeen', []).filter(dir => inc.some(o => o.x.dir === dir));
   if (foldsOpen.has('duelIn')) for (const o of inc) if (!seen.includes(o.x.dir)) seen.push(o.x.dir);
   $('duelInNew').classList.toggle('on', inc.some(o => !seen.includes(o.x.dir)));
-  keep('inSeen', seen);
+  keep('inSeen', seen); if (foldsOpen.has('duelOut')) outLooked(outNews());
   for (const b of document.querySelectorAll('#duels .fold')) { const open = foldsOpen.has(b.dataset.fold); b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); }
 }
+/** A list that was just opened and runs on below the screen: it glides up until its first invite is halfway up the screen, or as far as there is anything to scroll. */
+function foldRise(list) {
+  const box = $('duels'), first = list.firstElementChild, view = box.getBoundingClientRect(), ends = list.getBoundingClientRect().bottom; if (!first || ends <= view.bottom) return;
+  const by = first.getBoundingClientRect().top - (view.top + view.height / 2); if (by > 0) box.scrollTo({ top: box.scrollTop + by, behavior: 'smooth' });
+}
 const foldsOpen = new Set();      // the lists that are open on the 1v1 screen right now
-for (const b of document.querySelectorAll('#duels .fold')) b.onclick = () => { const id = b.dataset.fold; if (!foldsOpen.delete(id)) foldsOpen.add(id); duelsShow(); };
+for (const b of document.querySelectorAll('#duels .fold')) b.onclick = () => { const id = b.dataset.fold; if (!foldsOpen.delete(id)) foldsOpen.add(id); duelsShow(); if (foldsOpen.has(id)) foldRise($(id)); };
 /** An invite or a challenge that was opened some other way (from its popup) is no longer new. */
 const inboxSeen = dir => { const seen = stored('inSeen', []); if (!seen.includes(dir)) keep('inSeen', [...seen, dir]); };
 const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
@@ -7495,7 +7511,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if (open('adder')) { $('addClose').click(); return; }
     if (open('sorter')) { $('sortClose').click(); return; }
     if ($('askBox').classList.contains('on')) { ($('askNo') || $('askYes')).click(); return; }
-    if (on === 'game') { const out = play && play.over && !play.duel && $('shade').classList.contains('on') && $('shade').querySelector('#quit'); if (out) out.click(); else if (play && !play.paused && !play.over && play.song.lesson == null) pause(); else if (play && play.over && play.eye && play.eye.on) eyePause(play, play.duel); return; }
+    if (on === 'game') { const out = play && play.over && !play.duel && $('shade').classList.contains('on') && $('shade').querySelector('#giveUp, #quit:not([hidden])'); if (out) out.click(); else if (play && !play.paused && !play.over && play.song.lesson == null) pause(); else if (play && play.over && play.eye && play.eye.on) eyePause(play, play.duel); return; }
     if (on === 'sheet') { $('sheetBack').click(); return; }
     if (on === 'bounty') { $('bountyBack').click(); return; }
     if (on === 'bounties') { $('bountiesBack').click(); return; }
