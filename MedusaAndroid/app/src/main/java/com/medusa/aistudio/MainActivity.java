@@ -11,6 +11,7 @@ import android.graphics.Insets;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Environment;
@@ -23,8 +24,11 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -59,6 +63,8 @@ public class MainActivity extends Activity {
     private static final int PICK_FILES = 41;
     private static final int ASK_NOTIFY = 42;
     private static final long RELOCK_AFTER_MS = 60_000;
+    /** How long a loaded page may take to say it has drawn itself before the app says what is wrong. */
+    private static final long DRAW_LIMIT_MS = 25_000;
     private static final long SHARE_LIMIT_BYTES = 20L * 1024 * 1024;
 
     private FrameLayout root;
@@ -80,9 +86,13 @@ public class MainActivity extends Activity {
     private boolean waking;
     private boolean wakeTried;
     private long leftAt;
+    private int pageFailures;            // parts of the page that did not load
+    private String pageProblem = "";     // the first script error, if any
+    private boolean engineRestarted;
     private String pendingShare;
     private ValueCallback<Uri[]> fileCallback;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Runnable notDrawn = this::sayNotDrawn;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -158,20 +168,63 @@ public class MainActivity extends Activity {
                 // It must not hide the message that explains the failure, so a failure is only
                 // forgotten when the app itself loads the PC again (see reload()).
                 pageReady = false;
+                pageFailures = 0;
+                pageProblem = "";
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (!mainFrameFailed && !waking) {
-                    hideMessage();
-                    wakeTried = false;
+                // Loaded is not the same as drawn. The message stays until Medusa's page says it is
+                // ready (Bridge.pageReady); a page that never does used to leave a blank grey screen.
+                if (mainFrameFailed || waking) return;
+                wakeTried = false;
+                ui.removeCallbacks(notDrawn);
+                if (!pageReady) ui.postDelayed(notDrawn, DRAW_LIMIT_MS);
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                handler.cancel();       // never continue past a certificate problem
+                String url = error.getUrl();
+                if (url == null || !host.equalsIgnoreCase(Uri.parse(url).getHost())) return;
+                mainFrameFailed = true;
+                ui.removeCallbacks(notDrawn);
+                showMessage("The secure connection to your PC failed",
+                        "In Medusa on the PC, turn Phone access off and on again, then try again. Also check that "
+                                + "the date and time on this phone are right.\n\nReason: " + sslReason(error),
+                        "Try again", v -> reload(), "App settings", v -> openSettings());
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Android stopped the page's engine (often to free memory). The old view is dead: make a new one.
+                if (view != web) return true;
+                ui.removeCallbacks(notDrawn);
+                root.removeView(web);
+                web.destroy();
+                pageReady = false;
+                buildWeb();
+                if (!engineRestarted) {
+                    engineRestarted = true;
+                    reload();
+                } else {
+                    mainFrameFailed = true;
+                    showMessage("Medusa's page keeps stopping",
+                            "Android closed it " + (detail.didCrash() ? "after a crash" : "to free memory")
+                                    + ". Close other apps, update \"Android System WebView\" in the Play Store, then try again.",
+                            "Try again", v -> { engineRestarted = false; reload(); }, "App settings", v -> openSettings());
                 }
+                return true;
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (!request.isForMainFrame()) return;
+                if (!request.isForMainFrame()) {
+                    pageFailures++;
+                    return;
+                }
                 mainFrameFailed = true;
+                ui.removeCallbacks(notDrawn);
                 if (wakePc()) return;
                 showMessage("Can't reach your PC",
                         "Check these, then try again:\n\n• Your PC is on and Medusa AI Studio is open\n"
@@ -181,7 +234,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-                if (!request.isForMainFrame()) return;
+                if (!request.isForMainFrame()) {
+                    String path = request.getUrl().getPath();
+                    if (path != null && path.contains("/static/")) pageFailures++;
+                    return;
+                }
                 int status = response.getStatusCode();
                 if (status == 401) {
                     mainFrameFailed = true;
@@ -203,6 +260,17 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR && pageProblem.isEmpty()
+                        && m.message() != null && m.message().contains("Uncaught")) {
+                    String file = m.sourceId() == null ? "" : Uri.parse(m.sourceId()).getLastPathSegment();
+                    pageProblem = m.message().substring(0, Math.min(160, m.message().length()))
+                            + (file == null || file.isEmpty() ? "" : " (" + file + ":" + m.lineNumber() + ")");
+                }
+                return false;
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
@@ -239,7 +307,8 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Could not save the file.", Toast.LENGTH_SHORT).show();
             }
         });
-        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        // Always underneath the message and lock screens, also when it is made again.
+        root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
@@ -293,8 +362,33 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    private static String sslReason(SslError e) {
+        switch (e.getPrimaryError()) {
+            case SslError.SSL_EXPIRED: return "the PC's certificate has expired.";
+            case SslError.SSL_NOTYETVALID: return "the PC's certificate is not valid yet.";
+            case SslError.SSL_DATE_INVALID: return "the certificate's date is not valid.";
+            case SslError.SSL_IDMISMATCH: return "the certificate is for another address.";
+            case SslError.SSL_UNTRUSTED: return "the certificate is not trusted.";
+            default: return "the certificate was not accepted.";
+        }
+    }
+
+    /** The page arrived but never drew itself: say so, with what is known, instead of a blank screen. */
+    private void sayNotDrawn() {
+        if (web == null || pageReady || mainFrameFailed || waking) return;
+        String why = "Your PC answered, but Medusa's page did not start on this phone.";
+        if (pageFailures > 0) why += "\n\n" + pageFailures + " of its files did not arrive.";
+        if (!pageProblem.isEmpty()) why += "\n\nError: " + pageProblem;
+        android.content.pm.PackageInfo engine = WebView.getCurrentWebViewPackage();
+        if (engine != null) why += "\n\nPage engine: " + engine.versionName;
+        showMessage("Medusa did not finish opening", why,
+                "Try again", v -> { web.clearCache(true); reload(); },
+                "Show it anyway", v -> hideMessage());
+    }
+
     private void reload() {
         mainFrameFailed = false;
+        ui.removeCallbacks(notDrawn);
         showMessage("Connecting to " + Store.pcName(this) + "...", "", null, null, null, null);
         web.loadUrl("https://" + host + "/");
     }
@@ -315,7 +409,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void pageReady(String background) {
             ui.post(() -> {
+                if (mainFrameFailed) return;
                 pageReady = true;
+                engineRestarted = false;
+                ui.removeCallbacks(notDrawn);
                 try {
                     int c = parseCssColor(background);
                     root.setBackgroundColor(c);
@@ -656,6 +753,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        ui.removeCallbacks(notDrawn);
         if (web != null) {
             root.removeView(web);
             web.destroy();
