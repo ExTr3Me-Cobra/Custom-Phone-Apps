@@ -591,6 +591,13 @@ class FakeGitHub:
                 if self.sha(data) == rest[len('/git/blobs/'):]:
                     return 200, {}, json.dumps({'encoding': 'base64', 'content': base64.encodebytes(data).decode()}).encode()
             return 404, {}, b'{"message": "Not Found"}'
+        if rest.startswith('/git/matching-refs/heads/online/') and method == 'GET':
+            who = rest.rsplit('/', 1)[1]
+            on = getattr(self, 'online', {})
+            return 200, {}, json.dumps([{'ref': 'refs/heads/online/' + w, 'object': {'sha': o[0]}} for w, o in on.items() if w.startswith(who)]).encode()
+        if rest.startswith('/git/commits/') and method == 'GET' and any(o[0] == rest.rsplit('/', 1)[1] for o in getattr(self, 'online', {}).values()):
+            at = next(o[1] for o in self.online.values() if o[0] == rest.rsplit('/', 1)[1])
+            return 200, {}, json.dumps({'committer': {'date': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(at))}}).encode()
         assert rest.startswith('/contents'), rest
         name = rest[len('/contents'):].split('?')[0].lstrip('/')
         deep = name + '/' if name else ''
@@ -1486,6 +1493,62 @@ def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, mon
     assert hub.get('push/key.json')['key'] == key                           # the key is made once
 
 
+def test_nobody_in_the_game_gets_a_notification(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    hub.put('push/subs/puffy/phone1.json', {**SUB, 'endpoint': 'https://web.push.apple.com/puffy'})
+    hub.put('push/subs/luis/phone1.json', {**SUB, 'endpoint': 'https://fcm.googleapis.com/fcm/send/luis'})
+    forge.check_mailbox(threads=False)
+    clock = [time.time()]
+    monkeypatch.setattr(forge.time, 'time', lambda: clock[0])
+    invite = lambda who, n: hub.put(f'duels/cobra.{who}.abc123{n}/invite.json', {'fromName': 'Cobra', 'toName': who, 'title': 'Fuel', 'key': 'HARD'})
+    look = lambda s=0: (clock.__setitem__(0, clock[0] + s), forge.check_mailbox(threads=False))
+    # An iPhone with the game open: nothing, and still nothing once its mark was renewed or taken away. (Someone with a longer name is someone else.)
+    hub.online = {'puffy': ('a' * 40, clock[0] - 100), 'puffy2': ('f' * 40, clock[0])}
+    invite('puffy', 1); look()
+    hub.online['puffy'] = ('b' * 40, clock[0]); look(25); look(200)
+    assert pushes == []
+    hub.online['puffy'] = ('b' * 40, clock[0]); invite('puffy', 2); look(); del hub.online['puffy']; look(25); look(300)
+    assert pushes == []
+    # The game was closed the hard way: the mark just grows old, and the phone is told after all, once.
+    hub.online['puffy'] = ('c' * 40, clock[0]); invite('puffy', 3); look(); look(25)
+    assert pushes == []
+    look(150); look(30)
+    assert len(pushes) == 1
+    # Not in the game: told at once. An old mark is no mark. Other phones keep quiet by themselves, and are always told.
+    invite('puffy', 4); look()
+    assert len(pushes) == 2
+    hub.online['luis'] = ('d' * 40, clock[0]); invite('luis', 1); look()
+    assert len(pushes) == 3
+
+
+def test_notifications_use_the_names_set_in_settings(pc, fakes, hub, pushes, monkeypatch):
+    pytest.importorskip('py_vapid')
+    for who in ('puffy', 'luis', 'cobra'):
+        hub.put(f'push/subs/{who}/phone1.json', {**SUB, 'endpoint': 'https://fcm.googleapis.com/fcm/send/' + who})
+    hub.put('mod/names.json', {'seen': {'puffy': 'Cobra'}, 'names': {'puffy': 'Puff Man'}})
+    forge.check_mailbox(threads=False)
+    said = lambda: (pushes[-1][0].rsplit('/', 1)[1], pushes[-1][1])
+    # What the sender's phone wrote is old: the settings win, for each player their own.
+    hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Theron', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert said() == ('puffy', 'Cobra invited you to a 1v1')
+    hub.put('duels/cobra.luis.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Luis', 'title': 'Fuel', 'key': 'HARD'})
+    forge.check_mailbox(threads=False)
+    assert said() == ('luis', 'Theron invited you to a 1v1')
+    hub.put('duels/cobra.puffy.abc1234/puffy.json', {'ready': 100})
+    forge.check_mailbox(threads=False)
+    assert said() == ('cobra', 'Puff Man is ready for your 1v1')
+    # A change in the settings counts from the next notification on.
+    hub.put('mod/names.json', {'seen': {'luis': 'Cobra'}})
+    hub.put('challenges/cobra.luis.new12345/run.json', {})
+    hub.put('challenges/cobra.luis.new12345/challenge.json', {'fromName': 'Theron', 'title': 'Fuel', 'key': 'HARD', 'score': 500})
+    hub.put('challenges/full/cobra.puffy.json', {'fromName': 'Cobra', 'title': 'Fuel', 'at': 2})
+    forge.check_mailbox(threads=False)
+    got = {(a.rsplit('/', 1)[1], b) for a, b, _ in pushes[-2:]}
+    assert got == {('luis', 'Cobra challenged you to beat 500'), ('puffy', 'Your challenge inbox is full')}
+    assert any('Theron tried to challenge you' in str(p[2]) for p in pushes[-2:])
+
+
 def test_phones_are_told_about_1v1v1s(pc, fakes, hub, pushes, monkeypatch):
     pytest.importorskip('py_vapid')
     for who in ('puffy', 'luis', 'cobra'):
@@ -1496,16 +1559,16 @@ def test_phones_are_told_about_1v1v1s(pc, fakes, hub, pushes, monkeypatch):
     d = 'parties/cobra.puffy.luis.abc1234/'
     hub.put(d + 'invite.json', {'party': 1, 'names': {'puffy': {'cobra': 'Cobra'}, 'luis': {'cobra': 'Theron', 'puffy': 'Puffy'}, 'cobra': {'puffy': 'Puff'}}, 'title': 'Fuel', 'key': 'HARD', 'mode': 'battle'})
     forge.check_mailbox(threads=False)
-    assert told() == [('luis', 'Theron invited you to a Battle 1v1v1'), ('puffy', 'Cobra invited you to a Battle 1v1v1')]
+    assert told() == [('luis', 'Theron invited you to a Battle Free-For-All'), ('puffy', 'Cobra invited you to a Battle Free-For-All')]
     # One is ready: the other two hear of it. The second one: only the one still missing. The last one: nobody.
     pushes.clear()
     hub.put(d + 'puffy.json', {'ready': 1})
     forge.check_mailbox(threads=False)
-    assert told() == [('cobra', 'Puff is ready for your Battle 1v1v1'), ('luis', 'Puffy is ready for your Battle 1v1v1')]
+    assert told() == [('cobra', 'Puff is ready for your Battle Free-For-All'), ('luis', 'Puffy is ready for your Battle Free-For-All')]
     pushes.clear()
     hub.put(d + 'luis.json', {'ready': 2})
     forge.check_mailbox(threads=False)
-    assert told() == [('cobra', 'luis is ready for your Battle 1v1v1')]
+    assert told() == [('cobra', 'luis is ready for your Battle Free-For-All')]
     hub.put(d + 'cobra.json', {'ready': 3})
     forge.check_mailbox(threads=False)
     assert len(pushes) == 1
@@ -1513,7 +1576,7 @@ def test_phones_are_told_about_1v1v1s(pc, fakes, hub, pushes, monkeypatch):
     pushes.clear()
     hub.put('parties/cobra.puffy.def5678/invite.json', {'party': 1, 'names': {'puffy': {'cobra': 'Cobra'}}, 'bots': ['bot:1'], 'title': 'Numb', 'key': 'NORMAL@climb', 'mode': 'climb'})
     forge.check_mailbox(threads=False)
-    assert told() == [('puffy', 'Cobra invited you to a Speed Climb 1v1v1')]
+    assert told() == [('puffy', 'Cobra invited you to a Speed Climb Free-For-All')]
 
 
 def test_a_phone_that_stopped_taking_notifications_is_forgotten(pc, fakes, hub, pushes, monkeypatch):

@@ -678,7 +678,7 @@ const $ = id => document.getElementById(id);
 let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, or for a Profile Highlight { proud, slot, other }
 const show = id => { if (!$(id).classList.contains('on')) diag('screen', id); if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
   document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud));
-  for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.bounty ? 'Pick the score for your bounty' : picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + (picking.party ? picking.climb ? ' 1v1v1' : 'v1' : '') + ' with ' + picking.them.name; };
+  for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.bounty ? 'Pick the score for your bounty' : picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.party ? (picking.climb ? 'Speed Climb ' : picking.battle ? 'Battle ' : '') + 'Free-For-All' : picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT', 'EXTREME'];      // Easy is only used by the tutorial
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert', EXTREME: 'Extreme' };
 const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5, EXTREME: 0.5 };
@@ -868,7 +868,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 226;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 227;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1060,16 +1060,20 @@ function topOf(id) {
   return top;
 }
 const dataUrl = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
-/** Reads everyone's pictures and scores from the library, and adds this player's own best scores to it. */
-async function people(t) {
-  { const sha = t['mod/names.json'] || '';      // the names Cobra has set
+/** Reads the names Cobra has set, when they changed. */
+async function modRead(t) {
+  const sha = t['mod/names.json'] || '';      // the names Cobra has set
     if (sha !== (localStorage.modSha || '')) try {
       const doc = sha ? await (await gh('/contents/mod/names.json', { raw: true })).json() : {}, clean = { seen: {}, names: {}, was: {} };
       for (const [k, v] of Object.entries((doc && doc.seen) || {})) if (/^[a-z0-9-]{1,24}$/.test(k) && v === 'Cobra') clean.seen[k] = 'Cobra';
       for (const [k, v] of Object.entries((doc && doc.names) || {})) if (/^[a-z0-9-]{1,24}$/.test(k) && k !== BOSS && typeof v === 'string' && v.trim() && !BOSS_NAMES.some(n => same(n, v.trim()))) clean.names[k] = v.trim().slice(0, 9);
       for (const [k, v] of Object.entries((doc && doc.was) || {})) if (/^[a-z0-9-]{1,24}$/.test(k) && Array.isArray(v)) clean.was[k] = v.filter(o => o && typeof o.name === 'string' && o.name.trim()).slice(-30).map(o => ({ name: o.name.trim().slice(0, 24), at: +o.at || 0 }));
       mod = clean; keep('mod', mod); localStorage.modSha = sha;
-    } catch (e) {} }
+    } catch (e) {}
+}
+/** Reads everyone's pictures and scores from the library, and adds this player's own best scores to it. */
+async function people(t) {
+  await modRead(t);
   // Pictures.
   let changed = false;
   for (const path in t) {
@@ -1527,6 +1531,7 @@ async function sync() {
     try { await duelsRead(t); } catch (e) {}
     pushKeep(t).catch(() => {});
     try { await flushPlays(t); } catch (e) {}
+    try { await bountyRaise(t); } catch (e) {}
     try { await ghostFlush(t); } catch (e) {}
     try { await genres(t); } catch (e) {}
     if (await songsGet(t)) { try { await people(t); } catch (e) {} if ($('home').classList.contains('on') && !busy) await listSongs(); }     // this player's own scores on the songs that just came
@@ -2148,13 +2153,18 @@ async function ghostFlush(t) {
 }
 async function ghostRead(sha, path) {
   if (ghostRuns.has(sha)) return ghostRuns.get(sha);
-  const doc = await (await gh('/contents/' + path, { raw: true })).json(); let out = null;
+  const out = ghostOf(await (await gh('/contents/' + path, { raw: true })).json());
+  ghostRuns.set(sha, out); return out;
+}
+/** A written run made ready to play against, or null when it is no good. */
+function ghostOf(doc) {
+  let out = null;
   if (doc && doc.at >= WIPED_AT && Array.isArray(doc.run) && doc.run.length >= 4 && doc.run.length % 2 === 0 && doc.run.length < 60000 && doc.run.every(Number.isFinite) && doc.score > 0 && doc.score <= 5e7) {
     const run = [], stats = {}; let at = 0, sc = 0; for (let i = 0; i < doc.run.length; i += 2) { at += doc.run[i]; sc += doc.run[i + 1]; run.push(at, sc); }
     for (const k in doc.stats || {}) if (/^[a-z]{1,12}$/.test(k) && Number.isFinite(doc.stats[k])) stats[k] = doc.stats[k];
     out = { levels: String(doc.levels), score: +doc.score, stats: { ...stats, score: +doc.score }, run };
   }
-  ghostRuns.set(sha, out); return out;
+  return out;
 }
 /** Who is one place above this player on a song and difficulty: { who, name, score }, or null for no one. */
 function ghostAbove(song, key) {
@@ -2162,9 +2172,21 @@ function ghostAbove(song, key) {
   const mine = Math.max(((song.best || {})[key] || {}).score || 0, own ? own.score : 0);
   return all.filter(o => o.who !== me() && o.score > mine).sort((a, b) => a.score - b.score)[0] || null;
 }
-/** The run to play against: that player's kept run. null when no one is above, { foe } alone when there is no run of theirs that is still ahead. */
+/** On a song with a bounty the ghost is whoever is first on that difficulty, this player included. null when that run is not to be had. */
+async function ghostFirst(song, key) {
+  const all = (board[song.id] || {})[key] || [], own = ((song.best || {})[key] || {}).score || 0, top = all.filter(o => o.who !== me()).sort((a, b) => b.score - a.score)[0];
+  if (!top || own >= top.score) return own ? ghostMine(song, key) : null;
+  const path = ghostPath(song.id, top.who, key), t = await tree(), run = t[path] ? await ghostRead(t[path], path) : null; return run && run.levels === song.levelsHash ? { foe: top, run } : null;
+}
+/** Nobody is above: this player's own best run is the ghost, from this phone or from the library, whichever is better. */
+async function ghostMine(song, key) {
+  const path = ghostPath(song.id, me(), key), foe = { who: me(), name: 'Your best' }, fit = r => r && r.levels === song.levelsHash ? r : null, out = ghostOut[path] ? fit(ghostOf(ghostOut[path])) : null; let far = null;
+  try { const t = await tree(); if (t[path]) far = fit(await ghostRead(t[path], path)); } catch (e) { if (!out) throw e; }
+  const run = !out || (far && far.score > out.score) ? far : out; return run ? { foe, run, own: true } : null;
+}
+/** The run to play against: that player's kept run, or this player's own when no one is above (null when there is none of either), { foe } alone when there is no run of theirs that is still ahead. */
 async function ghostFor(song, key) {
-  const foe = ghostAbove(song, key); if (!foe || isAcc(song)) return null;
+  if (isAcc(song)) return null; const foe = ghostAbove(song, key); if (!foe) return ghostMine(song, key);
   const path = ghostPath(song.id, foe.who, key), t = await tree(), own = ((song.best || {})[key] || {}).score || 0;
   const run = t[path] ? await ghostRead(t[path], path) : null;
   return run && run.levels === t['songs/' + song.id + '/levels.json'] && run.levels === song.levelsHash && run.score > own ? { foe, run } : { foe };
@@ -2180,7 +2202,7 @@ async function ghostShow(song) {
   for (const d of DIFFS) { if (((song.levels.levels || {})[d] || []).length < 4) continue;
     let got = null; try { got = await ghostFor(song, d + (prefs.fast ? '@1.5' : '')); } catch (e) {}
     if (turn !== ghostTurn) return;
-    if (got && got.run) { note.innerHTML += `<div><b>${LABEL[d]}</b> Ghost of ${esc(got.foe.name)}, ${got.run.score.toLocaleString()}</div>`; note.style.display = ''; } }
+    if (got && got.run) { note.innerHTML += `<div><b>${LABEL[d]}</b> ${got.own ? 'Your own best' : 'Ghost of ' + esc(got.foe.name)}, ${got.run.score.toLocaleString()}</div>`; note.style.display = ''; } }
 }
 $('ghostBtn').onclick = () => { localStorage.ghost = ghostOn() ? '0' : '1'; if (current) ghostShow(current); };
 /** Moves the ghost on to where it was at this moment of the song. */
@@ -2313,7 +2335,7 @@ function bountyShow() {
   $('bountySet').style.display = boss() ? '' : 'none'; $('walletSet').innerHTML = walletHtml(me()); if (!boss()) return;
   const mine = bounties.filter(b => !b.off);
   $('bountyList').innerHTML = mine.length ? mine.map(b => `<div class="bCard${b.win ? ' paid' : ''}"><div><b>${esc(b.title)}</b><span class="dim">${esc(keyName(b.key))} · ${b.score.toLocaleString()}</span></div><span class="price">${moneyOf(b.dollars)}</span>${bills(5, '110px')}${b.win ? stampHtml(b) : ''}</div>${b.win ? `<div class="dim" style="margin-top:6px">${esc(shownName(b.win.who, b.win.name))} beat it with ${b.win.score.toLocaleString()}. Taking it off this list leaves the money in their wallet.</div>` : ''}<div style="display:flex;gap:10px;margin:8px 0 14px">${b.win ? '' : `<button class="line" data-cash="${b.id}" style="flex:1;margin:0">Change amount</button>`}<button class="line" data-off="${b.id}" style="flex:1;margin:0">Remove</button></div>`).join('')
-    : '<div class="dim">Pick one of your scores and put money on it. The first player to beat it wins the money.</div>';
+    : '<div class="dim">Pick one of your scores and put money on it. The first player to beat it wins the money. If you beat it yourself first, your new score is the one to beat.</div>';
 }
 /** Asks for an amount. Gives it in dollars, or null. */
 async function askMoney(title, was) {
@@ -2326,13 +2348,28 @@ async function bountySave(what) {
   try { await what(await tree()); await bountiesRead(await tree()); $('bountyNote').textContent = ''; } catch (e) { $('bountyNote').textContent = 'Could not save: ' + e.message + '.'; }
   bountyBusy = false; bountyShow();
 }
-/** Cobra picked a song and difficulty: the run behind his best score on it is what has to be beaten, from now on and even if he does better later. */
+/** Cobra's own kept run on a song and difficulty, as it is written, when it comes to at least [least]. */
+async function bountyGhost(t, id, key, least) {
+  const path = ghostPath(id, me(), key), out = ghostOut[path], levels = t['songs/' + id + '/levels.json']; if (out && out.levels === levels && out.score >= least) return out;
+  if (!levels || !t[path]) return null; const known = await ghostRead(t[path], path); if (!known || known.levels !== levels || known.score < least) return null;
+  return (await gh('/contents/' + path, { raw: true })).json();
+}
+/** Cobra beat his own score: the bounties on it, as long as nobody has won them, now ask for the new one, against the new ghost. */
+async function bountyRaise(t) {
+  if (!boss() || bountyBusy || !mySave()) return; let news = false;
+  for (const b of bounties) if (!b.off && !b.win && !t['bounties/' + b.id + '/won.json']) try {
+    const run = await bountyGhost(t, b.song, b.key, b.score + 1), at = 'bounties/' + b.id + '/'; if (!run || !t[at + 'bounty.json']) continue;
+    const doc = await (await gh('/contents/' + at + 'bounty.json', { raw: true })).json(); if (doc.off || doc.score >= run.score) continue;
+    if (await putFile(at + 'run.json', textBytes(JSON.stringify(run)), t[at + 'run.json']) && await putFile(at + 'bounty.json', textBytes(JSON.stringify({ ...doc, score: run.score, levels: run.levels })), t[at + 'bounty.json'])) news = true;
+  } catch (e) {}
+  if (news) await bountiesRead(await tree());
+}
+/** Cobra picked a song and difficulty: the run behind his best score on it is what has to be beaten. When he does better, so must they (see bountyRaise). */
 async function bountyMake(song, key) {
   const dollars = await askMoney(song.title + ' · ' + keyName(key)); if (dollars == null) return;
   await bountySave(async t => {
-    const best = song.best[key].score, path = ghostPath(song.id, me(), key), out = ghostOut[path], levels = t['songs/' + song.id + '/levels.json']; if (!levels || levels !== song.levelsHash) throw new Error('this song is still being updated, try again in a moment');
-    let run = out && out.levels === levels && out.score >= best ? out : null;
-    if (!run && t[path]) { const far = await (await gh('/contents/' + path, { raw: true })).json(); if (far && far.levels === levels && far.score >= best && Array.isArray(far.run) && far.at >= WIPED_AT) run = far; }
+    const levels = t['songs/' + song.id + '/levels.json']; if (!levels || levels !== song.levelsHash) throw new Error('this song is still being updated, try again in a moment');
+    const run = await bountyGhost(t, song.id, key, song.best[key].score);
     if (!run) throw new Error('there is no ghost of your best score on this one yet. Beat your own score once, then add it');
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     if (!(await putFile('bounties/' + id + '/run.json', textBytes(JSON.stringify(run)))) || !(await putFile('bounties/' + id + '/bounty.json', textBytes(JSON.stringify({ song: song.id, title: song.title, key, score: run.score, levels, dollars, at: Date.now() }))))) throw new Error('the library did not take it');
@@ -2348,14 +2385,14 @@ $('bountyList').onclick = async ev => { const c = ev.target.closest('[data-cash]
 /** Right before a run at a bounty: is it still to be won, and what is the run to beat? 'over' when it is not. */
 async function bountyStart(b) {
   const t = await tree(), at = 'bounties/' + b.id + '/'; if (!t[at + 'bounty.json'] || t[at + 'won.json']) { await bountiesRead(t); return 'over'; }
-  await bountiesRead(t); const now = bounties.find(x => x.id === b.id); if (!now || now.off || now.win) return 'over'; const run = t[at + 'run.json'] && await ghostRead(t[at + 'run.json'], at + 'run.json'); return run ? { b: now, run } : null;
+  await bountiesRead(t); const now = bounties.find(x => x.id === b.id); if (!now || now.off || now.win) return 'over'; const run = t[at + 'run.json'] && await ghostRead(t[at + 'run.json'], at + 'run.json'); return run ? { b: { ...now, score: run.score }, run } : null;
 }
 /** Tells the library of a win. Gives 'won', 'late' when somebody was first, or 'gone'. It is never written over another's. */
 async function bountyClaim(id, c) {
   const at = 'bounties/' + id + '/', get = async path => (await gh('/contents/' + path, { raw: true })).json();
   for (let turn = 0; turn < 6; turn++) {
     const t = await tree(); if (!t[at + 'bounty.json']) return 'gone'; if (t[at + 'won.json']) return (await get(at + 'won.json')).who === me() ? 'won' : 'late';
-    const d = await get(at + 'bounty.json'); if (d.off || !(c.score > d.score)) return 'gone';
+    const d = await get(at + 'bounty.json'); if (d.off || !(c.score > Math.min(d.score, c.beat || d.score))) return 'gone';      // the score that stood when the run began counts, even if it was raised meanwhile
     const r = await gh('/contents/' + at + 'won.json', { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: ' + at + 'won.json', branch: 'main', content: b64(textBytes(JSON.stringify({ who: me(), name: localStorage.who, score: c.score, stats: c.stats, at: c.at }))) }) });
     if (r.status !== 409 && r.status !== 422) return 'won'; await holdOff(turn);
   }
@@ -2371,7 +2408,7 @@ function bountyFlush() {
 }
 /** The score was beaten: first the library decides who was first, and then there is money. */
 async function bountyBeaten(p) {
-  const b = p.prize, el = $('loot'); bountyOut[b.id] = { who: me(), score: p.engine.score, stats: duelStats(p), at: Date.now() }; keep('bountyOut', bountyOut);
+  const b = p.prize, el = $('loot'); bountyOut[b.id] = { who: me(), beat: b.score, score: p.engine.score, stats: duelStats(p), at: Date.now() }; keep('bountyOut', bountyOut);
   el.innerHTML = '<div class="in"><h2>You beat it!</h2><div class="txt" style="margin-top:14px">Checking that you were first</div></div>'; el.classList.add('on'); let how = '';
   const wait = (async () => { for (let k = 0; k < 3 && !how; k++) { how = (await bountyFlush())[b.id] || (lootNext.some(x => x.id === b.id) ? 'won' : ''); if (!how && k < 2) await new Promise(ok => setTimeout(ok, 1500)); } })(); await Promise.race([wait, new Promise(ok => setTimeout(ok, 20000))]);
   el.classList.remove('on'); el.innerHTML = ''; if (how === 'won') return lootShow();
@@ -2439,6 +2476,8 @@ async function startPlay(song, diff, plain) {
     else { shade('<h2>The bounty would not load</h2><div class="dim">Its ghost could not be fetched. Check your connection and try again.</div><button id="x">Try again</button><button class="line" id="y">Play without the bounty</button><button class="line" id="z">Back</button>');
       $('x').onclick = () => startPlay(song, diff); $('y').onclick = () => startPlay(song, diff, true); $('z').onclick = () => { shade(null); showSheet(song); }; return; }
   }
+  // A bounty song, still to be won or not: the ghost is always whoever is first, which is Cobra as long as nobody did better.
+  if (song.lesson == null && !duel && !chal && !plain && bountyFor(song, diff + (rate === 1 ? '' : '@1.5'))) try { const top = await Promise.race([ghostFirst(song, diff + (rate === 1 ? '' : '@1.5')), new Promise(ok => setTimeout(ok, 6000))]); if (top && !(prize && top.foe.who === BOSS)) ghost = top; } catch (e) {}
   if (rate !== 1 && !song.fast) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>', true);
     await new Promise(ok => setTimeout(ok, 30));
@@ -2468,7 +2507,7 @@ async function startPlay(song, diff, plain) {
   const ts = play.engine.tiles, spot = ts.length ? goldSpot(play) : null;
   if ((motionOk || prefs.sides) && (song.lesson == null ? ts.length >= 8 : song.gold)) play.engine.goldAt = spot;
   if (ghost && ghost.run) { const img = who => { const i = new Image(); i.src = faceOf(who); return i; };
-    play.ghost = { opp: ghost.foe.who, oppName: ghost.foe.name, run: ghost.run.run, final: ghost.run.stats, at: 0, live: true, lean: 0, them: { score: 0 }, imgMe: img(me()), imgThem: img(ghost.foe.who) }; }
+    play.ghost = { own: !!ghost.own, opp: ghost.foe.who, oppName: ghost.foe.name, run: ghost.run.run, final: ghost.run.stats, at: 0, live: true, lean: 0, them: { score: 0 }, imgMe: img(me()), imgThem: img(ghost.foe.who) }; }
   if (duel && duel.party) { play.duel = duel; duelLoading = null; if (!(await partyLineUp(play, notes, spot))) return; }
   else if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) { const [mine, theirs] = battleDeal(play, spot, duel.arms, duel.count); play.engine.strikes = mine; if (duel.host) duel.deal = theirs; } if (duel.bot) botJoin(play, duel, notes); duelLoading = null; if (!(await duelLineUp(play))) return; }      // both phones start the song together
   shade(null); resize(); settleBars(play);
@@ -2843,7 +2882,7 @@ function runFailed() {
     <g transform="rotate(-7 50 88) translate(-3 0)"><path d="M50 88C20 64 4 46 4 28 4 13 15 4 27 4c9 0 17 5 23 14l-8 14 12 12-10 14 9 12z" fill="#ff4d4d"/></g>
     <g transform="rotate(7 50 88) translate(3 0)"><path d="M50 18c6-9 14-14 23-14 12 0 23 9 23 24 0 18-16 36-46 60l3-18-9-12 10-14-12-12z" fill="#d93636"/></g></svg>`;
   shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}</div>
-    <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}</div>
+    <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : p.ghost.own ? '. Your best run still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}</div>
     ${p.challenge ? `<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">Retry</button>${chalEnd(p)}</div>` : '<button id="again">Try again</button>'}<button class="line" id="quit">${p.challenge ? 'Back to 1v1' : 'Back to songs'}</button>`);
   $('again').onclick = () => replay(p); chalEndOn(p);
   $('quit').onclick = quit;
@@ -2921,7 +2960,7 @@ async function highlightAsk(p) {
 }
 function ghostResult(p, isBest) {
   const G = p.ghost, a = duelStats(p), b = G.final, won = a.score === b.score ? 'draw' : a.score > b.score;
-  return `<h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${p.challenge ? (won === true ? 'Challenge beaten' : won === false ? 'Not beaten yet' : 'Draw') : won === true ? p.prize ? 'You beat the bounty' : 'You beat the ghost' : won === false ? 'The ghost wins' : 'Draw'}</h2>${isBest ? '<div class="gold">New best score</div>' : ''}
+  return `<h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${p.challenge ? (won === true ? 'Challenge beaten' : won === false ? 'Not beaten yet' : 'Draw') : p.prize && a.score > p.prize.score ? 'You beat the bounty' : won === true ? G.own ? 'You beat your best' : 'You beat the ghost' : won === false ? G.own ? 'Your best still stands' : 'The ghost wins' : 'Draw'}</h2>${isBest ? '<div class="gold">New best score</div>' : ''}
     ${versus(a, b, won, G)}`;
 }
 const NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
@@ -3839,7 +3878,7 @@ function showSheet(s) {
     if (n >= 4) { const b = document.createElement('button'); b.className = 'diff'; b.innerHTML = `<span>Speed Climb</span><span class="lead"></span><small>1x to ${CLIMB_TOP}x speed</small><small class="tiles"><b>${n}</b>tiles</small>`; b.onclick = () => duelSong(s, CLIMB); $('diffs').appendChild(b); }
     $('sheetNote').textContent = n < 4 ? 'This song has no Normal level, so it cannot be used for a Speed Climb.' : 'Tap Speed Climb to ' + (BOTS[picking.them.who] ? 'set up your practice match with ' : picking.again ? 'start the rematch with ' : 'send the invite to ') + picking.them.name + '.'; ghostShow(s); return; }
   $('rate').textContent = 'Song speed: ' + (prefs.fast ? '1.5x' : 'normal'); ghostShow(s);
-  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.again ? 'Pick the difficulty for your rematch with ' : picking.battle ? 'Pick the difficulty for your Battle 1v1' + (picking.party ? 'v1' : '') + ' with ' : 'Pick the difficulty to send the 1v1' + (picking.party ? 'v1' : '') + ' invite to ') + picking.them.name + '.') : '';
+  $('sheetNote').textContent = picking ? (BOTS[picking.them.who] ? 'Pick the difficulty for your practice match with ' + picking.them.name + '.' : (picking.again ? 'Pick the difficulty for your rematch with ' : picking.battle ? 'Pick the difficulty for your Battle ' + (picking.party ? 'Free-For-All' : '1v1') + ' with ' : 'Pick the difficulty to send the ' + (picking.party ? 'Free-For-All' : '1v1') + ' invite to ') + picking.them.name + '.') : '';
 }
 $('sheetBack').onclick = () => { if (backTo === 'find') { backTo = ''; show('find'); current = null; findNow(); } else showHome(); };
 
@@ -3952,6 +3991,7 @@ async function duelDrop(dir) { if (dropping.has(dir)) return; dropping.add(dir);
 const duelBadge = () => { const n = duels.filter(d => d.to === me()).length + chalOpen().length; $('duelBadge').textContent = n || ''; $('duelBadge').style.display = n ? 'flex' : 'none'; $('openDuel').classList.toggle('hot', n > 0); };
 const doneAt = {};      // when a match ended on this phone
 async function duelsRead(t) {
+  await modRead(t);      // an invite is announced under the name that goes for its sender right now
   const list = [], done = stored('duelDone', []);
   for (const path in t) {
     const m = DUEL_DIR.exec(path) || PARTY_DIR.exec(path); if (!m || !m.slice(2, -1).includes(me())) continue;
@@ -4081,7 +4121,7 @@ function soundOn() { try { if (!ctx) ctx = new (window.AudioContext || window.we
 const readyOn = new Map();          // 1v1 folder -> { ready: when, sha: this player's file }. Gone when the app closes.
 const duelTheirs = {};              // 1v1 folder -> the other player's file, as last read
 let duelRung = stored('duelRung', {}), duelSeen = stored('duelSeen', null), duelAlerts = [], duelShown = null;
-const isBattle = d => !!d && !!d.invite && d.invite.mode === 'battle', kindOf = (key, battle, party) => (isClimb(key) ? 'Speed Climb 1v1' : battle ? 'Battle 1v1' : 'Traditional 1v1') + (party ? 'v1' : ''), modeName = d => (isBattle(d) ? 'Battle 1v1' : d && d.invite && isClimb(d.invite.key) ? 'Speed Climb 1v1' : '1v1') + (d && d.party ? 'v1' : '');
+const isBattle = d => !!d && !!d.invite && d.invite.mode === 'battle', kindOf = (key, battle, party) => (isClimb(key) ? 'Speed Climb ' : battle ? 'Battle ' : 'Traditional ') + (party ? 'Free-For-All' : '1v1'), modeName = d => (isBattle(d) ? 'Battle ' : d && d.invite && isClimb(d.invite.key) ? 'Speed Climb ' : '') + (d && d.party ? 'Free-For-All' : '1v1');
 const oppOf = d => d.from === me() ? d.to : d.from, oppNameOf = d => d.party ? (d.from === me() ? andList([...d.tos, ...d.bots].map(w => partyName(d, w))) : partyName(d, d.from)) : shownName(oppOf(d), d.from === me() ? d.invite.toName : d.invite.fromName);
 function duelAlert(a) { duelAlerts = duelAlerts.filter(x => !(x.kind === a.kind && x.dir === a.dir)); duelAlerts.push(a); duelPop(); }
 async function duelNotice(t) {
@@ -4453,7 +4493,7 @@ function allUnready() {
 }
 $('roomBack').onclick = () => { roomLeave(); showDuels(); };
 $('roomDrop').onclick = async () => { const r = room; if (!r || r.started) return; const dir = r.d.dir; r.ready = false; r.gone = true; readyOn.delete(dir); clearInterval(r.timer); roomClose(r); room = null;
-  duels = duels.filter(x => x.dir !== dir); keep('duels', duels); showDuels(r.host ? 'Invite cancelled.' : r.party ? 'Invite declined. The 1v1v1 is off for everyone.' : 'Invite declined.'); await duelDrop(dir); duelsLook(); };
+  duels = duels.filter(x => x.dir !== dir); keep('duels', duels); showDuels(r.host ? 'Invite cancelled.' : r.party ? 'Invite declined. The Free-For-All is off for everyone.' : 'Invite declined.'); await duelDrop(dir); duelsLook(); };
 const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] };
 /** Waits until the phone has listed the ways it can be reached (a few seconds at most), then gives its side of the link. */
 const gathered = pc => new Promise(ok => { if (pc.iceGatheringState === 'complete') return ok(); let t = setTimeout(ok, 3000), found = false; pc.addEventListener('icecandidate', ev => { if (!found && ev.candidate && / typ srflx/.test(ev.candidate.candidate)) { found = true; clearTimeout(t); t = setTimeout(ok, 800); } });      // reachable from outside: a little longer for other ways, not the whole wait
@@ -5366,7 +5406,7 @@ const MODE_TEXT = [
   ['duelClimb', 'Speed Climb', 'Every song on Normal, but it keeps getting faster: from normal speed up to ' + CLIMB_TOP + 'x at the end. Highest score wins, and the match ends early if someone dies.', 'Every song on Normal, but it keeps getting faster: from normal speed up to ' + CLIMB_TOP + 'x at the end. Highest score wins. If someone dies, the other two play on.'],
 ];
 function partyShow() {
-  const v = partyOn ? '1v1v1' : '1v1', b = $('partyMode'); $('duels').classList.toggle('party', partyOn); b.classList.toggle('on', partyOn); b.setAttribute('aria-checked', partyOn);
+  const v = partyOn ? 'Free-For-All' : '1v1', b = $('partyMode'); $('duels').classList.toggle('party', partyOn); b.classList.toggle('on', partyOn); b.setAttribute('aria-checked', partyOn);
   $('duelsTitle').textContent = v + ' Mode'; $('duelsHead').textContent = v + ' Invites';
   for (const [id, name, two, three] of MODE_TEXT) $(id).innerHTML = `<b>${name} ${v}</b><small>${partyOn ? three : two}</small>`;
 }
@@ -5439,7 +5479,7 @@ async function partyTick(r) {
   if (r.busy || r.started) return; r.busy = true; const on = () => room === r && !r.started, blank = sha => ({ method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1v1', branch: 'main', content: b64(textBytes('{}')), sha: sha || undefined }) });
   try {
     const t = await tree(); if (!on()) return;
-    if (!t[r.d.dir + '/invite.json']) { r.gone = true; clearInterval(r.timer); roomClose(r); room = null; readyOn.delete(r.d.dir); duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels('That 1v1v1 is off: ' + (r.host ? 'someone declined it.' : 'it was cancelled or declined.')); }
+    if (!t[r.d.dir + '/invite.json']) { r.gone = true; clearInterval(r.timer); roomClose(r); room = null; readyOn.delete(r.d.dir); duels = duels.filter(x => x.dir !== r.d.dir); keep('duels', duels); return showDuels('That Free-For-All is off: ' + (r.host ? 'someone declined it.' : 'it was cancelled or declined.')); }
     const own = t[roomPath(r, me())];
     if (!r.unsent && r.wrote && own !== r.wrote) { if (r.odd === (own || 'none')) { if (Date.now() - r.oddAt > 2000) { r.unsent = true; r.odd = ''; } } else { r.odd = own || 'none'; r.oddAt = Date.now(); } } else r.odd = '';
     if (r.unsent && r.mine) await roomWrite(r, r.mine).catch(() => {}); else r.mineSha = own;
@@ -5458,7 +5498,7 @@ async function partyTick(r) {
         if (!o.answered && o.doc.answer && o.doc.n === r.n) { o.answered = true; o.answerAt = now; await o.pc.setRemoteDescription({ type: 'answer', sdp: o.doc.answer }); }
         else if (!o.answered && now - r.offerAt > 25000) { await away(o); break; }
         else if (o.answered && !o.open && now - o.answerAt > 15000) {      // both are here, but the two phones cannot reach each other
-          r.ready = false; readyOn.delete(r.d.dir); roomClose(r); r.note = 'Your phone and the phone of ' + o.name + ' could not link up, and a 1v1v1 needs that. Try again with all of you on Wi-Fi, or let someone else send the invite.'; await roomWrite(r, { nolink: o.who }).catch(() => {}); break; }
+          r.ready = false; readyOn.delete(r.d.dir); roomClose(r); r.note = 'Your phone and the phone of ' + o.name + ' could not link up, and a Free-For-All needs that. Try again with all of you on Wi-Fi, or let someone else send the invite.'; await roomWrite(r, { nolink: o.who }).catch(() => {}); break; }
       }
     } else if (h.doc.offers && h.doc.offers[me()] && h.doc.n !== r.n) {
       roomClose(r); r.bothAt = now; r.n = h.doc.n; const pc = h.pc = newLink('match'); pc.ondatachannel = ev => partyWire(r, h, ev.channel);

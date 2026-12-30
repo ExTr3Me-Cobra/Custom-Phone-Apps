@@ -14,6 +14,8 @@ Run:  python forge.py            (the installer sets this up to start with Windo
       python forge.py --open     (the same, and shows its window; this is the Start menu shortcut)
       python forge.py --selftest  (splits a few seconds of generated sound, to prove the setup works)
 """
+import datetime
+import email.utils
 import hashlib
 import json
 import os
@@ -1685,7 +1687,7 @@ def check_mailbox(threads: bool = True) -> float:
             if _BOX['for'] != (repo, token):    # a new token or repository: forget what was known
                 _BOX.update(etag=None, repo_ok=None, tries={}, given_up=set(), trouble=None)
                 _BOX['for'] = (repo, token)
-                _PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={}, chals=None, chals_tree=None)
+                _PUSH.update(state=None, subs={}, sub_docs={}, subs_tree=None, duels_tree=None, key_ok=False, said={}, invited={}, chals=None, chals_tree=None, names=None, names_tree=None, seen={})
         # One question answers "has anything in the library changed since last time?". While nothing
         # has, GitHub answers "no" for free (it does not count against the hourly allowance).
         status, headers, top = gh('GET', gh_path('') + '?ref=' + BRANCH, etag=_BOX['etag'])
@@ -1733,6 +1735,7 @@ def check_mailbox(threads: bool = True) -> float:
             except Exception as e:  # noqa: BLE001 - tidying must never stop the mailbox
                 log('looking for deleted songs failed:', type(e).__name__, str(e)[:120])
         try:
+            send_missed()                       # what was kept from someone who had left after all
             send_held()                         # what waited for a song to end
         except Exception as e:  # noqa: BLE001
             log('held notifications failed:', type(e).__name__, str(e)[:120])
@@ -1861,10 +1864,17 @@ def push_to(who: str, title: str, body: str, tag: str, only: str | None = None) 
     keys = push_keys()
     if not keys:
         return 0
-    sent = 0
+    sent, there = 0, None
     for name, sub in list(_PUSH['subs'].get(who, {}).items()):
         if only is not None and name != only:
             continue
+        if own_popup(sub):
+            if there is None:
+                there = in_game(who)
+            if there:                           # they have the game open: it shows its own popup
+                _PUSH.setdefault('seen', {})[(who, name, tag)] = {'say': (title, body), 'at': there, 'look': time.time() + 20}
+                log('notification for', who, 'not sent: they are in the game')
+                continue
         if _PUSH.setdefault('busy', {}).get((who, name), (None, 0))[1] > time.time():     # in the middle of a song: it is told afterwards
             _PUSH.setdefault('held', {})[(who, name, tag)] = (title, body)
             log('notification for', who, 'waits until their song is over')
@@ -1886,6 +1896,55 @@ def push_to(who: str, title: str, body: str, tag: str, only: str | None = None) 
             log('a notification was turned away:', code)
     log('notification for', who, '-', title, '- phones told:', sent)
     return sent
+
+
+HERE_FRESH = 160           # seconds: a phone with the game on screen renews its mark every two minutes
+
+
+def own_popup(sub) -> bool:
+    """An iPhone puts every notification on the screen, even over the open game. Other phones keep it to themselves then (see sw.js),
+    and only use it to look at once, so they are still told."""
+    host = urllib.parse.urlsplit(str(sub.get('endpoint'))).hostname or ''
+    return host.endswith('push.apple.com')
+
+
+def in_game(who: str):
+    """The mark a player's phone keeps while the game is on its screen, the branch online/<player> (see hereBeat in the web app).
+    Gives its name while it is fresh, '' when they are not in the game, or it cannot be told."""
+    try:
+        status, headers, doc = gh('GET', '/git/matching-refs/heads/online/' + who)
+        for ref in doc if status == 200 and isinstance(doc, list) else []:
+            if ref.get('ref') != 'refs/heads/online/' + who:
+                continue
+            sha = str(ref['object']['sha'])
+            _, headers, note = gh('GET', '/git/commits/' + sha)
+            stamp = lambda text: datetime.datetime.strptime(text, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc).timestamp()
+            try:
+                now = email.utils.parsedate_to_datetime(headers.get('date') or headers.get('Date')).timestamp()
+            except (TypeError, ValueError, AttributeError):
+                now = time.time()
+            return sha if now - stamp(note['committer']['date']) < HERE_FRESH else ''
+    except Exception as e:  # noqa: BLE001 - when in doubt the phone is told
+        log('could not see who is in the game:', type(e).__name__)
+    return ''
+
+
+def send_missed():
+    """A phone that is closed the hard way leaves its mark behind for a while. So whoever was taken to be in the game is looked at
+    again: a mark renewed or taken away since means they were there, and one that just grew old means they were not, and are told now."""
+    seen = _PUSH.setdefault('seen', {})
+    for key in [k for k, v in seen.items() if v['look'] <= time.time()]:
+        who, name, tag = key
+        v = seen[key]
+        status, _, doc = gh('GET', '/git/matching-refs/heads/online/' + who)
+        mark = next((str(r['object']['sha']) for r in doc if r.get('ref') == 'refs/heads/online/' + who), None) if status == 200 and isinstance(doc, list) else None
+        if mark != v['at']:                     # renewed, or left the usual way
+            seen.pop(key)
+        elif in_game(who):
+            v['look'] = time.time() + 20
+        else:
+            seen.pop(key)
+            _PUSH.setdefault('held', {})[key] = v['say']
 
 
 SONG_MOST = 20 * 60        # no song keeps a phone quiet for longer than this
@@ -1926,6 +1985,28 @@ def send_held():
             push_to(who, title, body, tag, only=name)
 
 
+def shown_name(who: str, viewer: str, was) -> str:
+    """The name [viewer] sees player [who] by, by what Cobra set last in the game's settings (mod/names.json), as nameFor in the web
+    app has it. [was]: the name that came with the invite, for when nothing is set. Phones may have written that one before a change."""
+    mod = _PUSH.get('names')
+    if isinstance(mod, dict):
+        if who == 'cobra':
+            seen = mod.get('seen') if isinstance(mod.get('seen'), dict) else {}
+            return 'Cobra' if viewer == 'cobra' or seen.get(viewer) == 'Cobra' else 'Theron'
+        names = mod.get('names') if isinstance(mod.get('names'), dict) else {}
+        if isinstance(names.get(who), str) and names[who].strip():
+            return names[who].strip()[:24]
+    return str(was or who)[:24]
+
+
+def read_names(tree):
+    """Keeps the names Cobra set at hand. [tree]: the mark of the library's mod folder, None when there is none."""
+    if tree == _PUSH.get('names_tree'):
+        return
+    doc = gh_read('mod/names.json')[0] if tree else None
+    _PUSH.update(names=doc if isinstance(doc, dict) else None, names_tree=tree)
+
+
 def check_push(top: list):
     """Looks at the 1v1s in the library and tells the phones what is new. [top] is the library's top folder."""
     keys = push_keys()
@@ -1952,6 +2033,7 @@ def check_push(top: list):
                     subs.setdefault(who, {})[name] = {'endpoint': doc['endpoint'], 'keys': {'p256dh': str(doc['keys'].get('p256dh', '')), 'auth': str(doc['keys'].get('auth', ''))}}
         read_busy()
         _PUSH.update(subs=subs, sub_docs=docs, subs_tree=folders['push'])
+    read_names(folders.get('mod'))
     check_challenges(folders)
     # The 1v1s. The first look after starting only notes what is there: nothing from before is announced.
     first = _PUSH['state'] is None
@@ -2024,7 +2106,7 @@ def check_challenges(folders: dict):
         level, _, fast = str(doc.get('key', '')).partition('@')
         score = doc.get('score')
         beat = f' to beat {int(score):,}' if isinstance(score, (int, float)) and 0 < score <= 5e7 else ''
-        push_to(to, f"{str(doc.get('fromName') or frm)[:24]} challenged you{beat}",
+        push_to(to, f"{shown_name(frm, to, doc.get('fromName'))} challenged you{beat}",
                 str(doc.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(level, '') + (' 1.5x' if fast == '1.5' else ''), 'challenge-' + name)
     whole = check_full(dirs.get('full'), known is None) and whole
     _PUSH.update(chals=now, chals_tree=tree if whole else '?')
@@ -2055,7 +2137,7 @@ def check_full(tree, first: bool) -> bool:
         doc = doc if isinstance(doc, dict) else {}
         _PUSH['said'][('full', name)] = time.time()
         push_to(to, 'Your challenge inbox is full',
-                f"{str(doc.get('fromName') or frm)[:24]} tried to challenge you. Beat or remove some so new ones can come in.", 'full-' + frm)
+                f"{shown_name(frm, to, doc.get('fromName'))} tried to challenge you. Beat or remove some so new ones can come in.", 'full-' + frm)
     _PUSH.update(full=files, full_tree=tree if whole else '?')
     return whole
 
@@ -2074,14 +2156,14 @@ def push_duel(kind: str, name: str, seats: list, tree: str, was, first: bool):
     inv = now['invite']
     frm, tos = seats[0], seats[1:]
     song = str(inv.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(str(inv.get('key', '')).split('@')[0], '')
-    mode = {'battle': 'Battle 1v1', 'climb': 'Speed Climb 1v1'}.get(str(inv.get('mode')), '1v1') + ('v1' if kind == 'parties' else '')
+    mode = {'battle': 'Battle ', 'climb': 'Speed Climb '}.get(str(inv.get('mode')), '') + ('Free-For-All' if kind == 'parties' else '1v1')
 
     def called(who, viewer):                    # in a 1v1v1 each player has their own names for the others
         if kind == 'parties':
             names = inv.get('names') if isinstance(inv.get('names'), dict) else {}
             own = names.get(viewer) if isinstance(names.get(viewer), dict) else {}
-            return str(own.get(who) or who)[:24]
-        return str(inv.get('fromName' if who == frm else 'toName') or who)[:24]
+            return shown_name(who, viewer, own.get(who))
+        return shown_name(who, viewer, inv.get('fromName' if who == frm else 'toName'))
 
     became = []
     for who in seats:
