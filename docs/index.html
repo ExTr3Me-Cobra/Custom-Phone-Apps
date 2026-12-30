@@ -39,12 +39,12 @@
   @keyframes heartBreak { 0% { transform: scale(.4); opacity: 0; } 55% { transform: scale(1.15); opacity: 1; } 75% { transform: scale(.95) rotate(-3deg); } 100% { transform: scale(1); } }
   /* The 1v1 button: plain, until an invite is waiting. Then it is on fire. */
   #openDuel { position: relative; width: 38px; height: 34px; flex: none; margin: 0; padding: 0; border-radius: 10px; border: 1px solid #2c4034; background: #131c17; display: flex; align-items: center; justify-content: center; overflow: visible; }
-  #openDuel b { position: relative; font-size: 13px; font-weight: 800; color: #2ee66b; letter-spacing: -.02em; }
+  #openDuel .sw { position: relative; display: block; } #openDuel .sb { fill: #2ee66b; } #openDuel .sh { fill: none; stroke: #2ee66b; } #openDuel .sd { fill: #131c17; stroke: #131c17; }
   #openDuel .fire { display: none; position: absolute; left: 50%; bottom: 0; margin-left: -17px; transform-origin: 50% 100%; pointer-events: none; }
   #openDuel #duelBadge { display: none; position: absolute; top: -6px; right: -6px; min-width: 17px; height: 17px; border-radius: 9px; background: #ff3b3b; color: #fff; font-size: 11px; font-weight: 800; align-items: center; justify-content: center; padding: 0 4px; box-sizing: border-box; }
   #openDuel.hot { border-color: #ff7a1f; background: #2a0f04; animation: hotGlow 1.1s ease-in-out infinite; }
   #openDuel.hot .fire { display: block; width: 44px; height: 50px; margin-left: -22px; bottom: -2px; }
-  #openDuel.hot b { color: #fff; text-shadow: 0 0 3px #4a1200, 0 1px 2px #4a1200, 0 0 6px #4a1200; margin-top: 8px; }
+  #openDuel.hot .sw { margin-top: 6px; } #openDuel.hot .sb { fill: #fff; } #openDuel.hot .sh { stroke: #fff; } #openDuel.hot .sd { fill: #4a1200; stroke: #4a1200; }
   #openDuel.hot .f1 { transform-origin: 50% 100%; animation: flameA .45s ease-in-out infinite alternate; }
   #openDuel.hot .f2 { transform-origin: 50% 100%; animation: flameB .3s ease-in-out infinite alternate; }
   #openDuel.hot .f3 { animation: flameC .9s linear infinite; }
@@ -77,12 +77,10 @@
   @keyframes hotGlow { 0%, 100% { box-shadow: 0 0 6px rgba(255,110,30,.5); } 50% { box-shadow: 0 0 14px rgba(255,140,40,.9); } }
   .rank { cursor: pointer; }
   h3.cap { margin: 22px 0 6px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #7f9488; } h3.cap span { color: #556; letter-spacing: 0; }
-  #partyMode { display: flex; align-items: center; gap: 7px; width: auto; margin: 0; padding: 5px 6px 5px 10px; background: #131c17; border: 2px solid #33443a; border-radius: 14px; color: #a9b8b0; font-size: 12px; font-weight: 800; line-height: 1.1; text-align: center; }
-  #partyMode i { position: relative; width: 38px; height: 22px; border-radius: 11px; background: #33443a; transition: background .2s; } #partyMode i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; }
-  #partyMode.on { border-color: #ffd23c; color: #ffe27a; background: #2b2205; } #partyMode.on i { background: #e0a800; } #partyMode.on i::after { transform: translateX(16px); }
-  #partyMode.call { border-color: #ffd23c; color: #ffe27a; animation: partyCall 1.1s ease-in-out infinite; } #partyMode.call i { animation: partyCallKnob 1.1s ease-in-out infinite; }      /* a new invite waits on the other side */
-  @keyframes partyCall { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,210,60,.75); transform: scale(1); } 50% { box-shadow: 0 0 16px 6px rgba(255,210,60,.55); transform: scale(1.07); } }
-  @keyframes partyCallKnob { 0%, 100% { background: #33443a; } 50% { background: #e0a800; } }
+  #sides3 { display: flex; gap: 8px; margin: 4px 0 2px; }
+  #sides3 button { flex: 1 1 0; min-width: 0; margin: 0; padding: 12px 2px; background: #131c17; border: 2px solid #33443a; border-radius: 14px; color: #a9b8b0; font-size: 14px; font-weight: 800; line-height: 1.1; white-space: nowrap; }
+  #sides3 button.on { border-color: #ff8a3c; background: #3a1505; color: #ffb37a; }
+  #chalMode { display: none; margin-top: 12px; } #duels.chal .mode { display: none; } #duels.chal #chalMode { display: block; }
   .place { flex: none; display: inline-block; min-width: 40px; padding: 3px 7px; border-radius: 12px; text-align: center; font-size: 13px; font-weight: 900; font-style: normal; } .place.p1 { background: linear-gradient(#fff3b0, #ffc91f 45%, #c98a00); color: #4a3300; } .place.p2 { background: linear-gradient(#fff, #c6ced4 45%, #8b969e); color: #2b3338; } .place.p3 { background: linear-gradient(#f6c79c, #cd7f3c 45%, #8a4a17); color: #3a1c05; }
   .trio { width: 100%; max-width: 390px; } .trio .heads, .trio .line { display: grid; grid-template-columns: 76px repeat(3, minmax(0, 1fr)); align-items: center; } .trio .heads { margin: 6px 0 10px; } .trio .heads div { text-align: center; font-weight: 800; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .trio .heads img { display: block; width: 54px; height: 54px; margin: 6px auto; border-radius: 50%; object-fit: cover; background: #0a0f0c; } .trio .line { padding: 6px 0; border-top: 1px solid #1f2a24; font-variant-numeric: tabular-nums; } .trio .line span { font-size: 12px; color: #8a9a91; text-align: left; } .trio .line b { text-align: center; font-size: 15px; color: #cfd8d3; } .trio .line b.up { color: #2ee66b; }
@@ -448,7 +446,7 @@
 <body>
 
 <div id="home" class="screen on">
-  <div class="top" style="gap:8px"><!-- The logo is kept but switched off for now: take out display:none to bring it back. --><h1 style="display:none;flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="display:none"></select></label><button id="openFind" title="Search" style="flex:none;width:34px;height:34px;margin:0;padding:0;justify-content:center;border:1px solid #2c4034;background:#131c17;color:#7f9488;border-radius:10px;font-weight:500;font-size:13px;text-align:left;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap"><svg viewBox="0 0 20 20" width="15" height="15" style="flex:none"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#2ee66b" stroke-width="2"/><path d="M13 13l5 5" stroke="#2ee66b" stroke-width="2" stroke-linecap="round"/></svg></button><button id="openDuel" title="1v1"><svg class="fire" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><defs><linearGradient id="fl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#fl)"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg><b>1v1</b><span id="duelBadge"></span></button><button id="openRanks" title="Leaderboards" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #6b5410;background:#1d1806;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 48 48" width="22" height="22"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#f5d547"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#f5d547" stroke-width="2.5"/><path d="M21 27h6v6h-6z M16 34h16v4H16z" fill="#f5d547"/></svg></button><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
+  <div class="top" style="gap:8px"><!-- The logo is kept but switched off for now: take out display:none to bring it back. --><h1 style="display:none;flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="display:none"></select></label><button id="openFind" title="Search" style="flex:none;width:34px;height:34px;margin:0;padding:0;justify-content:center;border:1px solid #2c4034;background:#131c17;color:#7f9488;border-radius:10px;font-weight:500;font-size:13px;text-align:left;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap"><svg viewBox="0 0 20 20" width="15" height="15" style="flex:none"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#2ee66b" stroke-width="2"/><path d="M13 13l5 5" stroke="#2ee66b" stroke-width="2" stroke-linecap="round"/></svg></button><button id="openDuel" title="1v1"><svg class="fire" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><defs><linearGradient id="fl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#fl)"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg><svg class="sw" viewBox="0 0 24 24" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="sd" d="M2.4 2.4L3.1 5.7 13.6 16.2 16.2 13.6 5.7 3.1z" stroke-width="3.2"/><path class="sd" d="M18.3 12.3L12.3 18.3M16.3 16.3L20.4 20.4" stroke-width="5"/><path class="sb" d="M2.4 2.4L3.1 5.7 13.6 16.2 16.2 13.6 5.7 3.1z"/><path class="sh" d="M18.3 12.3L12.3 18.3M16.3 16.3L20.4 20.4" stroke-width="2.4"/><path class="sd" d="M21.6 2.4L20.9 5.7 10.4 16.2 7.8 13.6 18.3 3.1z" stroke-width="3.2"/><path class="sd" d="M5.7 12.3L11.7 18.3M7.7 16.3L3.6 20.4" stroke-width="5"/><path class="sb" d="M21.6 2.4L20.9 5.7 10.4 16.2 7.8 13.6 18.3 3.1z"/><path class="sh" d="M5.7 12.3L11.7 18.3M7.7 16.3L3.6 20.4" stroke-width="2.4"/></svg><span id="duelBadge"></span></button><button id="openRanks" title="Leaderboards" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #6b5410;background:#1d1806;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 48 48" width="22" height="22"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#f5d547"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#f5d547" stroke-width="2.5"/><path d="M21 27h6v6h-6z M16 34h16v4H16z" fill="#f5d547"/></svg></button><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
   <div id="homeBar" style="display:none"><button id="openBounty" class="bCard"></button><button id="walletN" style="display:none" aria-label="Your wallet"></button><div id="tokenN" title="Your Cobra Coins"></div></div>
   <div id="pickBar"><b id="pickSay"></b><button class="line" id="pickStop">Cancel</button></div>
   <div class="dim" id="homeNote"></div>
@@ -501,17 +499,16 @@
   <div id="rankList"></div>
 </div>
 <div id="duels" class="screen">
-  <div class="top"><button class="plain" id="duelsBack">Back</button><b id="duelsTitle" style="font-size:19px;color:#ff8a3c;white-space:nowrap">1v1 Mode</b><button id="partyMode" role="switch"><span>Party<br>Mode</span><i></i></button></div>
+  <div class="top"><button class="plain" id="duelsBack">Back</button></div>
+  <div id="sides3" role="tablist"><button role="tab" data-side="duel">1v1</button><button role="tab" data-side="party">Free-For-All</button><button role="tab" data-side="chal">Challenge</button></div>
+  <div class="set" id="chalMode"><div class="dim">Finish a song on your own, then tap Challenge to send your score to someone. They try to beat it whenever they like.</div></div>
   <button class="mode" id="duelNew"><b>Traditional 1v1</b><small>You pick the song. Both play it at the same time. Highest score wins, and the match ends early if someone dies.</small></button>
   <button class="mode battle" id="duelBattle"><b>Battle 1v1</b><small>The same match, with attacks. Bars come down through the song: jerk your phone in time to make the other player's game harder.</small></button>
   <button class="mode climb" id="duelClimb"><b>Speed Climb 1v1</b><small>Every song on Normal, but it keeps getting faster: from normal speed up to 4x at the end. Highest score wins, and the match ends early if someone dies.</small></button>
   <div class="dim" id="duelNote" style="margin-top:10px;min-height:18px;color:#ffb37a"></div>
-  <h3 class="foldHead" id="duelsHead">1v1 Invites</h3>
+  <h3 class="foldHead">Invites</h3>
   <button class="fold" data-fold="duelOut"><span>Sent</span><em id="duelOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelOut"></div>
   <button class="fold" data-fold="duelIn"><span>Received</span><i class="isNew" id="duelInNew">New</i><em id="duelInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="duelIn"></div>
-  <h3 class="foldHead">Challenge Invites</h3>
-  <button class="fold" data-fold="chalOut"><span>Sent</span><em id="chalOutN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="chalOut"></div>
-  <button class="fold" data-fold="chalIn"><span>Received</span><i class="isNew" id="chalInNew">New</i><em id="chalInN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><div class="foldIn" id="chalIn"></div>
 </div>
 <div id="room" class="screen">
   <div class="top"><button class="plain" id="roomBack">Back</button><button class="plain" id="roomDrop" style="color:#ff6b6b"></button></div>
@@ -935,7 +932,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 275;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 276;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -4780,7 +4777,7 @@ function showRanks(i) {
 // The match itself runs over a direct link between the two phones, so the lead bar moves at once; where the phones
 // cannot reach each other directly the match still runs, and the scores are compared through the library at the end.
 const DUEL_MOST = 20, DUEL_DIR = /^duels\/(([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})\.([a-z0-9]{6,24}))\/invite\.json$/;
-const PARTY_DIR = /^parties\/(([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})(?:\.([a-z0-9-]{1,24}))?\.([a-z0-9]{6,24}))\/invite\.json$/;      // a 1v1v1 (see Party Mode)
+const PARTY_DIR = /^parties\/(([a-z0-9-]{1,24})\.([a-z0-9-]{1,24})(?:\.([a-z0-9-]{1,24}))?\.([a-z0-9]{6,24}))\/invite\.json$/;      // a 1v1v1 (a Free-For-All)
 let duels = stored('duels', []);      // this player's 1v1s, newest first: { dir, from, to, invite }
 let duelNext = null, room = null;     // the match the next game belongs to; the 1v1 that is open on screen
 const duelDocs = new Map();
@@ -4864,7 +4861,7 @@ async function chalCount(t, side, who) {
 function chalAsk(p) {
   if (!signedIn() || !localStorage.who) return askBox('Sign in first', 'Challenges go through the song library.', 'OK');
   if (!p.song.levelsHash || p.engine.run.length < 4) return askBox('Not yet', 'This song is not in the library yet, so other players do not have it. Try again after your next run.', 'OK');
-  const tooMany = () => askBox('Your sent challenges are full', 'You already have ' + DUEL_MOST + ' challenges waiting to be beaten, which is the most you can have out. Take one back on the 1v1 screen, under Challenge Invites, then send this one.', 'OK');
+  const tooMany = () => askBox('Your sent challenges are full', 'You have too many challenges waiting to be beaten. Take one back on the 1v1 screen, under Invites, then send this one.', 'OK');
   if (chals.filter(c => c.from === me() && !chalShut(c)).length >= DUEL_MOST) return tooMany();
   const others = rankRows(0).filter(o => o.who !== me()), sent = p.sentTo = p.sentTo || new Set(); if (!others.length) return askBox('No one to challenge', 'There are no other players yet.', 'OK');
   pickFrom('Challenge who?', others.map(o => [o.who, o.name + (sent.has(o.who) ? ' (sent)' : '')]), null, async who => {
@@ -4877,7 +4874,7 @@ function chalAsk(p) {
       if (await chalCount(t, 2, me()) >= DUEL_MOST) { back(); return tooMany(); }
       if (await chalCount(t, 3, who) >= DUEL_MOST) {      // their inbox is full: they are told that someone tried (see check_challenges in the PC helper, and chalsRead)
         back(); const path = 'challenges/full/' + me() + '.' + who + '.json'; putFile(path, textBytes(JSON.stringify({ fromName: myName, title: p.song.title, at: Date.now() })), t[path]).catch(() => {});
-        return askBox(to.name + '\'s challenge inbox is full', to.name + ' already has ' + DUEL_MOST + ' challenges waiting, which is the most anyone can hold. Your challenge was not sent. ' + to.name + ' is being told that you tried, so try again once they have beaten or turned down some.', 'OK');
+        return askBox(to.name + '\'s challenge inbox is full', to.name + ' has too many challenges waiting. Your challenge was not sent. ' + to.name + ' is being told that you tried, so try again once they have beaten or turned down some.', 'OK');
       }
       const run = ghostDoc(p), dir = 'challenges/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       if (!(await putFile(dir + '/run.json', textBytes(JSON.stringify(run))))) throw new Error('the library did not take it');      // first the run, so that a challenge is whole once it is seen
@@ -4966,8 +4963,8 @@ function duelPop() {
   if (duelShown || !duelAlerts.length || inGame || on === 'room' || on === 'signin' || on === 'face' || on === 'perm' || !signedIn()) return;
   const a = duelShown = duelAlerts[0], chal = a.kind === 'challenge' ? chals.find(c => c.dir === a.dir) : null, d = chal ? { dir: chal.dir, from: chal.from, to: chal.to, invite: chal } : duels.find(x => x.dir === a.dir), done = () => { duelAlerts = duelAlerts.filter(x => x !== a); duelShown = null; $('duelPop').classList.remove('on'); setTimeout(duelPop, 250); };
   if (a.kind === 'full') {
-    $('duelPop').innerHTML = `<div class="card"><img src="${faceOf(a.who)}" alt="" draggable="false"><h3>Your challenge inbox is full</h3><div class="dim" style="line-height:1.4">${esc(a.name)} tried to challenge you. Beat or turn down some of the ${DUEL_MOST} you have, so new ones can come in.</div><button id="popYes">Open my challenges</button><button class="line" id="popNo">Later</button></div>`;
-    $('duelPop').classList.add('on'); $('popNo').onclick = done; $('popYes').onclick = () => { done(); hush(); showDuels(); foldsOpen.add('chalIn'); duelsShow(); }; return;
+    $('duelPop').innerHTML = `<div class="card"><img src="${faceOf(a.who)}" alt="" draggable="false"><h3>Your challenge inbox is full</h3><div class="dim" style="line-height:1.4">${esc(a.name)} tried to challenge you. Beat or turn down some of the ones you have, so new ones can come in.</div><button id="popYes">Open my challenges</button><button class="line" id="popNo">Later</button></div>`;
+    $('duelPop').classList.add('on'); $('popNo').onclick = done; $('popYes').onclick = () => { done(); hush(); duelKind('chal'); showDuels(); foldsOpen.add('duelIn'); duelsShow(); }; return;
   }
   if (a.kind !== 'lost' && !d) return done();
   const head = a.kind === 'lost' ? '' : `<div style="display:flex;align-items:center;justify-content:center;gap:12px"><img src="${faceOf(d.party && a.who || oppOf(d))}" alt="" draggable="false"><div class="fireMark">${fireSvg('flP')}</div></div>`;
@@ -5000,30 +4997,26 @@ async function duelWatch(now) {
 setInterval(() => duelWatch(), 10000);
 function duelsShow() {
   const row = d => { const mine = d.from === me(), who = mine ? d.to : d.from, name = oppNameOf(d);
-    return `<div class="rank" data-dir="${esc(d.dir)}"><img src="${faceOf(who)}" alt="" draggable="false"><b>${esc(mine ? name : name + ' invited you to a ' + modeName(d))}<small>${modeName(d) === '1v1' ? '' : modeName(d) + ' · '}${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}${d.party && !mine ? ' · ' + esc(partyTitle(d)) : ''}${readyOn.has(d.dir) ? ' · You are ready' : ''}${(duelTheirs[d.dir] || {}).ready ? ' · ' + esc(d.party ? andList(Object.keys(duelTheirs[d.dir].all).filter(w => duelTheirs[d.dir].all[w].ready).map(w => partyName(d, w))) : name) + ' is ready' : ''}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
-  const incAll = duels.filter(d => d.to === me()), inc = incAll.filter(d => !!d.party === partyOn), out = duels.filter(d => d.from === me() && !!d.party === partyOn);
-  $('duelIn').innerHTML = inc.map(row).join('') || '<div class="dim">No one has invited you yet.</div>';
-  $('duelOut').innerHTML = out.map(row).join('') || '<div class="dim">You have not invited anyone.</div>';
-  $('duelInN').textContent = inc.length + ' of ' + DUEL_MOST; $('duelOutN').textContent = out.length + ' of ' + DUEL_MOST;
+    return `<div class="rank" data-dir="${esc(d.dir)}"><img src="${faceOf(who)}" alt="" draggable="false"><b>${esc(mine ? name : name + ' invited you')}<small>${modeName(d)} · ${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}${d.party && !mine ? ' · ' + esc(partyTitle(d)) : ''}${readyOn.has(d.dir) ? ' · You are ready' : ''}${(duelTheirs[d.dir] || {}).ready ? ' · ' + esc(d.party ? andList(Object.keys(duelTheirs[d.dir].all).filter(w => duelTheirs[d.dir].all[w].ready).map(w => partyName(d, w))) : name) + ' is ready' : ''}</small></b><em style="color:#ff8a3c">Open</em></div>`; };
   const chal = c => { const mine = c.from === me(), name = chalName(c), best = chalBest(c);
-    return `<div class="rank" data-chal="${esc(c.dir)}"><img src="${faceOf(mine ? c.to : c.from)}" alt="" draggable="false"><b>${mine ? 'You challenged ' + esc(name) : esc(name) + ' challenged you'}<small>${esc(c.title)} · ${esc(keyName(c.key))}<br>${mine && chalWon(c) ? 'Beaten with ' + best.toLocaleString() : c.score.toLocaleString() + ' to beat' + (best ? ' · best try ' + best.toLocaleString() : '')}</small></b><em style="color:${CHAL_HUE[chalState(c)] || '#ff8a3c'};text-align:right;max-width:88px;line-height:1.2">${CHAL_SAID[chalState(c)] || (mine ? 'Waiting' : 'Open')}</em></div>`; };
-  const waits = chalOpen(), sent = chals.filter(c => c.from === me());
-  $('chalIn').innerHTML = waits.map(chal).join('') || '<div class="dim">No one has challenged you yet.</div>';
-  $('chalOut').innerHTML = sent.map(chal).join('') || '<div class="dim">You have not challenged anyone. Finish a song on your own, then tap Challenge to send your score to someone.</div>';
-  $('chalInN').textContent = waits.length + ' of ' + DUEL_MOST; $('chalOutN').textContent = sent.filter(c => !chalShut(c)).length + ' of ' + DUEL_MOST;      // one that was beaten, denied or given up on stays listed but takes no place
-  $('duelInN').classList.toggle('some', !!inc.length); $('chalInN').classList.toggle('some', !!waits.length);
-  // Every list is shut when this screen opens. What came in since a Received list was last looked at makes it say New.
-  const got = { duelIn: inc, chalIn: waits }; let seen = stored('inSeen', []).filter(dir => incAll.concat(waits).some(x => x.dir === dir));
-  for (const id in got) { if (foldsOpen.has(id)) for (const x of got[id]) if (!seen.includes(x.dir)) seen.push(x.dir); $(id + 'New').classList.toggle('on', got[id].some(x => !seen.includes(x.dir))); }
+    return `<div class="rank" data-chal="${esc(c.dir)}"><img src="${faceOf(mine ? c.to : c.from)}" alt="" draggable="false"><b>${mine ? 'You challenged ' + esc(name) : esc(name) + ' challenged you'}<small>Challenge · ${esc(c.title)} · ${esc(keyName(c.key))}<br>${mine && chalWon(c) ? 'Beaten with ' + best.toLocaleString() : c.score.toLocaleString() + ' to beat' + (best ? ' · best try ' + best.toLocaleString() : '')}</small></b><em style="color:${CHAL_HUE[chalState(c)] || '#ff8a3c'};text-align:right;max-width:88px;line-height:1.2">${CHAL_SAID[chalState(c)] || (mine ? 'Waiting' : 'Open')}</em></div>`; };
+  // 1v1, Free-For-All and Challenge invites in the same two lists, the newest on top. (DUEL_MOST of each kind fit, which is said nowhere.)
+  const waits = chalOpen(), all = [...duels.map(d => ({ x: d, at: d.invite.at || 0, html: row })), ...chals.filter(c => c.from === me() || waits.includes(c)).map(c => ({ x: c, at: c.at || 0, html: chal }))].sort((a, b) => b.at - a.at);
+  const inc = all.filter(o => o.x.from !== me()), out = all.filter(o => o.x.from === me()), many = out.filter(o => o.html === row || !chalShut(o.x)).length;      // a challenge that was beaten, denied or given up on stays listed but is not counted
+  $('duelIn').innerHTML = inc.map(o => o.html(o.x)).join('') || '<div class="dim">No one has invited you yet.</div>';
+  $('duelOut').innerHTML = out.map(o => o.html(o.x)).join('') || '<div class="dim">You have not invited anyone. To challenge someone to beat your score, finish a song on your own, then tap Challenge.</div>';
+  $('duelInN').textContent = inc.length || ''; $('duelOutN').textContent = many || ''; $('duelInN').classList.toggle('some', !!inc.length);
+  // Every list is shut when this screen opens. What came in since Received was last looked at makes it say New.
+  const seen = stored('inSeen', []).filter(dir => inc.some(o => o.x.dir === dir));
+  if (foldsOpen.has('duelIn')) for (const o of inc) if (!seen.includes(o.x.dir)) seen.push(o.x.dir);
+  $('duelInNew').classList.toggle('on', inc.some(o => !seen.includes(o.x.dir)));
   keep('inSeen', seen);
-  $('partyMode').classList.toggle('call', incAll.some(d => !!d.party !== partyOn && !seen.includes(d.dir)));      // something new waits on the other side of the toggle
   for (const b of document.querySelectorAll('#duels .fold')) { const open = foldsOpen.has(b.dataset.fold); b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); }
 }
 const foldsOpen = new Set();      // the lists that are open on the 1v1 screen right now
 for (const b of document.querySelectorAll('#duels .fold')) b.onclick = () => { const id = b.dataset.fold; if (!foldsOpen.delete(id)) foldsOpen.add(id); duelsShow(); };
 /** An invite or a challenge that was opened some other way (from its popup) is no longer new. */
 const inboxSeen = dir => { const seen = stored('inSeen', []); if (!seen.includes(dir)) keep('inSeen', [...seen, dir]); };
-for (const id of ['chalIn', 'chalOut']) $(id).onclick = ev => { const at = ev.target.closest('[data-chal]'), c = at && chals.find(x => x.dir === at.dataset.chal); if (c) chalShow(c); };
 const duelsLook = async () => { try { await duelsRead(await tree()); } catch (e) {} };
 // Coming into 1v1 from outside it (not when stepping back from its own screens): for now, a word of warning every time.
 function enterDuels() { partySide(false); showDuels(); if (!$('askBox').classList.contains('on')) askBox('1v1 is in development', 'This mode is still being worked on, so expect bugs.', 'Got it'); }
@@ -5142,14 +5135,14 @@ const fromNote = () => { if (signedIn() && !play && !duelLoading && !$('room').c
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.open === '1v1') fromNote(); else if (ev.data) fromMoney(ev.data.open); if (ev.data && ev.data.news) duelWatch(true); });
 $('openDuel').onclick = enterDuels;
 $('duelsBack').onclick = showHome;
-for (const id of ['duelIn', 'duelOut']) $(id).onclick = ev => { const at = ev.target.closest('.rank[data-dir]'), d = at && duels.find(x => x.dir === at.dataset.dir); if (d) showRoom(d); };
+for (const id of ['duelIn', 'duelOut']) $(id).onclick = ev => { const at = ev.target.closest('.rank[data-dir]'), d = at && duels.find(x => x.dir === at.dataset.dir), one = ev.target.closest('[data-chal]'), c = one && chals.find(x => x.dir === one.dataset.chal); if (d) showRoom(d); else if (c) chalShow(c); };
 // Setting one up: who, which song, which difficulty. Then the invite goes into both players' queues.
 $('duelNew').onclick = () => duelSetUp(false); $('duelBattle').onclick = () => duelSetUp(true); $('duelClimb').onclick = () => duelSetUp(false, true);
 async function duelSetUp(battle, climb) {
   const note = text => { $('duelNote').textContent = text; };
   if (!signedIn() || !localStorage.who) return note('Sign in first.');
   const others = rankRows(0).filter(p => p.who !== me());
-  const full = duels.filter(d => d.from === me() && !!d.party === partyOn).length >= DUEL_MOST, tooMany = () => note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
+  const full = duels.filter(d => d.from === me() && !!d.party === partyOn).length >= DUEL_MOST, tooMany = () => note('You have too many invites out. One has to be played or cancelled first.');
   if (!(await allSongs()).some(x => x.levels && x.levels.levels)) return note('There are no songs to play yet.');
   if (partyOn) return partySetUp(battle, climb, others, full);
   // Who, then the song (picked on the main page, with its sort and search), then the difficulty.
@@ -5211,8 +5204,8 @@ async function duelSong(song, key, arms = [], count = 0, potato = false) {
   try {
     const t = await tree(); let out = 0, theirs = 0;
     [out] = invitesOf(t, me()); [, theirs] = invitesOf(t, who);
-    if (out >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
-    if (theirs >= DUEL_MOST) return note(them.name + ' already has ' + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
+    if (out >= DUEL_MOST) return note('You have too many invites out. One has to be played or cancelled first.');
+    if (theirs >= DUEL_MOST) return note(them.name + ' has too many invites waiting. Your invite was cancelled and nothing was added to your queue. Try again once they have played or declined some.');
     const dir = 'duels/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     await putFile(dir + '/invite.json', textBytes(JSON.stringify({ fromName: nameFor(them.who, me(), localStorage.who), toName: them.name, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle', ...(arms.length ? { attacks: arms } : {}), ...(count ? { count } : {}), ...(potato ? { potato: true } : {}) } : isClimb(key) ? { mode: 'climb' } : {}), at: Date.now() })));
     await going.done(dir, them.name);
@@ -6197,25 +6190,24 @@ function rematch(p, d) {
   } else if (!d.bot) close();
   draw();
 }
-// ---------------------------------------------------------------- Party Mode: 1v1v1
+// ---------------------------------------------------------------- Free-For-All: 1v1v1
 // Three seats: the player who set it up (seat 0, the host), then the invited players, then bots. They sit in a ring, so everyone has one other on the
 // right and one on the left, and what is thrown off someone's right side comes in on the left side of whoever sits there. The host's phone is linked to
 // each other phone, passes on what they say to each other, plays the bots, and says at the end who came where. In the library an invite is a folder,
 // parties/<host>.<player>[.<player>].<id>/, with the same kinds of files as a 1v1. A match with a bot in it is practice: nothing of it is written down.
-let partyOn = false; localStorage.removeItem('partyMode');      // the 1v1 screen always opens on its 1v1 side (see enterDuels)
+let partyOn = false, duelSide = 'duel'; localStorage.removeItem('partyMode');      // which of its three kinds the 1v1 screen shows: duel, party (Free-For-All) or chal. It always opens on 1v1 (see enterDuels)
 const MODE_TEXT = [
   ['duelNew', 'Traditional', 'You pick the song. Both play it at the same time. Highest score wins, and the match ends early if someone dies.', 'Three of you play the same song at the same time. Highest score wins. If someone dies, the other two play on.'],
   ['duelBattle', 'Battle', 'The same match, with attacks. Bars come down through the song: jerk your phone in time to make the other player\'s game harder.', 'The same match, with attacks. Each one you earn waits on both sides of your screen: tap the left or the right one to choose who gets it.'],
   ['duelClimb', 'Speed Climb', 'Every song on Normal, but it keeps getting faster: from normal speed up to ' + CLIMB_TOP + 'x at the end. Highest score wins, and the match ends early if someone dies.', 'Every song on Normal, but it keeps getting faster: from normal speed up to ' + CLIMB_TOP + 'x at the end. Highest score wins. If someone dies, the other two play on.'],
 ];
 function partyShow() {
-  const v = partyOn ? 'Free-For-All' : '1v1', b = $('partyMode'); $('duels').classList.toggle('party', partyOn); b.classList.toggle('on', partyOn); b.setAttribute('aria-checked', partyOn);
-  $('duelsTitle').textContent = v + ' Mode'; $('duelsHead').textContent = v + ' Invites';
+  const v = partyOn ? 'Free-For-All' : '1v1'; $('duels').classList.toggle('chal', duelSide === 'chal');
+  for (const b of document.querySelectorAll('#sides3 button')) { const on = b.dataset.side === duelSide; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
   for (const [id, name, two, three] of MODE_TEXT) $(id).innerHTML = `<b>${name} ${v}</b><small>${partyOn ? three : two}</small>`;
 }
-/** Which side of the toggle the 1v1 screen shows. */
-const partySide = on => { partyOn = !!on; partyShow(); };
-$('partyMode').onclick = () => { $('duelNote').textContent = ''; partySide(!partyOn); duelsShow(); };
+const duelKind = side => { duelSide = side; partyOn = side === 'party'; partyShow(); }, partySide = on => duelKind(on ? 'party' : 'duel');
+for (const b of document.querySelectorAll('#sides3 button')) b.onclick = () => { $('duelNote').textContent = ''; duelKind(b.dataset.side); };
 partyShow();
 const andList = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
 /** Everyone in a party invite, by seat. */
@@ -6224,7 +6216,7 @@ const partyTitle = d => 'against ' + andList(partySeats(d).filter((w, i) => i !=
 /** Two opponents are chosen, one after the other. Players come before bots, whichever was chosen first. */
 function partySetUp(battle, climb, others, full) {
   const bots = Object.keys(BOTS).map(k => [k, starsOf(BOTS[k]) + '  ' + BOTS[k].name + ' (practice)']), named = who => BOTS[who] ? { who, name: BOTS[who].name } : others.find(p => p.who === who);
-  const no = who => full && !BOTS[who] && ($('duelNote').textContent = 'You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
+  const no = who => full && !BOTS[who] && ($('duelNote').textContent = 'You have too many invites out. One has to be played or cancelled first.');
   pickFrom('First opponent', [...others.map(p => [p.who, p.name]), ...bots], null, a => { if (no(a)) return;
     pickFrom('Second opponent', [...others.filter(p => p.who !== a).map(p => [p.who, p.name]), ...bots], null, b => { if (no(b)) return;
       const two = [a, b].sort((x, y) => !!BOTS[x] - !!BOTS[y]).map(named); picking = { party: two, them: { who: two[0].who, name: andList(two.map(o => o.name)) }, battle, climb }; showHome(); }); });
@@ -6236,8 +6228,8 @@ async function partySong(song, key, arms, count, potato) {
   if (!tos.length) return showPartyBots(two.map(o => o.who), song, key, battle, arms, count, potato);
   partySide(true); const going = inviteSending(song.title, keyName(key) + ' · ' + kindOf(key, battle, true)), note = going.fail;
   try {
-    const t = await tree(); if (invitesOf(t, me(), true)[0] >= DUEL_MOST) return note('You already have ' + DUEL_MOST + ' invites out. One has to be played or cancelled first.');
-    const stuffed = tos.filter(o => invitesOf(t, o.who, true)[1] >= DUEL_MOST); if (stuffed.length) return note(andList(stuffed.map(o => o.name)) + ' already ' + (stuffed.length > 1 ? 'have ' : 'has ') + DUEL_MOST + ' invites waiting, which is the most anyone can hold. Your invite was cancelled.');
+    const t = await tree(); if (invitesOf(t, me(), true)[0] >= DUEL_MOST) return note('You have too many invites out. One has to be played or cancelled first.');
+    const stuffed = tos.filter(o => invitesOf(t, o.who, true)[1] >= DUEL_MOST); if (stuffed.length) return note(andList(stuffed.map(o => o.name)) + (stuffed.length > 1 ? ' have ' : ' has ') + 'too many invites waiting. Your invite was cancelled.');
     const all = [{ who: me(), name: localStorage.who }, ...tos], names = {}; for (const a of all) { names[a.who] = {}; for (const b of all) names[a.who][b.who] = nameFor(a.who, b.who, b.name); }      // what each of them calls the others
     const dir = 'parties/' + [me(), ...tos.map(o => o.who), Date.now().toString(36) + Math.random().toString(36).slice(2, 6)].join('.');
     await putFile(dir + '/invite.json', textBytes(JSON.stringify({ party: 1, names, bots, song: song.id, title: song.title, key, ...(battle ? { mode: 'battle', ...(arms.length ? { attacks: arms } : {}), ...(count ? { count } : {}), ...(potato ? { potato: true } : {}) } : isClimb(key) ? { mode: 'climb' } : {}), at: Date.now() })));
@@ -7660,6 +7652,7 @@ function skinPaint(el, again, size, words) {
     else [[0, 0, w, 0, w - br, bt, bl, bt], [w, 0, w, h, w - br, h - bb, w - br, bt], [w, h, 0, h, bl, h - bb, w - br, h - bb], [0, h, 0, 0, bl, bt, bl, h - bb]].forEach((p, i) => { if (!v.edge[i][0]) return; x.save(); x.beginPath(); x.moveTo(p[0], p[1]); for (let n = 2; n < 8; n += 2) x.lineTo(p[n], p[n + 1]); x.closePath(); x.clip(); box(); inner(); x.fillStyle = v.edge[i][1]; x.fill('evenodd'); x.restore(); });
   }
   if (!v.ring && !v.dim) { if (!again || !o.lines) o.lines = skinWords(o, words || skinRows(el, false)); skinSay(x, o.lines); }
+  else if (o.said.length) o.lines = skinWords(o, { lines: [], said: new Set() });      // it was bright and is dark now: its words show themselves again
 }
 /** (skinWords: hides on the page what is painted instead.) Dark words on a bright background would be turned light. They are painted as well: every line of them as it lies on the page. */
 function skinWords(o, { lines, said }) { for (const p of o.said) if (!said.has(p)) p.classList.remove('pxt'); for (const p of said) p.classList.add('pxt'); o.said = [...said]; return lines; }
