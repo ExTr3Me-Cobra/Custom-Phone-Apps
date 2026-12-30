@@ -1048,7 +1048,7 @@ BRANCH = 'main'
 REQUEST_ID = re.compile(r'[A-Za-z0-9_-]{4,40}')
 SONG_ID = re.compile(r'[A-Za-z0-9_-]{4,64}')
 MAX_LIBRARY_AUDIO = 40_000_000     # bigger songs are not put in the library
-POLL_SECONDS = 5
+POLL_SECONDS = 2            # "nothing new" costs none of GitHub's hourly allowance, and an invite reaches the phones that much sooner
 CONFLICT_PAUSE = 1.5               # GitHub says "someone else just changed the library": wait, try again
 STATUS_KEEP_HOURS = 24
 MAX_AT_ONCE = 3                    # requests worked on at the same time
@@ -2155,7 +2155,6 @@ def push_duel(kind: str, name: str, seats: list, tree: str, was, first: bool):
         now['invite'] = doc if isinstance(doc, dict) else {}
     inv = now['invite']
     frm, tos = seats[0], seats[1:]
-    song = str(inv.get('title') or 'a song')[:80] + ' · ' + LEVEL_NAMES.get(str(inv.get('key', '')).split('@')[0], '')
     mode = {'battle': 'Battle ', 'climb': 'Speed Climb '}.get(str(inv.get('mode')), '') + ('Free-For-All' if kind == 'parties' else '1v1')
 
     def called(who, viewer):                    # in a 1v1v1 each player has their own names for the others
@@ -2184,14 +2183,14 @@ def push_duel(kind: str, name: str, seats: list, tree: str, was, first: bool):
             times = _PUSH.setdefault('invited', {}).setdefault(to, [])
             if len([t for t in times if t > time.time() - 60]) < INVITES_A_MINUTE:
                 times.append(time.time())
-                push_to(to, f'{called(frm, to)} invited you to a {mode}', song, 'duel-' + name)
+                push_to(to, f'{called(frm, to)} invited you to a {mode}', '', 'duel-' + name)
     for who in became:
         others = [o for o in seats if o != who and not now['ready'].get(o)]
         if not others or time.time() - _PUSH['said'].get((name, who), 0) < READY_AGAIN:
             continue                            # they are all there already, or it was said a moment ago
         _PUSH['said'][(name, who)] = time.time()
         for other in others:
-            push_to(other, f'{called(who, other)} is ready for your {mode}', song + '. Open Cobra Keys and ready up.', 'duel-' + name)
+            push_to(other, f'{called(who, other)} is ready for your {mode}', '', 'duel-' + name)
     return now
 
 

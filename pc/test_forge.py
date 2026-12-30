@@ -1433,7 +1433,7 @@ def test_a_phone_in_a_song_is_told_afterwards(pc, fakes, hub, pushes, monkeypatc
     hub.put('push/busy/puffy/phone1.json', {'for': 0, 'at': time.time() * 1000})        # the song was left early
     forge.check_mailbox(threads=False)
     forge.check_mailbox(threads=False)
-    assert pushes[2:] == [(SUB['endpoint'], 'Cobra invited you to a 1v1', 'Fuel \u00b7 Hard')]
+    assert pushes[2:] == [(SUB['endpoint'], 'Cobra invited you to a 1v1', '')]
     # The song simply runs out: nothing more is written, and the time says so.
     hub.put('push/busy/puffy/phone1.json', {'for': 60000, 'at': time.time() * 1000})
     hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 5})
@@ -1464,13 +1464,13 @@ def test_phones_are_told_about_invites_and_ready_ups(pc, fakes, hub, pushes, mon
     # A new invite: the invited player's phone is told, and nobody else's.
     hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
     forge.check_mailbox(threads=False)
-    assert pushes == [('https://fcm.googleapis.com/fcm/send/abc', 'Cobra invited you to a 1v1', 'Fuel · Hard')]
+    assert pushes == [('https://fcm.googleapis.com/fcm/send/abc', 'Cobra invited you to a 1v1', '')]
     forge.check_mailbox(threads=False)
     assert len(pushes) == 1                                                  # said once
     # The invited player readies up first: the one who sent the invite is told.
     hub.put('duels/cobra.puffy.abc1234/puffy.json', {'ready': 123})
     forge.check_mailbox(threads=False)
-    assert pushes[-1] == ('https://fcm.googleapis.com/fcm/send/cobra', 'Puffy is ready for your 1v1', 'Fuel · Hard. Open Cobra Keys and ready up.') and len(pushes) == 2
+    assert pushes[-1] == ('https://fcm.googleapis.com/fcm/send/cobra', 'Puffy is ready for your 1v1', '') and len(pushes) == 2
     # The other one readies up too: both are there, so nothing more is said. Nor when their files change while they connect.
     hub.put('duels/cobra.puffy.abc1234/cobra.json', {'ready': 124})
     forge.check_mailbox(threads=False)
@@ -1655,7 +1655,7 @@ def test_an_odd_1v1_in_the_library_does_not_stop_the_others(pc, fakes, hub, push
     hub.put('duels/bbb.puffy.broken2/invite.json', {'fromName': 5, 'title': ['x'], 'key': None})
     hub.put('duels/cobra.puffy.abc1234/invite.json', {'fromName': 'Cobra', 'toName': 'Puffy', 'title': 'Fuel', 'key': 'HARD'})
     assert forge.check_mailbox(threads=False) == forge.POLL_SECONDS and forge.LIBRARY['ok'] is True
-    assert ('https://fcm.googleapis.com/fcm/send/abc', 'Cobra invited you to a 1v1', 'Fuel · Hard') in pushes
+    assert ('https://fcm.googleapis.com/fcm/send/abc', 'Cobra invited you to a 1v1', '') in pushes
     n = len(pushes)
     forge.check_mailbox(threads=False)
     assert len(pushes) == n                                                  # and nothing is said twice
@@ -1680,10 +1680,10 @@ def test_an_invite_is_not_sent_twice_when_github_stumbles_half_way(pc, fakes, hu
         return real(folder)
     monkeypatch.setattr(forge, 'gh_dir', stumble)
     forge.check_mailbox(threads=False)
-    assert [p[2] for p in pushes] == ['One · Hard']
+    assert len(pushes) == 1
     monkeypatch.setattr(forge, 'gh_dir', real)
     forge.check_mailbox(threads=False)
-    assert sorted(p[2] for p in pushes) == ['One · Hard', 'Two · Hard']        # the second one arrives, the first is not repeated
+    assert len(pushes) == 2        # the second one arrives, the first is not repeated
 
 
 def test_the_code_cannot_be_found_by_trying_them_all(pc):

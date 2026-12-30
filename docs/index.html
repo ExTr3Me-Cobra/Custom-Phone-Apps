@@ -678,7 +678,7 @@ const $ = id => document.getElementById(id);
 let picking = null;      // set while the main page is used to pick a song: for a 1v1 { them }, or for a Profile Highlight { proud, slot, other }
 const show = id => { if (!$(id).classList.contains('on')) diag('screen', id); if (!['home', 'find', 'sheet', 'arms'].includes(id)) picking = null; if (id !== 'home' && id !== 'find') { if (typeof sampleStop === 'function') sampleStop(); } for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
   document.getElementById('home').classList.toggle('proudly', !!(picking && picking.proud));
-  for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.bounty ? 'Pick the score for your bounty' : picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.party ? (picking.climb ? 'Speed Climb ' : picking.battle ? 'Battle ' : '') + 'Free-For-All' : picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
+  for (const id of ['home', 'sheet']) document.getElementById(id).classList.toggle('picking', !!picking); if (picking) document.getElementById('pickSay').textContent = picking.bounty ? 'Pick a crown to put a bounty on' : picking.proud ? 'Pick your ' + (picking.slot ? 'second ' : '') + 'Profile Highlight' : 'Pick the song for your ' + (picking.party ? (picking.climb ? 'Speed Climb ' : picking.battle ? 'Battle ' : '') + 'Free-For-All' : picking.climb ? 'Speed Climb' : picking.battle ? 'Battle 1v1' : '1v1') + ' with ' + picking.them.name; };
 const DIFFS = ['NORMAL', 'HARD', 'EXPERT', 'EXTREME'];      // Easy is only used by the tutorial
 const LABEL = { EASY: 'Easy', NORMAL: 'Normal', HARD: 'Hard', EXPERT: 'Expert', EXTREME: 'Extreme' };
 const KEY_SIZE = { EASY: 1, NORMAL: 1, HARD: 0.75, EXPERT: 0.5, EXTREME: 0.5 };
@@ -868,7 +868,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 227;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 228;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1527,7 +1527,7 @@ async function sync() {
     }
     try { await wipeSend(); } catch (e) {}
     try { await people(t); } catch (e) {}
-    try { await bountiesRead(t); if (Object.keys(bountyOut).length) { await bountyFlush(); if ($('home').classList.contains('on')) lootShow(); } } catch (e) {}
+    try { await bountiesRead(t); await bountyCheck(); if (Object.keys(bountyOut).length) { await bountyFlush(); if ($('home').classList.contains('on')) lootShow(); } } catch (e) {}
     try { await duelsRead(t); } catch (e) {}
     pushKeep(t).catch(() => {});
     try { await flushPlays(t); } catch (e) {}
@@ -2172,12 +2172,6 @@ function ghostAbove(song, key) {
   const mine = Math.max(((song.best || {})[key] || {}).score || 0, own ? own.score : 0);
   return all.filter(o => o.who !== me() && o.score > mine).sort((a, b) => a.score - b.score)[0] || null;
 }
-/** On a song with a bounty the ghost is whoever is first on that difficulty, this player included. null when that run is not to be had. */
-async function ghostFirst(song, key) {
-  const all = (board[song.id] || {})[key] || [], own = ((song.best || {})[key] || {}).score || 0, top = all.filter(o => o.who !== me()).sort((a, b) => b.score - a.score)[0];
-  if (!top || own >= top.score) return own ? ghostMine(song, key) : null;
-  const path = ghostPath(song.id, top.who, key), t = await tree(), run = t[path] ? await ghostRead(t[path], path) : null; return run && run.levels === song.levelsHash ? { foe: top, run } : null;
-}
 /** Nobody is above: this player's own best run is the ghost, from this phone or from the library, whichever is better. */
 async function ghostMine(song, key) {
   const path = ghostPath(song.id, me(), key), foe = { who: me(), name: 'Your best' }, fit = r => r && r.levels === song.levelsHash ? r : null, out = ghostOut[path] ? fit(ghostOf(ghostOut[path])) : null; let far = null;
@@ -2335,7 +2329,7 @@ function bountyShow() {
   $('bountySet').style.display = boss() ? '' : 'none'; $('walletSet').innerHTML = walletHtml(me()); if (!boss()) return;
   const mine = bounties.filter(b => !b.off);
   $('bountyList').innerHTML = mine.length ? mine.map(b => `<div class="bCard${b.win ? ' paid' : ''}"><div><b>${esc(b.title)}</b><span class="dim">${esc(keyName(b.key))} · ${b.score.toLocaleString()}</span></div><span class="price">${moneyOf(b.dollars)}</span>${bills(5, '110px')}${b.win ? stampHtml(b) : ''}</div>${b.win ? `<div class="dim" style="margin-top:6px">${esc(shownName(b.win.who, b.win.name))} beat it with ${b.win.score.toLocaleString()}. Taking it off this list leaves the money in their wallet.</div>` : ''}<div style="display:flex;gap:10px;margin:8px 0 14px">${b.win ? '' : `<button class="line" data-cash="${b.id}" style="flex:1;margin:0">Change amount</button>`}<button class="line" data-off="${b.id}" style="flex:1;margin:0">Remove</button></div>`).join('')
-    : '<div class="dim">Pick one of your scores and put money on it. The first player to beat it wins the money. If you beat it yourself first, your new score is the one to beat.</div>';
+    : '<div class="dim">Pick a song and difficulty where you hold the crown and put money on it. The first player to beat it wins the money. If you beat it yourself first, your new score is the one to beat.</div>';
 }
 /** Asks for an amount. Gives it in dollars, or null. */
 async function askMoney(title, was) {
@@ -2348,6 +2342,8 @@ async function bountySave(what) {
   try { await what(await tree()); await bountiesRead(await tree()); $('bountyNote').textContent = ''; } catch (e) { $('bountyNote').textContent = 'Could not save: ' + e.message + '.'; }
   bountyBusy = false; bountyShow();
 }
+/** Whether Cobra holds the crown of a song's difficulty. Only those can have a bounty. */
+const bossLeads = (id, key) => (((leaders[id] || {})[key]) || {}).who === BOSS;
 /** Cobra's own kept run on a song and difficulty, as it is written, when it comes to at least [least]. */
 async function bountyGhost(t, id, key, least) {
   const path = ghostPath(id, me(), key), out = ghostOut[path], levels = t['songs/' + id + '/levels.json']; if (out && out.levels === levels && out.score >= least) return out;
@@ -2369,6 +2365,7 @@ async function bountyMake(song, key) {
   const dollars = await askMoney(song.title + ' · ' + keyName(key)); if (dollars == null) return;
   await bountySave(async t => {
     const levels = t['songs/' + song.id + '/levels.json']; if (!levels || levels !== song.levelsHash) throw new Error('this song is still being updated, try again in a moment');
+    await people(t); if (!bossLeads(song.id, key)) throw new Error('someone else has taken the crown on that one. Win it back first');
     const run = await bountyGhost(t, song.id, key, song.best[key].score);
     if (!run) throw new Error('there is no ghost of your best score on this one yet. Beat your own score once, then add it');
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -2398,19 +2395,27 @@ async function bountyClaim(id, c) {
   }
   throw new Error('the library is busy');
 }
-let bountyRun = null, lootNext = [];
+/** A score that beats an open bounty wins it, however it was played: in a 1v1, for a challenge, or without a connection. So nobody but Cobra leads
+ *  a song's difficulty while its bounty is open. [at]: when the score was set, since one from before the bounty is no win. */
+async function bountyCheck() {
+  if (boss()) return; const songs = await allSongs();
+  for (const b of bounties) { if (b.off || b.win || bountyOut[b.id]) continue;
+    const song = songs.find(x => x.id === b.song), best = song && (song.best || {})[b.key]; if (!best || !(best.at > b.at) || !(best.score > b.score) || !bountiesOf(song).includes(b)) continue;
+    bountyOut[b.id] = { who: me(), beat: b.score, score: best.score, at: best.at }; keep('bountyOut', bountyOut); }
+}
+let bountyRun = null, lootNext = []; const lootHad = new Set();
 /** Sends the wins that wait on this phone. Gives what became of each. */
 function bountyFlush() {
   return bountyRun || (bountyRun = (async () => { const out = {};
     for (const id of Object.keys(bountyOut)) try { const c = bountyOut[id]; if (c.who !== me()) continue; const how = await bountyClaim(id, c); out[id] = how; delete bountyOut[id]; keep('bountyOut', bountyOut);
-      if (how === 'won' && !c.shown) { try { await bountiesRead(await tree()); } catch (e) {} let b = bounties.find(b => b.id === id); if (b && !b.win) { b.win = { who: me(), name: localStorage.who, score: c.score, at: c.at }; keep('bounties', bounties); } if (b) lootNext.push(b); } } catch (e) {}
+      if (how === 'won' && !lootHad.has(id)) { lootHad.add(id); try { await bountiesRead(await tree()); } catch (e) {} let b = bounties.find(b => b.id === id); if (b && !b.win) { b.win = { who: me(), name: localStorage.who, score: c.score, at: c.at }; keep('bounties', bounties); } if (b) lootNext.push(b); } } catch (e) {}
     return out; })().finally(() => { bountyRun = null; }));
 }
 /** The score was beaten: first the library decides who was first, and then there is money. */
 async function bountyBeaten(p) {
   const b = p.prize, el = $('loot'); bountyOut[b.id] = { who: me(), beat: b.score, score: p.engine.score, stats: duelStats(p), at: Date.now() }; keep('bountyOut', bountyOut);
   el.innerHTML = '<div class="in"><h2>You beat it!</h2><div class="txt" style="margin-top:14px">Checking that you were first</div></div>'; el.classList.add('on'); let how = '';
-  const wait = (async () => { for (let k = 0; k < 3 && !how; k++) { how = (await bountyFlush())[b.id] || (lootNext.some(x => x.id === b.id) ? 'won' : ''); if (!how && k < 2) await new Promise(ok => setTimeout(ok, 1500)); } })(); await Promise.race([wait, new Promise(ok => setTimeout(ok, 20000))]);
+  const wait = (async () => { for (let k = 0; k < 3 && !how; k++) { how = (await bountyFlush())[b.id] || (lootHad.has(b.id) ? 'won' : ''); if (!how && k < 2) await new Promise(ok => setTimeout(ok, 1500)); } })(); await Promise.race([wait, new Promise(ok => setTimeout(ok, 20000))]);
   el.classList.remove('on'); el.innerHTML = ''; if (how === 'won') return lootShow();
   if (how) { try { await bountiesRead(await tree()); } catch (e) {} const w = (bounties.find(x => x.id === b.id) || {}).win; return askBox(w ? 'Someone was faster' : 'This bounty is over', w ? shownName(w.who, w.name) + ' beat this score before you did, so the bounty is theirs.' : 'It was taken back while you were playing.', 'OK'); }
   askBox('Waiting for a connection', 'You beat the score, but the library could not be reached. Your win is saved on this phone and is sent as soon as it can be. It is yours if nobody else is first.', 'OK');
@@ -2473,11 +2478,9 @@ async function startPlay(song, diff, plain) {
     let got = null; try { got = await Promise.race([bountyStart(prize), new Promise(ok => setTimeout(ok, 12000))]); } catch (e) {}
     if (!$('game').classList.contains('on')) return;
     if (got === 'over') prize = null; else if (got) { prize = got.b; ghost = { foe: { who: BOSS, name: shownName(BOSS) }, run: got.run }; }
-    else { shade('<h2>The bounty would not load</h2><div class="dim">Its ghost could not be fetched. Check your connection and try again.</div><button id="x">Try again</button><button class="line" id="y">Play without the bounty</button><button class="line" id="z">Back</button>');
+    else { shade('<h2>The bounty would not load</h2><div class="dim">Its ghost could not be fetched. Check your connection and try again.</div><button id="x">Try again</button><button class="line" id="y">Play without the ghost</button><button class="line" id="z">Back</button>');
       $('x').onclick = () => startPlay(song, diff); $('y').onclick = () => startPlay(song, diff, true); $('z').onclick = () => { shade(null); showSheet(song); }; return; }
   }
-  // A bounty song, still to be won or not: the ghost is always whoever is first, which is Cobra as long as nobody did better.
-  if (song.lesson == null && !duel && !chal && !plain && bountyFor(song, diff + (rate === 1 ? '' : '@1.5'))) try { const top = await Promise.race([ghostFirst(song, diff + (rate === 1 ? '' : '@1.5')), new Promise(ok => setTimeout(ok, 6000))]); if (top && !(prize && top.foe.who === BOSS)) ghost = top; } catch (e) {}
   if (rate !== 1 && !song.fast) {
     shade('<h2>Loading</h2><div class="dim">Speeding the song up</div>', true);
     await new Promise(ok => setTimeout(ok, 30));
@@ -2938,7 +2941,7 @@ async function record(p, cut) {
   const passed = others.filter(o => o.score < e.score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score);
   if (p.duel || p.prize && e.score > p.prize.score) {} else if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
   else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
-  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => ({ ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } })); } catch (err) {} sync(); }
+  if (isBest) { p.song.best = Object.assign({}, p.song.best, { [p.scoreKey]: { score: e.score, accuracy: e.accuracy, stars: e.stars, logged: true, at: Date.now() } }); const mine = p.song.best[p.scoreKey]; try { await patchSong(p.song.id, cur => ({ ...cur, best: { ...(cur.best || {}), [p.scoreKey]: mine } })); } catch (err) {} sync(); }
   return isBest;
 }
 // ---- After a song on your own: the score as a Profile Highlight, and as a challenge for another player.
@@ -6247,7 +6250,7 @@ $('proud').onclick = ev => { const b = ev.target.closest('button'); if (!b) retu
   if (b.dataset.drop != null) { proudKeep(proudPicks().filter((p, i) => i !== +b.dataset.drop)); showProud(); sync(); } else { proudSlot = +b.dataset.change; proudChoose(); } };
 // Picking one uses the main page, with only the songs this player has a score on.
 /** The scores of a song that can be picked just now: the best ones first by difficulty, without the one already chosen. */
-const proudKeys = x => { const o = picking && picking.other; return isAcc(x) ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && !(o && o.id === x.id && o.key === k) && !(picking && picking.bounty && bountiesOf(x).some(b => b.key === k))).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
+const proudKeys = x => { const o = picking && picking.other; return isAcc(x) ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && !(o && o.id === x.id && o.key === k) && !(picking && picking.bounty && (!bossLeads(x.id, k) || bountiesOf(x).some(b => b.key === k)))).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
 function proudChoose() { picking = { proud: true, slot: proudSlot, other: proudPicks()[1 - proudSlot] }; showHome(); }
 function proudSong(song) {
   const slot = picking.slot, cash = picking.bounty, keys = proudKeys(song); if (!keys.length) return;
