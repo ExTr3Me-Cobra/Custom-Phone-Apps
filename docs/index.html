@@ -665,7 +665,6 @@
   <label style="margin-top:18px">Tutorial</label>
   <button class="line" id="tutorial" style="margin-top:6px">Play the tutorial again</button>
   </div>
-  <div class="dim" style="margin-top:18px">The game keeps a diagnostic log (screens, buttons, touches and errors) in the private song library, so problems can be found and fixed.</div>
 </div>
 
 <div id="face" class="screen">
@@ -936,7 +935,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 267;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 268;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -7167,7 +7166,7 @@ addEventListener('pointerup', () => {
   Promise.resolve(ctx.resume()).catch(() => {}); setTimeout(deviceCheck, 600); setTimeout(deviceCheck, 2500);
 }, true);
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => { if (sessionStorage.tested && localStorage.testedAt) setTimeout(deviceCheck, 1500); });
-const tapLeave = () => { tapWhy = ''; tapStop(); test = null; tapTurn++; if (tapFirst) { tapFirst = false; sessionStorage.tested = '1'; const tour = tapTour; tapTour = false; if (tour) showLesson(0); else if (localStorage.tutorialDone) showHome(); else tutorialStart(); } else $('openSettings').onclick(); };
+const tapLeave = () => { tapWhy = ''; tapStop(); test = null; tapTurn++; if (tapFirst) { tapFirst = false; sessionStorage.tested = '1'; const tour = tapTour; tapTour = false; if (tour) { localStorage.syncV = '2'; showLesson(0); } else if (localStorage.tutorialDone) showHome(); else tutorialStart(); } else $('openSettings').onclick(); };
 $('tapTest').onclick = () => { tapFirst = tapTour = false; tapIntro(); }; $('tapAgain').onclick = clicksIntro;
 $('tapBack').onclick = () => { if (tapTour && !localStorage.tutorialDone) return; tapLeave(); }; $('tapDone').onclick = tapLeave;
 $('tapPad').onpointerdown = ev => {
@@ -7305,7 +7304,8 @@ canvas.addEventListener('pointerdown', dragLine); canvas.addEventListener('point
 $('moveLine').onclick = () => lineScreen();
 for (const b of document.querySelectorAll('#settings .fold')) { const id = b.dataset.fold, set = open => { b.classList.toggle('open', open); b.setAttribute('aria-expanded', open); };      // shut until they are wanted, and then as they were left
   set(!!stored('folds', {})[id]); b.onclick = () => { const open = !b.classList.contains('open'); keep('folds', { ...stored('folds', {}), [id]: open }); set(open); }; }
-$('lineDone').onclick = () => { if (lineTour === 1) return lineScreen(2); lining = false; $('lineDone').hidden = true; $('lineSet').hidden = true; if (lineTour) { lineTour = 0; firstTest() || showHome(); } else $('openSettings').onclick(); };
+$('lineDone').onclick = () => { if (lineTour === 1) return lineScreen(2); lining = false; $('lineDone').hidden = true; $('lineSet').hidden = true; if (lineTour) { lineTour = 0; retest = false; sessionStorage.tested = sessionStorage.askedOut = '1'; showHome(); }      // the tutorial began with the tap sync: it does not come again after it
+  else $('openSettings').onclick(); };
 
 // The edges of the screen: how far down the top band has to start (the notch or island and the clock), how much the
 // bar at the bottom takes, and how tall the screen really is. An iPhone app opened from the home screen often reports
@@ -7481,7 +7481,7 @@ for (const k of ['full', 'fastNo']) localStorage.removeItem(k);      // left by 
 // ---- Colors that Samsung's browser leaves alone. Its forced dark mode turns bright backgrounds and borders of a page dark, but not a picture (a canvas). So in that
 // browser alone, every element with a bright background or border gets a canvas behind its words, painted with the very colors its style asks for (cx: a canvas; px,
 // pxb, pxt, pxn: what is hidden of the element itself). It follows by itself: whatever changes on the page is looked at again before the next picture of the screen.
-const skin = { on: /SamsungBrowser/.test(navigator.userAgent), of: new WeakMap(), live: new Set(), ro: null, mo: null, timer: 0, pics: new Map(), drawn: new Map(), icons: new WeakMap(), again: () => {} };
+const skin = { on: /SamsungBrowser/.test(navigator.userAgent), of: new WeakMap(), live: new Set(), ro: null, mo: null, timer: 0, pics: new Map(), drawn: new Map(), icons: new WeakMap(), flames: new Set(), again: () => {} };
 const skinNot = 'canvas, svg, svg *, video, input, select, option, textarea, script, style, link, br, #autoReset, #autoReset *';
 const skinRgb = s => { const m = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(s || ''); return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : null; };
 const skinLit = (s, least) => { const c = skinRgb(s); return !!c && Math.max(c[0], c[1], c[2]) * c[3] >= least; };
@@ -7518,20 +7518,49 @@ function skinUrl(g, size, el) {
   return img.naturalWidth ? { img, size } : null;
 }
 /** Draws a picture into a box the way the page would. */
-function skinPic(x, img, how, w, h) { const a = img.naturalWidth, b = img.naturalHeight, k = how === 'cover' ? Math.max(w / a, h / b) : how === 'contain' ? Math.min(w / a, h / b) : how === 'auto' || how === 'none' ? 1 : 0, iw = k ? a * k : w, ih = k ? b * k : h; x.imageSmoothingQuality = 'high'; x.drawImage(img, (w - iw) / 2, (h - ih) / 2, iw, ih); }
+function skinPic(x, img, how, w, h) { const a = img.naturalWidth, b = img.naturalHeight, k = how === 'cover' ? Math.max(w / a, h / b) : how === 'contain' ? Math.min(w / a, h / b) : how === 'auto' || how === 'none' ? 1 : 0, iw = k ? a * k : w, ih = k ? b * k : h; x.imageSmoothingQuality = 'high'; x.drawImage(skinVec(img), (w - iw) / 2, (h - ih) / 2, iw, ih); }
+/** Every shape of an icon with its place and its colors, or null where it holds something that is not known here. Samsung's browser changes the colors in a picture made of shapes even while it is drawn on a canvas, so the shapes are drawn one by one. */
+function skinShapes(root, box) {
+  const out = [], base = root.getScreenCTM(); if (!base || Math.abs(base.a * base.d - base.b * base.c) < 1e-6) return null; const back = base.inverse();
+  const url = s => { const m = /^url\("?#([^")]+)"?\)/.exec(s); return m && (root.querySelector('#' + CSS.escape(m[1])) || $(m[1])); };
+  for (const e of root.querySelectorAll('*')) {
+    if (e.closest('.pxf, defs, symbol')) continue; const tag = e.localName; if (/^(g|title|desc|defs)$/.test(tag)) { if (getComputedStyle(e).maskImage !== 'none' && getComputedStyle(e).maskImage) return null; continue; } let path = '', from = e, m = back.multiply(e.getScreenCTM()); const f = getComputedStyle(e); if (f.clipPath !== 'none') return null; if (f.visibility === 'hidden' && !root.classList.contains('pxs') || f.display === 'none') continue;
+    if (tag === 'use') { from = $((e.getAttribute('href') || '').slice(1)); if (!from || from.localName !== 'path') return null; }
+    const v = n => from[n].baseVal.value, arc = (cx, cy, rx, ry) => `M${cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0z`;
+    if (from.localName === 'path') path = from.getAttribute('d'); else if (tag === 'circle') path = arc(v('cx'), v('cy'), v('r'), v('r')); else if (tag === 'ellipse') path = arc(v('cx'), v('cy'), v('rx'), v('ry')); else if (tag === 'line') path = `M${v('x1')} ${v('y1')}L${v('x2')} ${v('y2')}`;
+    else if (tag === 'polyline' || tag === 'polygon') path = 'M' + e.getAttribute('points') + (tag === 'polygon' ? 'z' : ''); else if (tag !== 'rect') return null;
+    let clear = 1; for (let q = e; q !== root; q = q.parentElement) clear *= +getComputedStyle(q).opacity;
+    const ink = (s, more) => { if (s === 'none') return null; const g = url(s); if (!g) return skinRgb(s) ? [s, +more] : null; if (g.localName !== 'linearGradient') return null; const b = e.getBBox(), at = n => g[n].baseVal.valueInSpecifiedUnits / (g[n].baseVal.unitType === 2 ? 100 : 1); return [{ line: [b.x + at('x1') * b.width, b.y + at('y1') * b.height, b.x + at('x2') * b.width, b.y + at('y2') * b.height], stops: [...g.querySelectorAll('stop')].map(t => [t.offset.baseVal, getComputedStyle(t).stopColor]) }, +more]; };
+    out.push({ m: [m.a, m.b, m.c, m.d, m.e, m.f].map(n => +n.toFixed(4)), path, rect: tag === 'rect' ? [v('x'), v('y'), v('width'), v('height'), Math.max(v('rx'), v('ry'))] : 0, clear, fill: ink(f.fill, f.fillOpacity), even: f.fillRule === 'evenodd' || from.getAttribute('fill-rule') === 'evenodd', stroke: parseFloat(f.strokeWidth) ? ink(f.stroke, f.strokeOpacity) : null, wide: parseFloat(f.strokeWidth), cap: f.strokeLinecap, join: f.strokeLinejoin, dash: f.strokeDasharray === 'none' ? [] : f.strokeDasharray.split(/[ ,]+/).map(parseFloat), off: parseFloat(f.strokeDashoffset) || 0 });
+  }
+  return out;
+}
+function skinDraw(x, list, kx, ky, box) {
+  const color = ([c, a]) => { if (typeof c === 'string') return c; const g = x.createLinearGradient(...c.line); for (const [at, col] of c.stops) g.addColorStop(at, col); return g; };
+  for (const o of list) {
+    x.setTransform(kx, 0, 0, ky, -box.x * kx, -box.y * ky); x.transform(...o.m); let p; if (o.rect) { p = new Path2D(); p.roundRect(...o.rect); } else p = new Path2D(o.path);
+    if (o.fill) { x.globalAlpha = o.clear * o.fill[1]; x.fillStyle = color(o.fill); x.fill(p, o.even ? 'evenodd' : 'nonzero'); }
+    if (o.stroke) { x.globalAlpha = o.clear * o.stroke[1]; x.strokeStyle = color(o.stroke); x.lineWidth = o.wide; x.lineCap = o.cap; x.lineJoin = /^(round|bevel)$/.test(o.join) ? o.join : 'miter'; x.miterLimit = 4; x.setLineDash(o.dash); x.lineDashOffset = o.off; x.stroke(p); }
+  }
+  x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1;
+}
+/** A picture that is made of shapes (a face nobody chose, a bot, the crown), drawn the same way. Gives the picture itself for every other kind. */
+function skinVec(img) {
+  const at = img.currentSrc || img.src; if (!at.startsWith('data:image/svg+xml')) return img; let c = skin.drawn.get(at); if (c) return c;
+  const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:-9999px;top:0;width:256px'; d.innerHTML = decodeURIComponent(at.slice(at.indexOf(',') + 1)); const el = d.firstElementChild; document.body.appendChild(d);
+  try { const box = el.viewBox.baseVal; el.setAttribute('width', 256); el.setAttribute('height', 256 * box.height / box.width); const list = skinShapes(el, box); if (list) { c = document.createElement('canvas'); c.width = 256; c.height = Math.round(256 * box.height / box.width); skinDraw(c.getContext('2d'), list, c.width / box.width, c.height / box.height, box); } } finally { d.remove(); }
+  skin.drawn.set(at, c || img); return c || img;
+}
 /** An icon: painted once as a picture, which then lies in the icon itself, in place of its lines. */
 function skinIcon(el) {
   const had = skin.icons.get(el), mine = el.querySelector('.pxf'); if (mine && (!had || had.f !== mine)) mine.remove(); el.classList.remove('pxs'); const box = el.viewBox && el.viewBox.baseVal; if (!box || !box.width) return;
-  const r = el.getBoundingClientRect(); if (!r.width || !r.height) { if (had) el.classList.add('pxs'); return; } if (el.querySelector('foreignObject:not(.pxf), animate, animateTransform') || el.getAnimations({ subtree: true }).length) { if (had) { had.f.remove(); skin.icons.delete(el); } return; }
-  const copy = el.cloneNode(true), from = [el, ...el.querySelectorAll('*')].filter(e => !e.closest('.pxf')); for (const f of copy.querySelectorAll('.pxf')) f.remove(); const to = [copy, ...copy.querySelectorAll('*')];
-  from.forEach((e, i) => { const f = getComputedStyle(e), t = to[i]; if (!t) return; t.removeAttribute('class'); t.setAttribute('style', ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-dasharray', 'fill-rule', 'color', 'font-family', 'font-weight', 'font-size', 'text-anchor', 'letter-spacing', 'stop-color', 'stop-opacity', 'fill-opacity', 'stroke-opacity', 'display', ...(e === el ? [] : ['opacity', 'transform', 'transform-origin', 'transform-box'])].map(k => k + ':' + f.getPropertyValue(k)).join(';').replace(/"/g, "'")); });
-  for (const u of copy.querySelectorAll('use')) { const id = (u.getAttribute('href') || '').slice(1); if (id && !copy.querySelector('#' + id) && $(id)) copy.prepend($(id).cloneNode(true)); }
-  copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); const d = Math.min(3, devicePixelRatio || 1), k = Math.max(d * Math.max(el.clientWidth || r.width, 1) / box.width, Math.sqrt(20000 / (box.width * box.height))), cw = Math.min(2048, Math.round(box.width * k)), ch = Math.min(2048, Math.round(box.height * k)); copy.setAttribute('width', cw); copy.setAttribute('height', ch);
-  const text = new XMLSerializer().serializeToString(copy); if (had && had.text === text && had.f.parentNode === el) { if (had.ready) el.classList.add('pxs'); return; }
+  const r = el.getBoundingClientRect(); if (!r.width || !r.height) { if (had) el.classList.add('pxs'); return; } if (el.querySelector('foreignObject:not(.pxf), animate, animateTransform') ) { if (had) { had.f.remove(); skin.icons.delete(el); } return; }
+  let moves = false; for (const a of el.getAnimations({ subtree: true })) { if (a.effect.getComputedTiming().endTime === Infinity) { if (a.effect.target !== el) moves = true; } else if (a.playState === 'running') a.finished.then(() => skin.again(el)).catch(() => {}); } if (moves) skin.flames.add(el); else skin.flames.delete(el);
+  const d = Math.min(3, devicePixelRatio || 1), k = Math.max(d * Math.max(el.clientWidth || r.width, 1) / box.width, Math.sqrt(20000 / (box.width * box.height))), cw = Math.min(2048, Math.round(box.width * k)), ch = Math.min(2048, Math.round(box.height * k));
+  const list = skinShapes(el, box); if (!list) { if (had) { had.f.remove(); skin.icons.delete(el); } return; } const text = cw + ' ' + ch + JSON.stringify(list); if (had && had.text === text && had.f.parentNode === el) { el.classList.add('pxs'); return; }
   let f = had && had.f; if (!f) { f = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject'); f.setAttribute('class', 'pxf'); f.appendChild(document.createElement('canvas')); }
-  const o = { f, text, ready: false }; skin.icons.set(el, o); for (const [n, v] of [['x', box.x], ['y', box.y], ['width', box.width], ['height', box.height]]) f.setAttribute(n, v);
-  const show = img => { if (skin.icons.get(el) !== o || !el.isConnected) return; const c = f.firstChild; c.width = cw; c.height = ch; c.style.cssText = `width:${box.width}px;height:${box.height}px`; c.getContext('2d').drawImage(img, 0, 0, cw, ch); if (f.parentNode !== el) el.appendChild(f); o.ready = true; el.classList.add('pxs'); };
-  let img = skin.drawn.get(text); if (!img) { img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text); if (skin.drawn.size > 400) skin.drawn.clear(); skin.drawn.set(text, img); } if (img.complete && img.naturalWidth) show(img); else img.addEventListener('load', () => show(img), { once: true });
+  skin.icons.set(el, { f, text }); for (const [n, v] of [['x', box.x], ['y', box.y], ['width', box.width], ['height', box.height]]) f.setAttribute(n, v);
+  const c = f.firstChild; c.width = cw; c.height = ch; c.style.cssText = `width:${box.width}px;height:${box.height}px`; skinDraw(c.getContext('2d'), list, cw / box.width, ch / box.height, box); if (f.parentNode !== el) el.appendChild(f); el.classList.add('pxs');
 }
 /** Words whose color would be changed: dark ones, and those with a real color. White and gray ones stay as they are. */
 const skinHue = c => !!c && c[3] >= 0.05 && (Math.max(c[0], c[1], c[2]) < 140 || Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) >= 40);
@@ -7560,7 +7589,7 @@ function skinOff(el) { const o = skin.of.get(el); if (o) { o.c.remove(); skin.ro
 function skinLook(roots) {
   const all = new Set(); for (const r of roots) { if (!r.isConnected || !r.matches) continue; if (!r.matches(skinNot) && r !== document.body) all.add(r); for (const el of r.querySelectorAll('*')) if (!el.matches(skinNot)) all.add(el); }
   for (const r of roots) if (r.isConnected && r.querySelectorAll) for (const c of r.querySelectorAll('canvas.cx')) if (!c.classList.contains('page') && ((c.classList.contains('ring') ? [...c.parentNode.children].map(e => skin.of.get(e)).find(o => o && o.c === c) : skin.of.get(c.parentNode)) || {}).c !== c) c.remove();      // (a copy of an element brings a copy of its canvas)
-  for (const el of all) if (el.classList.contains('px') || el.classList.contains('pxb') || el.classList.contains('pxg')) el.classList.remove('px', 'pxb', 'pxg');
+  for (const el of all) if (el.classList.contains('px') || el.classList.contains('pxb') || el.classList.contains('pxg')) el.classList.remove('px', 'pxb', 'pxg', 'pxo');
   const got = [], todo = []; for (const el of all) got.push([el, skinRead(el)]);
   for (const [el, v] of got) {
     if (v && v.fade) el.classList.add('pxn'); if (!v || v.none || (v.rolls && el.scrollHeight > el.clientHeight + 1)) { if ((skin.of.has(el) && !skin.of.get(el).v.ink) || (el.classList.contains('pxp') && !skin.of.has(el))) skinOff(el); continue; }
@@ -7575,13 +7604,13 @@ function skinLook(roots) {
       if (v.still && !v.ring) { if (!el.classList.contains('pxp') && [...el.querySelectorAll('*')].some(k => k.offsetParent && !el.contains(k.offsetParent) && getComputedStyle(k).position === 'absolute')) return; el.classList.add('pxp'); }
       o = { c: document.createElement('canvas'), said: [] }; o.c.className = 'cx'; o.c.setAttribute('aria-hidden', 'true'); skin.of.set(el, o); skin.ro.observe(el);
     }
-    if (v.ring) { let to = el; if (v.pic) while (to.previousElementSibling && !to.previousElementSibling.matches('canvas') && getComputedStyle(to.previousElementSibling).position === 'absolute') to = to.previousElementSibling; if (v.pic ? o.c.nextSibling !== to && !(o.c.parentNode === el.parentNode && o.c.compareDocumentPosition(el) & 4) : o.c.previousSibling !== el) { if (v.pic) to.before(o.c); else el.after(o.c); } o.c.classList.add('ring'); el.classList.toggle('pxg', !!v.pic); } else if (o.c.parentNode !== el) el.appendChild(o.c); o.v = v; el.classList.toggle('px', v.back); el.classList.toggle('pxi', !!v.ink); el.classList.toggle('pxb', v.rim); el.classList.toggle('pxo', v.rim && v.shut); el.classList.toggle('pxw', v.words);
+    if (v.ring) { let to = el; if (v.pic) while (to.previousElementSibling && !to.previousElementSibling.matches('canvas') && getComputedStyle(to.previousElementSibling).position === 'absolute') to = to.previousElementSibling; if (v.pic ? o.c.nextSibling !== to && !(o.c.parentNode === el.parentNode && o.c.compareDocumentPosition(el) & 4) : o.c.previousSibling !== el) { if (v.pic) to.before(o.c); else el.after(o.c); } o.c.classList.add('ring'); el.classList.toggle('pxg', !!v.pic); } else if (o.c.parentNode !== el) el.appendChild(o.c); o.v = v; el.classList.toggle('px', v.back); el.classList.toggle('pxi', !!v.ink); el.classList.toggle('pxb', v.rim); el.classList.toggle('pxo', v.rim && (v.shut || v.rolls)); el.classList.toggle('pxw', v.words);
     if (v.moves || v.pulse) skin.live.add(el); else skin.live.delete(el); todo.push(el);
   }
   const size = todo.map(el => [el.offsetWidth, el.offsetHeight, el.offsetLeft, el.offsetTop]), words = todo.map((el, i) => { const { v } = skin.of.get(el); return size[i][0] && !v.ring && !v.dim ? skinRows(el, !!v.words) : null; });      // everything is measured before anything is painted
   todo.forEach((el, i) => skinPaint(el, false, size[i], words[i]));
   const icons = new Set(); for (const r of roots) if (r.isConnected && r.querySelectorAll) { if (r.closest('svg')) icons.add(r.closest('svg')); for (const e of r.querySelectorAll('svg')) icons.add(e); } for (const e of icons) if (!e.closest('#autoReset') && !e.querySelector('symbol')) skinIcon(e);
-  if (skin.live.size && !skin.timer) skin.timer = setInterval(() => { for (const el of [...skin.live]) { if (!el.isConnected) skin.live.delete(el); else if (!document.hidden) skinPaint(el, true); } if (!skin.live.size) { clearInterval(skin.timer); skin.timer = 0; } }, 33);
+  if ((skin.live.size || skin.flames.size) && !skin.timer) skin.timer = setInterval(() => { for (const el of [...skin.live]) { if (!el.isConnected) skin.live.delete(el); else if (!document.hidden) skinPaint(el, true); } for (const el of [...skin.flames]) { if (!el.isConnected) skin.flames.delete(el); else if (!document.hidden && !(play && !play.over)) skinIcon(el); } skin.mo.takeRecords(); if (!skin.live.size && !skin.flames.size) { clearInterval(skin.timer); skin.timer = 0; } }, 33);
 }
 function skinPaint(el, again, size, words) {
   const o = skin.of.get(el); if (!o) return; const v = o.v, [w, h, left, top] = size || [el.offsetWidth, el.offsetHeight, el.offsetLeft, el.offsetTop], c = o.c; if (!w || !h) return;
@@ -7601,9 +7630,9 @@ function skinPaint(el, again, size, words) {
   if (v.pic) { x.save(); x.beginPath(); inner(); x.clip(); x.translate(bl, bt); x.globalAlpha = v.clear; if (v.tint !== 'none') x.filter = v.tint; skinPic(x, el, v.fit, w - bl - br, h - bt - bb); x.restore(); }
   if (v.back) { x.save(); box(); x.clip(); fill(); x.restore(); }
   if (v.rim) {
-    const same = v.edge.every(e => e[0] === v.edge[0][0] && e[1] === v.edge[0][1]);
+    const real = v.edge.filter(e => e[0]), same = real.every(e => e[1] === real[0][1]);
     if (v.edge[0][2] === 'dashed') { x.strokeStyle = v.edge[0][1]; x.lineWidth = bt; x.setLineDash([bt * 3, bt * 3]); x.beginPath(); x.roundRect(bt / 2, bt / 2, w - bt, h - bt, r.map(n => Math.max(0, n - bt / 2))); x.stroke(); x.setLineDash([]); }
-    else if (same) { box(); inner(); x.fillStyle = v.edge[0][1]; x.fill('evenodd'); }
+    else if (same) { box(); inner(); x.fillStyle = real[0][1]; x.fill('evenodd'); }
     else [[0, 0, w, 0, w - br, bt, bl, bt], [w, 0, w, h, w - br, h - bb, w - br, bt], [w, h, 0, h, bl, h - bb, w - br, h - bb], [0, h, 0, 0, bl, bt, bl, h - bb]].forEach((p, i) => { if (!v.edge[i][0]) return; x.save(); x.beginPath(); x.moveTo(p[0], p[1]); for (let n = 2; n < 8; n += 2) x.lineTo(p[n], p[n + 1]); x.closePath(); x.clip(); box(); inner(); x.fillStyle = v.edge[i][1]; x.fill('evenodd'); x.restore(); });
   }
   if (!v.ring && !v.dim) { if (!again || !o.lines) o.lines = skinWords(o, words || skinRows(el, false)); skinSay(x, o.lines); }
@@ -7635,7 +7664,7 @@ function skinStart() {
   const stop = e => { try { skin.mo.disconnect(); skin.ro.disconnect(); clearInterval(skin.timer); for (const c of document.querySelectorAll('canvas.cx, .pxf')) c.remove(); for (const k of ['pxz', 'pxi', 'pxg', 'pxs', 'px', 'pxb', 'pxt', 'pxo', 'pxw', 'pxn', 'pxp']) for (const el of document.querySelectorAll('.' + k)) el.classList.remove(k); } catch (e2) {} skin.on = false; diag('error', 'paint: ' + (e && e.stack || e)); };      // never in the way: at the first trouble the page is as it was
   const look = () => { const c = document.createElement('canvas'); c.className = 'cx page'; c.setAttribute('aria-hidden', 'true'); c.width = innerWidth; c.height = innerHeight; const x = c.getContext('2d'); x.fillStyle = '#0a0f0c'; x.fillRect(0, 0, c.width, c.height); document.body.appendChild(c); document.body.classList.add('pxz'); }; skin.again = el => safe(() => { if (el.isConnected) skinLook([el.parentElement && el.parentElement !== document.body && el.tagName === 'IMG' ? el.parentElement : el]); });      // (the page behind everything is painted once)
   const safe = go => { if (!skin.on) return; try { go(); } catch (e) { return stop(e); } skin.mo.takeRecords(); };
-  skin.ro = new ResizeObserver(list => safe(() => { for (const { target } of list) skinPaint(target); }));
+  skin.ro = new ResizeObserver(list => safe(() => { const over = []; for (const { target } of list) { const o = skin.of.get(target); if (o && o.v.rolls && target.scrollHeight > target.clientHeight + 1) over.push(target); else skinPaint(target); } if (over.length) skinLook(over); }));      // (one that has to scroll now is left to the page)
   skin.mo = new MutationObserver(list => safe(() => {
     const roots = new Set(), said = new Set(), host = n => { let el = n && n.nodeType === 1 ? n : n && n.parentElement; const first = el; while (el && el !== document.body && !(q => q && !q.v.ring && !q.v.dim)(skin.of.get(el))) el = el.parentElement; if (el && skin.of.has(el)) said.add(el); else if (first && first !== document.body && !(play && !play.over && first.closest('#game'))) roots.add(first); };
     for (const m of list) {
