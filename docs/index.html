@@ -964,7 +964,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 318;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 319;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2332,7 +2332,7 @@ class Engine {
 }
 
 // ---------------------------------------------------------------- one play of a song
-const FIRST_TILE_MS = 2000, LEAD_MS = 1200, COUNT_MS = 3000;
+const FIRST_TILE_MS = 2000, LEAD_MS = 1200, COUNT_MS = 3000, QUICK_OLD = 60000;      // QUICK_OLD: how old a look at the library may be when Auto reset starts the same run again
 let ctx = null;          // the sound output, made on the first tap (phones only allow sound after a touch)
 let play = null;
 const canvas = $('c'); let g = canvas.getContext('2d');      // (while a picture is drawn beside the page, g is another one: see side)
@@ -2416,15 +2416,15 @@ function ghostAbove(song, key) {
   return all.filter(o => o.who !== me() && o.score > mine).sort((a, b) => a.score - b.score)[0] || null;
 }
 /** Nobody is above: this player's own best run is the ghost, from this phone or from the library, whichever is better. */
-async function ghostMine(song, key) {
+async function ghostMine(song, key, old = 0) {
   const path = ghostPath(song.id, me(), key), foe = { who: me(), name: 'Your best' }, fit = r => r && r.levels === song.levelsHash ? r : null, out = ghostOut[path] ? fit(ghostOf(ghostOut[path])) : null; let far = null;
-  try { const t = await tree(); if (t[path]) far = fit(await ghostRead(t[path], path)); } catch (e) { if (!out) throw e; }
+  try { const t = await tree(old); if (t[path]) far = fit(await ghostRead(t[path], path)); } catch (e) { if (!out) throw e; }
   const run = !out || (far && far.score > out.score) ? far : out; return run ? { foe, run, own: true } : null;
 }
 /** The run to play against: that player's kept run, or this player's own when no one is above (null when there is none of either), { foe } alone when there is no run of theirs that is still ahead. */
-async function ghostFor(song, key) {
-  if (isAcc(song)) return null; const foe = ghostAbove(song, key); if (!foe) return ghostMine(song, key);
-  const path = ghostPath(song.id, foe.who, key), t = await tree(), own = ((song.best || {})[key] || {}).score || 0;
+async function ghostFor(song, key, old = 0) {
+  if (isAcc(song)) return null; const foe = ghostAbove(song, key); if (!foe) return ghostMine(song, key, old);
+  const path = ghostPath(song.id, foe.who, key), t = await tree(old), own = ((song.best || {})[key] || {}).score || 0;
   const run = t[path] ? await ghostRead(t[path], path) : null;
   return run && run.levels === t['songs/' + song.id + '/levels.json'] && run.levels === song.levelsHash && run.score > own ? { foe, run } : { foe };
 }
@@ -2864,7 +2864,7 @@ function autoStep(p, now) {
   if (!p.autoLost && sumFor !== p && performance.now() >= (p.autoRest || 0) && (p.autoSlips !== slips || now >= (p.autoAt || 0))) { if (p.autoFirst == null) p.autoFirst = !e.resolved; if (autoAsk(p, now, goal.score)) { p.autoSlips = slips; p.autoAt = now + 1000 * p.rate; } }
   if (!p.autoLost || !e.resolved || e.finished) return false;
   p.over = true; stopSound(); diag('run', 'auto reset at ' + e.score + ' of ' + goal.score + ', at most ' + p.autoCan + ' was left, tile ' + e.resolved + ' of ' + e.real + ', ' + e.great + ' great ' + e.good + ' good ' + e.misses + ' missed, gold ' + e.goldState); setTimeout(diagTail, 60);
-  shade(`<h2>${p.challenge ? 'Challenge' : p.from ? 'Bounty' : 'Ghost'} out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
+  shade(`<h2>${p.challenge ? 'Challenge' : p.from ? 'Bounty' : 'Ghost'} out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p, true); }, 450); return true;
 }
 /** The second row of the main page: the way to the bounties. */
 function bountyBar() { const b = $('openBounty'), n = TOKEN(22) + `<span>${tokensNow().toLocaleString()}</span>`; for (const id of ['tokenN', 'bountiesTok']) if ($(id).dataset.n !== String(tokensNow())) { $(id).dataset.n = tokensNow(); $(id).innerHTML = n; } $('homeBar').style.display = bountiesOn() ? '' : 'none'; const cash = me() && me() !== BOSS ? walletOf(me()) : 0, w = $('walletN'); w.style.display = cash > 0 ? '' : 'none'; if (w.dataset.n !== String(cash)) { w.dataset.n = cash; w.innerHTML = WALLET(23) + `<span>${moneyOf(cash)}</span>`; } if (bountiesOn() && !b.querySelector('span')) b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10.500" fill="#ffd23c" stroke="#a87608" stroke-width="1.500"/><path d="M15.500 8.500c-.6-1.200-1.800-1.800-3.500-1.800-2 0-3.300.9-3.300 2.500 0 3.600 6.900 1.700 6.900 5.300 0 1.700-1.400 2.700-3.600 2.700-1.900 0-3.200-.7-3.800-2.100M12 4.800v14.400" fill="none" stroke="#6b4700" stroke-width="1.900" stroke-linecap="round"/></svg><span>Bounty</span>' + bills(7, '90px'); }
@@ -3119,8 +3119,8 @@ function showFrame(p, now) {
   if (can) $('go').onclick = () => { prefs.fast = FAST_KEY.test(b.key); bountyNext = b.id; startPlay(p.song, p.diff); }; $('again').onclick = () => showRun(b); $('quit').onclick = quit; return false;
 }
 /** Right before a run at a bounty: is it still to be won, and what is the run to beat? 'over' when it is not. */
-async function bountyStart(b) {
-  const t = await tree(), at = 'bounties/' + b.id + '/'; if (!t[at + 'bounty.json'] || t[at + 'won.json']) { await bountiesRead(t); return 'over'; }
+async function bountyStart(b, old = 0) {
+  const t = await tree(old), at = 'bounties/' + b.id + '/'; if (!t[at + 'bounty.json'] || t[at + 'won.json']) { await bountiesRead(t); return 'over'; }
   await bountiesRead(t); const now = bounties.find(x => x.id === b.id); if (!now || now.off || now.win) return 'over'; const run = t[at + 'run.json'] && await ghostRead(t[at + 'run.json'], at + 'run.json'); return run ? { b: { ...now, score: run.score }, run } : null;
 }
 /** Tells the library of a win. Gives 'won', 'late' when somebody was first, or 'gone'. It is never written over another's. */
@@ -3198,14 +3198,14 @@ function raisedShow(p) {
 function lootSound() { try { for (let k = 0; k < 14; k++) { const t = ctx.currentTime + 0.05 + k * 0.085 + (k > 11 ? 0.15 : 0), o = ctx.createOscillator(), v = ctx.createGain(); o.type = 'triangle'; o.frequency.value = [1318, 1568, 1976, 2637][k % 4] * (k > 11 ? 1.5 : 1); v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.09, t + 0.008); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(v); v.connect(ctx.destination); o.start(t); o.stop(t + 0.4); } } catch (e) {} }
 let playTurn = 0, sounding = [];      // playTurn: goes up with every start, so that a start overtaken by a newer one gives up; sounding: what begin() set going last
 async function startPlay(song, diff, plain, watch) {
-  const turn = ++playTurn, late = () => !duel && turn !== playTurn; hush(); if (!queue.length) queueNotes = [];
+  const quick = quickNext; quickNext = false; const turn = ++playTurn, late = () => !duel && turn !== playTurn; hush(); if (!queue.length) queueNotes = [];
   const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 has the speed its invite says
   const chal = song.lesson == null && !duel ? chalNext : null; chalNext = null;      // a Player Challenge: against the run that was sent, at its speed
   const from = watch ? watch.b.id : song.lesson == null && !duel && !chal ? bountyNext : null; bountyNext = null;      // started from the page of a bounty: that is where it ends, too
-  matchLoads = !!duel; show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true);
+  matchLoads = !!duel; show('game'); if (!quick) shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true);
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-  if (!(await soundReady(() => late() || duel && duel.off))) return;
+  if (!(quick && ctx.state === 'running' && !document.hidden) && !(await soundReady(() => late() || duel && duel.off))) return;      // (it was playing a moment ago)
   if (duel && duel.off) return;
   let buffer, away = false, left = false;
   try {
@@ -3238,10 +3238,10 @@ async function startPlay(song, diff, plain, watch) {
   if (mode === 'climb') { rate = 1; diff = 'NORMAL'; }
   let ghost = null;      // no answer within a few seconds, or no connection: the song is played without
   if (chal) ghost = { foe: { who: chal.c.from, name: chalName(chal.c) }, run: chal.run };
-  else if (song.lesson == null && !duel && !watch && ghostOn()) try { ghost = await Promise.race([ghostFor(song, keyOf(diff, mode, rate !== 1)), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
+  else if (song.lesson == null && !duel && !watch && ghostOn()) try { ghost = await Promise.race([ghostFor(song, keyOf(diff, mode, rate !== 1), quick ? QUICK_OLD : 0), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
   let prize = song.lesson == null && !duel && !chal && !plain && from && !watch && !boss() ? bountyFor(song, diff + (rate === 1 ? '' : '@1.5')) : null; if (prize && prize.win) prize = null;
   if (prize) {      // a run at a bounty: always against its ghost, whatever the ghost button says
-    let got = null; try { got = await Promise.race([bountyStart(prize), new Promise(ok => setTimeout(ok, 12000))]); } catch (e) {}
+    let got = null; try { got = await Promise.race([bountyStart(prize, quick ? QUICK_OLD : 0), new Promise(ok => setTimeout(ok, 12000))]); } catch (e) {}
     if (!$('game').classList.contains('on')) return;
     if (got === 'over') { const w = (bounties.find(x => x.id === prize.id) || {}).win; shade(`<h2>This bounty is over</h2><div class="dim">${w ? esc(shownName(w.who, w.name)) + ' beat the score first.' : 'It was taken back.'}</div><button id="x">Back to bounties</button>`); $('x').onclick = () => { shade(null); showBounties(); }; return; }
     if (got) { prize = got.b; ghost = { foe: { who: BOSS, name: shownName(BOSS) }, run: got.run }; }
@@ -3285,7 +3285,7 @@ async function startPlay(song, diff, plain, watch) {
   if (duel && duel.party) { play.duel = duel; duelLoading = null; if (!(await partyLineUp(play, notes, spot))) return; }
   else if (duel) { play.duel = duel; if (duel.battle && duel.live && ts.length) { const [mine, theirs] = battleDeal(play, spot, duel.arms, duel.count); play.engine.strikes = mine; if (duel.host) duel.deal = theirs; } if (duel.bot) botJoin(play, duel, notes); duelLoading = null; if (!(await duelLineUp(play))) return; }      // both phones start the song together
   shade(null); resize(); settleBars(play); if (watch) showReady(play); if (chal && !chalShut(chal.c)) localStorage.chalOn = chal.c.dir;
-  begin(0);
+  play.quick = quick; begin(0);
   nextFrame();
 }
 // ---------------------------------------------------------------- the phone's motion sensor (for the gold bar)
@@ -3442,7 +3442,7 @@ function begin(fromMs, join) {
   const vol = ctx.createGain(), dull = ctx.createBiquadFilter(); dull.type = 'lowpass'; dull.frequency.value = 20000; dull.Q.value = 0.5;
   vol.gain.value = p.song.vol || 1; src.connect(dull); dull.connect(vol); const hush = ctx.createGain(); vol.connect(hush); hush.connect(ctx.destination); p.vol = vol; p.dull = dull; p.hush = hush; if (ringing && ringing.p === p) hush.gain.value = 0;
   p.counting = fromMs <= 0 && join == null;            // a fresh start gets the count; carrying on after a pause only a short run-up
-  const at = join != null ? Math.max(join, ctx.currentTime + 0.05) : ctx.currentTime + (p.counting ? COUNT_MS : LEAD_MS) / 1000, from = join != null ? at - join : Math.max(0, fromMs) / 1000 / p.rate;
+  const at = join != null ? Math.max(join, ctx.currentTime + 0.05) : ctx.currentTime + (p.counting && !p.quick ? COUNT_MS : LEAD_MS) / 1000, from = join != null ? at - join : Math.max(0, fromMs) / 1000 / p.rate;
   for (const o of sounding) try { o.onended = null; o.stop(); } catch (e) {}      // never two songs at once
   src.start(at, from);
   p.source = src; p.startAt = at - from; p.soundAt = at; p.readFrom = performance.now() + 500; p.movedAt = 0;
@@ -3651,9 +3651,11 @@ addEventListener('resize', fitSlots);
 function roomSlots(r) { slots.show(r.started ? null : $('room'), slots.FUN, 0); }
 
 /** The same song once more, against the same challenge if it was one. */
-async function replay(p) {
-  let song = p.song; if (!p.duel && song.lesson == null) { try { song = (await allSongs()).find(x => x.id === song.id) || song; } catch (e) {} if (play !== p) return; }      // it may have got new tiles since
-  if (!p.duel && !p.challenge && !p.from && p.song.lesson == null) songMode = { id: p.song.id, mode: p.mode || '' }; chalNext = p.challenge || null; bountyNext = p.from || null; startPlay(song, p.diff);
+let quickNext = false;      // the next start comes from Auto reset: the same run straight away, without the long count
+async function replay(p, quick) {
+  let song = p.song; if (!p.duel && song.lesson == null) { try { song = (await allSongs()).find(x => x.id === song.id) || song; } catch (e) {} if (play !== p) return;      // it may have got new tiles since
+    if (song !== p.song && song.levels) for (const k of ['decoded', 'fast', 'vol', 'mixV', 'low']) if (p.song[k] != null && song[k] == null) song[k] = p.song[k]; }      // its sound is the same: not unpacked, measured or sped up once more
+  if (!p.duel && !p.challenge && !p.from && p.song.lesson == null) songMode = { id: p.song.id, mode: p.mode || '' }; chalNext = p.challenge || null; bountyNext = p.from || null; quickNext = !!quick; startPlay(song, p.diff);
 }
 /** Speed Climb is made to kill: alone, the score is saved wherever the run ends (p.diedAt, in % of the song), and a run that got to CLIMB_FAR counts like a finished one in everything it can earn. p.short: it did not get there. */
 const CLIMB_FAR = 60, soloClimb = p => p.mode === 'climb' && !p.duel;
@@ -3677,7 +3679,7 @@ function runFailed() {
     <g transform="rotate(-7 50 88) translate(-3 0)"><path d="M50 88C20 64 4 46 4 28 4 13 15 4 27 4c9 0 17 5 23 14l-8 14 12 12-10 14 9 12z" fill="#ff4d4d"/></g>
     <g transform="rotate(7 50 88) translate(3 0)"><path d="M50 18c6-9 14-14 23-14 12 0 23 9 23 24 0 18-16 36-46 60l3-18-9-12 10-14-12-12z" fill="#d93636"/></g></svg>`;
   // With Auto reset on it goes again by itself, unless nobody was playing: a phone left lying there would go on for ever.
-  if (autoGoal(p) && autoReset(p) && e.perfect + e.great + e.good + e.wrongTaps > 0) { diag('run', 'auto reset, died at ' + e.score); setTimeout(diagTail, 60); shade(`${broken}<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return; }
+  if (autoGoal(p) && autoReset(p) && e.perfect + e.great + e.good + e.wrongTaps > 0) { diag('run', 'auto reset, died at ' + e.score); setTimeout(diagTail, 60); shade(`${broken}<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p, true); }, 700); return; }
   shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>
     <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : p.ghost.own ? '. Your best run still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}</div>
     ${p.challenge ? `<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">Retry</button>${chalEnd(p)}</div>` : '<button id="again">Try again</button><button class="line" id="other">' + (p.from ? 'All bounties' : 'Change difficulty') + '</button>'}<button class="line" id="quit"${chalHides(p)}>${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>`);
@@ -3716,8 +3718,8 @@ async function finish() {
   if (p.diedAt) { const wait = [...$('shade').querySelectorAll('button')]; for (const b of wait) b.disabled = true; setTimeout(() => { for (const b of wait) b.disabled = false; }, 1000); }      // the taps of a run that ended all at once press nothing
   // Auto reset in a Speed Climb: only now, with the score saved, and once whatever there is to celebrate was closed. A tap on any button of this page first, and it is left alone.
   if (p.diedAt && autoGoal(p) && (p.short || e.score <= autoGoal(p).score) && autoReset(p) && e.perfect + e.great + e.good + e.wrongTaps > 0) {
-    let stay = false, left = 4; $('shade').addEventListener('click', ev => { if (ev.target.closest('button')) stay = true; }); const say = document.createElement('div'); say.className = 'dim'; say.textContent = 'Starting over'; $('lean').before(say);
-    const wait = setInterval(() => { if (play !== p || stay || !autoReset(p)) { say.remove(); return clearInterval(wait); } if (document.hidden || $('tokenPop') || ['cheer', 'askBox', 'loot'].some(id => $(id).classList.contains('on'))) { left = 4; return; } if (left-- > 0) return; clearInterval(wait); diag('run', 'auto reset, died at ' + e.score); replay(p); }, 700);
+    let stay = false, left = 2; $('shade').addEventListener('click', ev => { if (ev.target.closest('button')) stay = true; }); const say = document.createElement('div'); say.className = 'dim'; say.textContent = 'Starting over'; $('lean').before(say);
+    const wait = setInterval(() => { if (play !== p || stay || !autoReset(p)) { say.remove(); return clearInterval(wait); } if (document.hidden || $('tokenPop') || ['cheer', 'askBox', 'loot'].some(id => $(id).classList.contains('on'))) { left = 2; return; } if (left-- > 0) return; clearInterval(wait); diag('run', 'auto reset, died at ' + e.score); replay(p, true); }, 700);
   }
   // How the taps sat against the music over the whole song: if they lean one way, the sound timing is off by that much.
   // Only Cobra sees this readout and the button that changes the timing.
@@ -4313,7 +4315,7 @@ function draw(p, now) {
   const left = p.startAt - ctx.currentTime;
   if (p.counting && left > 0) {
     const n = Math.ceil(left), into = 1 - (left - (n - 1));
-    if (n <= 3) { g.textAlign = 'center'; g.fillStyle = WHITE(0.9 * (1 - into * 0.6)); g.font = `800 ${110 + 30 * into}px -apple-system,Roboto,sans-serif`; g.fillText(String(n), W / 2, H * 0.42); }
+    if (n <= (p.quick ? 1 : 3)) { g.textAlign = 'center'; g.fillStyle = WHITE(0.9 * (1 - into * 0.6)); g.font = `800 ${110 + 30 * into}px -apple-system,Roboto,sans-serif`; g.fillText(String(n), W / 2, H * 0.42); }
   }
   // Perfect, Great, Good, Miss.
   const age = now - e.lastJudgeAt;
