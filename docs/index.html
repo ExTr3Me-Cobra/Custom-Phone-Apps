@@ -944,7 +944,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 313;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 314;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3800,10 +3800,15 @@ let W = 0, H = 0, DPR = 1;
 // How sharp the game is drawn, as a share of the screen's own sharpness. It only comes down when the phone cannot
 // keep up with its own screen (see keepPace). Where that is not enough the game is drawn plainly: the same board, with
 // fewer sparks and no glow. What a phone turned out to need is remembered for three days, then it is tried again.
-const SHARP = [1, 0.8, 0.65, 0.5];
+const SHARP = [1, 0.8, 0.65, 0.5, 0.4];
 if (localStorage.paceV !== '2') { localStorage.paceV = '2'; localStorage.removeItem('paceKept'); }      // (what 251 to 253 kept was too low)
 const paceKept = (() => { const k = stored('paceKept', null); return k && Date.now() - k.at < 3 * 864e5 && Date.now() >= k.at ? k : null; })();
 let sharp = Math.min(SHARP.length - 1, +sessionStorage.sharp || (paceKept && +paceKept.sharp) || 0), plainly = !!(paceKept && paceKept.plain), pace = { tried: null, stuck: false, full: false };
+// A phone that is far too slow (under 50 pictures a second) is not helped by one small step: screens only show 90, 45, 30... or 60, 30, 20... so a step that saves a little shows nothing. It goes straight
+// to the bottom of this ladder, as light as the game can be drawn, and climbs from there as far as it stays as smooth. LADDER: [step of SHARP, without trimmings]. paceLight: { rung, best (pictures a second at
+// the bottom), at } is where this phone ended up; after a day it tries to climb on from there. paceCap: { fps, at }: not even the bottom helped, so it is not the drawing (a battery saver, the browser).
+const LADDER = [[0, false], [0, true], [1, true], [2, true], [3, true], [4, true]], PACE_DAY = 864e5, paceDoc = k => { const d = stored(k, null); return d && Number.isFinite(d.at) && Date.now() >= d.at ? d : null; };
+{ const l = paceDoc('paceLight'), c = paceDoc('paceCap'); if (l && LADDER[l.rung] && l.rung && l.best > 0) { pace.light = { rung: l.rung, best: l.best, done: Date.now() - l.at < PACE_DAY }; [sharp, plainly] = LADDER[l.rung]; } pace.cap = c && Date.now() - c.at < PACE_DAY ? +c.fps || 0 : 0; }
 const glowOf = n => plainly ? 0 : n, fewer = (n, less) => plainly ? less : n;
 function resize() {
   DPR = Math.min(3, window.devicePixelRatio || 1) * SHARP[sharp];
@@ -3842,7 +3847,7 @@ const sideCode = `let c,x,want=false,late=false,idle=0,runs=false;
 const loop=()=>{if(want){want=false;late=false;idle=0;postMessage(0)}else{late=true;idle++}if(idle<40)requestAnimationFrame(loop);else runs=false};
 onmessage=e=>{const d=e.data;if(d.c){c=d.c;x=c.getContext('bitmaprenderer');return}if(d.b!==undefined)x.transferFromImageBitmap(d.b);if(!d.want)return;idle=0;
 if(late&&runs){late=false;want=false;postMessage(0)}else want=true;if(!runs){runs=true;late=false;requestAnimationFrame(loop)}};`;
-const sideCan = () => !side.dead && /Android/.test(navigator.userAgent) && !!window.OffscreenCanvas && !!HTMLCanvasElement.prototype.transferControlToOffscreen && Date.now() >= +(localStorage.sideNo || 0);
+const sideCan = () => !side.dead && !pace.light && /Android/.test(navigator.userAgent) && !!window.OffscreenCanvas && !!HTMLCanvasElement.prototype.transferControlToOffscreen && Date.now() >= +(localStorage.sideNo || 0);
 /** The canvas over the game's own keeps the size it had first: Samsung's browser shows a picture of any other size unstretched, in a corner over the old one. So a new size gets a new canvas and a new worker. */
 function sideFresh() {
   if (!side.work) return; const old = $('sideC'), c = old.cloneNode(false), f = side.next; clearTimeout(side.timer); side.work.onmessage = side.work.onerror = null; side.work.terminate(); c.removeAttribute('width'); c.removeAttribute('height'); c.style.display = 'none'; old.replaceWith(c);
@@ -3888,13 +3893,34 @@ function rateSeen(fps) {
  *  what costs a phone the most. If that did not help, something outside the game holds the rate down (a battery
  *  saver, the browser): the sharpness is put back and left alone. A phone that is then still short of 60 has the trimmings
  *  taken away, and gets them back if that did not help either. */
+function paceRung(f, n, why) {
+  const l = pace.light; l.rung = n; f.n = f.sum = 0; f.free = 1e9; diag('run', 'drawing: ' + why, true);
+  setTimeout(() => { if (side.on) sideStop('too slow here'); [sharp, plainly] = LADDER[n]; sessionStorage.removeItem('sharp'); resize(); f.free = 300; }, 0);      // (not in the middle of a picture)
+}
+const paceSave = () => { const l = pace.light; if (l && l.rung) keep('paceLight', { rung: l.rung, best: Math.round(l.best), at: Date.now() }); else localStorage.removeItem('paceLight'); };
+/** The ladder for slow phones. Says whether this phone is on it. */
+function paceLadder(f, fps) {
+  const top = phone.hzMax || 60, end = LADDER.length - 1; let l = pace.light; const said = Math.round(fps);
+  if (!l) {
+    f.low = fps < Math.min(50, top * 0.8) && !(pace.cap && fps > pace.cap * 0.8) ? (f.low || 0) + 1 : 0; if (!f.low || fps >= 40 && f.low < 2) return false;
+    pace.light = { from: fps, best: 0, done: false }; pace.tried = null; if (side.on) localStorage.sideNo = Date.now() + 3 * PACE_DAY; localStorage.removeItem('paceKept'); paceRung(f, end, said + ' a second, as light as can be now'); return true;
+  }
+  if (l.from) {      // the first look at the bottom
+    if (fps < l.from * 1.08) { pace.cap = fps; keep('paceCap', { fps, at: Date.now() }); pace.stuck = pace.full = true; paceRung(f, 0, said + ' a second even then, so back to full'); pace.light = null; paceSave(); return true; }
+    l.from = 0; l.best = fps;
+  } else if (l.trial) { l.trial = false; if (fps < Math.min(57, top * 0.93) && fps < l.best * 0.92) { l.done = true; paceRung(f, l.rung + 1, said + ' a second at step ' + l.rung + ', so step ' + (l.rung + 1)); paceSave(); return true; } }
+  else if (l.done) { l.low = fps < Math.min(57, l.best * 0.8) ? (l.low || 0) + 1 : 0; if (l.low > 2 && l.rung < end) { l.low = 0; paceRung(f, l.rung + 1, said + ' a second, a step lighter'); paceSave(); } return true; }
+  if (l.rung) { l.trial = true; paceRung(f, l.rung - 1, said + ' a second, trying step ' + (l.rung - 1)); return true; }
+  if (fps < 50) { pace.cap = fps; keep('paceCap', { fps, at: Date.now() }); } diag('run', 'drawing: ' + said + ' a second at full', true); pace.light = null; paceSave(); return true;      // all the way up again
+}
 function keepPace(p, clock) {
   const f = p.pace || (p.pace = { last: clock, n: 0, sum: 0, skip: 2, short: 0 }), gap = clock - f.last; f.last = clock;
+  if (f.free > 0) { f.free -= Math.max(0, gap); return; }      // right after a change
   if (gap > 0 && gap < 250) { f.n++; f.sum += gap; }
-  if (f.sum < 2000) return;
+  if (f.sum < (pace.light && !pace.light.done ? 1200 : 2000)) return;
   const fps = f.n * 1000 / f.sum; f.n = 0; f.sum = 0;
   if (f.skip > 0) { f.skip--; return; }      // the first seconds of a song, and the ones after a change, are not judged
-  rateSeen(fps); const top = phone.hzMax || 60;
+  if (paceLadder(f, fps)) return; rateSeen(fps); const top = phone.hzMax || 60;
   const note = () => { if (sharp || plainly) keep('paceKept', { sharp, plain: plainly, at: paceKept ? paceKept.at : Date.now() }); else localStorage.removeItem('paceKept'); };
   const set = to => { sharp = to; sessionStorage.sharp = to; resize(); f.skip = 1; }, bare = to => { plainly = to; f.skip = 1; };
   if (pace.tried) { const t = pace.tried; pace.tried = null; if (fps < top * 0.93 && fps < t.fps * (t.plain ? 1.04 : 1.08)) { if (t.plain) { pace.full = true; bare(false); } else { pace.stuck = true; set(t.was); } note(); return; } note(); }
@@ -3903,7 +3929,7 @@ function keepPace(p, clock) {
     if (!plainly && !pace.full) { pace.tried = { plain: true, fps }; bare(true); } else if (!sharp && ++f.short === 4) { sharp = 1; sessionStorage.sharp = 1; note(); }
     return;
   }
-  if (!pace.stuck && sharp < SHARP.length - 1) { pace.tried = { was: sharp, fps }; set(sharp + 1); }
+  if (!pace.stuck && sharp < 3) { pace.tried = { was: sharp, fps }; set(sharp + 1); }
   else if (!plainly && !pace.full && fps < Math.min(60, top) * 0.9) { pace.tried = { plain: true, fps }; bare(true); }
 }
 function oneFrame() {
@@ -4396,7 +4422,7 @@ function diagDone() {
   try {
     const L = diagOf(p), s = duelStats(p), d = p.duel, ran = Math.max(1, L.last - L.from);
     diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.mode ? p.scoreKey : p.diff, rate: p.rate, how: p.show ? 'watching a bounty run' : p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
-      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), side: side.on, w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost, w2: L.w, shakes: p.engine.wiggles || 0 });
+      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), drawn: [SHARP[sharp], plainly ? 1 : 0, phone.hzMax || 0], side: side.on, w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost, w2: L.w, shakes: p.engine.wiggles || 0 });
     diagNew = true; localStorage.diagOwed = ++diagOwed; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
     diag('song', p.song.title + ' ' + (p.mode ? p.scoreKey : p.diff) + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches');
   } catch (e) { diag('error', 'the log of a song: ' + e); }
