@@ -966,7 +966,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 328;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 329;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -8014,6 +8014,9 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
   addEventListener('click', () => { if (asking()) stay(); else if (now() < TOP && want === null) { if (high > now()) walk(high); else { for (let k = now() + 1; k <= TOP; k++) try { history.pushState({ ck: k }, ''); high = k; } catch (e) {} } } }, true);
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// Opening the game, or coming back to it, takes its notifications off the phone: whatever they were about is shown in here.
+async function notesAway() { if (document.hidden) return; try { const reg = await navigator.serviceWorker.getRegistration(); for (const n of reg && reg.getNotifications ? await reg.getNotifications() : []) n.close(); } catch (e) {} }
+notesAway(); document.addEventListener('visibilitychange', notesAway);
 for (const k of ['full', 'fastNo']) localStorage.removeItem(k);      // left by a setting that is gone
 // ---- Colors that Samsung's browser leaves alone. Its forced dark mode turns bright backgrounds and borders of a page dark, but not a picture (a canvas). So in that
 // browser alone, every element with a bright background or border gets a canvas behind its words, painted with the very colors its style asks for (cx: a canvas; px,
