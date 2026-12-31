@@ -944,7 +944,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 310;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 311;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2064,6 +2064,7 @@ class Engine {
     // Gold: a bar that passes once, halfway. A jerk of the phone as it crosses the line doubles all points for ten seconds.
     this.goldAt = null; this.goldState = 0; this.goldUntil = -1e9; this.goldFrom = -1e9; this.goldWithin = Math.floor(435 * stretch);      // the time either side of the bar
     // Battle 1v1: bars that send an attack, caught like the gold bar, with the same leeway; and the time in which tiles are tiny.
+    this.steps = []; this.counted = 0; this.goldOld = false;      // (see goldOn)
     this.pads = { sides: null }; this.sides = false; this.strikes = []; this.strikeWithin = this.goldWithin; this.tinyFrom = this.tinyUntil = -1e9;
     this.bombs = []; this.bombEarly = Math.floor(170 * stretch); this.bombLate = Math.floor(130 * stretch); this.blasts = 0;      // bomb tiles, and when a tap sets one off
     this.sparks = []; this.lastJudge = 0; this.lastJudgeAt = -1e6;
@@ -2074,21 +2075,48 @@ class Engine {
   get accuracy() { return this.real ? Math.floor((this.perfect + this.great * 0.75 + this.good * 0.5) / this.real * 100) : 0; }
   get stars() { const a = this.accuracy; return a >= 95 ? 5 : a >= 88 ? 4 : a >= 78 ? 3 : a >= 65 ? 2 : a >= 50 ? 1 : 0; }
   boosted(now) { return now < this.boostUntil; }
-  golden(now) { return now < this.goldUntil; }
+  golden(now) { return now >= this.goldFrom && now < this.goldUntil; }
   /** How much points are worth now: 1, 2 or 4 from perfect hits, and twice that while gold runs. Each has its own ten seconds. */
-  times(now) { return (now < this.boostUntil ? this.mult : 1) * (now < this.goldUntil ? 2 : 1); }
+  times(now) { return (now < this.boostUntil ? this.mult : 1) * (this.inGold(now) ? 2 : 1); }
   /** The phone was jerked. Counts once, and only while the gold bar is at the line. Gold is not ended by mistakes. */
   jerk(now) {
+    now = Math.round(now);
     if (this.goldAt == null || this.goldState !== 0 || Math.abs(now - this.goldAt) > this.goldWithin) return false;
     this.goldOn(now); return true;
   }
+  /**
+   * The bar is caught: gold starts at this very moment, before or after the bar, and runs for ten seconds. The same for everyone, however they catch it: a tile the bar stands in for
+   * counts as a Perfect in its own place in the song, just as on the board of those who tap it.
+   */
   goldOn(now) {
-    this.goldState = 1; this.goldFrom = now; this.goldUntil = now + this.boostMs; const k = this.goldTile; this.goldTile = null; if (k) this.stood(k, now);
+    this.goldState = 1; this.goldFrom = now; this.goldUntil = now + this.boostMs; const k = this.goldTile; this.goldTile = null;
+    if (!this.goldOld) this.again(this.steps.findIndex(o => o.key >= now)); if (k) this.stood(k, now);
+  }
+  /** Is this moment in the gold? */
+  inGold(at) { return this.goldState === 1 && at >= this.goldFrom && at < this.goldUntil; }
+  // ---- Every change of the score is a step: { k: what, key: its place in the song, ... }. They count in the order of the song and not in that of the fingers: a tile by where it stands, however early
+  // or late it was tapped, a held tile where it ends or is let go, a wobble or a mistake when it happens. So the same hits are worth the same to everyone, to the point.
+  // At the same moment: what a slide's finger does, then taps from left to right, then what held tiles earn, then mistakes (sub).
+  // One that belongs before others that were already counted is put there, and those are counted again. (goldOld: a run from before that, being shown. There a step's place is when it happened.)
+  step(o) {
+    const L = this.steps; if (this.goldOld) o.key = this.clock; const d = this.score - this.counted; if (d) { this.score = this.counted; this.counted = null; this.put({ k: 'x', d, key: this.clock }); }      // (something else changed the score)
+    this.put(o); let old = 0, keep = this.clock - 1500 * this.stretch; for (let i = this.first; i < this.tiles.length && this.tiles[i].t < keep; i++) if (this.tiles[i].state === HOLDING) keep = this.tiles[i].t; while (old < L.length - 1 && L[old].key < keep) old++; if (old > 40) L.splice(0, old); this.note(this.clock);
+  }
+  put(o) { const L = this.steps; let i = L.length; if (!this.goldOld) while (i > 0 && (L[i - 1].key > o.key || L[i - 1].key === o.key && (L[i - 1].sub ?? 5) > (o.sub ?? 5))) i--; L.splice(i, 0, o); if (i < L.length - 1) { o.was = L[i + 1].was; this.again(i); } else { o.was = null; this.count(o); } this.counted = this.score; }
+  /** Counts everything from step i on again. */
+  again(i) { const L = this.steps; if (i < 0 || i >= L.length) return; const w = L[i].was; if (w) [this.score, this.combo, this.maxCombo, this.cleanHits, this.mult, this.boostUntil, this.boostFrom] = w; for (; i < L.length; i++) this.count(L[i]); this.counted = this.score; }
+  count(o) {
+    o.was = [this.score, this.combo, this.maxCombo, this.cleanHits, this.mult, this.boostUntil, this.boostFrom]; const at = o.key;
+    const gain = points => { this.score += Math.round(points * this.times(at) * this.worth); };
+    if (o.k === 'h') { this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo; gain(this.streakPoints(o.base)); this.clean(at, o.perfect); }
+    else if (o.k === 'a') gain(o.points);
+    else if (o.k === 'x') this.score = Math.max(0, this.score + o.d);
+    else { this.score = Math.max(0, this.score - o.cost); this.combo = 0; this.cleanHits = 0; if (at < this.boostUntil) this.boostUntil = at; this.mult = 1; }      // a mistake ends everything but gold
   }
   /** A bar was caught that stood in for this tile: it earns what the tile would have, as a Perfect. */
   stood(k, now) {
-    this.clock = now; k.state = HIT; k.at = now; this.resolved++; this.perfect++; this.life = Math.min(100, this.life + 4 * this.heal); this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
-    this.add(this.streakPoints(100)); this.clean(now, true); this.sparks.push([k.lane, 1]); this.lastJudge = 1; this.lastJudgeAt = now;
+    this.clock = now; k.state = HIT; k.at = now; this.resolved++; this.perfect++; this.life = Math.min(100, this.life + 4 * this.heal); this.sparks.push([k.lane, 1]); this.lastJudge = 1; this.lastJudgeAt = now;
+    this.step({ k: 'h', base: 100, key: k.t, sub: 1 + k.lane / 10, perfect: true });
   }
   /** When the gold bar comes. Where a single tap has its place at that very moment, and it is caught at both ends (goldStands), the bar takes it over (goldTile): the tile is not on the board, and catching the bar earns what it would have, as a Perfect. A bar that goes by costs nothing, and its tile is not counted. */
   get goldAt() { return this.goldIs; }
@@ -2101,18 +2129,22 @@ class Engine {
     const s = this.strikes.find(s => s.state === 0 && Math.abs(now - s.t) <= this.strikeWithin); if (!s) return null;
     s.state = 1; s.at = now; const k = s.tile; s.tile = null; if (k) this.stood(k, now); return s;
   }
-  /** A press at the left (0) or right (1) end of a bar: as early or late as a jerk may come (goldWithin). Gives 0 for nothing there, 1 for one end, 2 for both at the same time. */
+  /**
+   * A press at the left (0) or right (1) end of a bar: as early or late as a jerk may come (goldWithin). Gives 0 for nothing there, 1 for one end, 2 for both at the same time.
+   * Where a tile in that lane is nearer, the press is for the tile, and counts for the bar besides (3, or 4 when that makes both ends): so a bar can be caught whatever tiles are around it,
+   * as with a jerk. One of the two presses has to be for the bar alone, or two tiles would catch it by themselves.
+   */
   side(which, lane, now) {
-    const open = t => Math.abs(now - t) <= this.goldWithin, s = this.strikes.find(s => s.state === 0 && open(s.t));
+    now = Math.round(now); const open = t => Math.abs(now - t) <= this.goldWithin, s = this.strikes.find(s => s.state === 0 && open(s.t));
     const bar = this.goldAt != null && this.goldState === 0 && open(this.goldAt) ? this.pads : s; if (!bar) return 0;
-    if (this.near(lane, now, Math.abs(now - (bar === s ? s.t : this.goldAt)) - 1)) return 0;      // a key in this lane is nearer: the press is for that
-    (bar.sides || (bar.sides = [-1e9, -1e9]))[which] = now; return Math.abs(bar.sides[0] - bar.sides[1]) <= 150 * this.stretch ? 2 : 1;
+    const tile = this.near(lane, now, Math.abs(now - (bar === s ? s.t : this.goldAt)) - 1), ends = bar.sides || (bar.sides = [[-1e9, 0], [-1e9, 0]]); ends[which] = [now, tile ? 0 : 1];
+    const both = Math.abs(ends[0][0] - ends[1][0]) <= 150 * this.stretch && ends[0][1] + ends[1][1] > 0; return (both ? 2 : 1) + (tile ? 2 : 0);
   }
   /** A tile that crosses the line while tiles are tiny: half the height, and half the time to hit it. */
   tiny(tile) { return tile.t >= this.tinyFrom && tile.t < this.tinyUntil; }
   /** The times that count for this tile: early, late, perfectWithin, greatWithin, ease. */
   within(tile) { return tile.ex ? this.asExtreme : this; }
-  add(points) { this.score += Math.round(points * this.times(this.clock) * this.worth); this.note(this.clock); }
+  add(points, key = this.clock) { this.step({ k: 'a', points, key }); }
   note(now) {
     const r = this.run, n = r.length, at = Math.max(Math.round(now), n ? r[n - 2] : -1e5);
     if (n && r[n - 1] === this.score) return;
@@ -2133,8 +2165,8 @@ class Engine {
   update(now) {
     // A tap reaches the game a little after the finger landed, and later still after a stutter: a tile is only given up once that has had time.
     this.grace = Math.min(150 * this.stretch, Math.max(30 * this.stretch, now - (this.drawn == null ? now : this.drawn))); this.drawn = now;
-    this.clock = now;
-    if (this.goldAt != null && this.goldState === 0 && now > this.goldAt + this.goldWithin) { this.goldState = 2; if (this.goldTile) { this.goldTile = null; this.real--; } }      // it went by
+    now = Math.round(now); this.clock = now;
+    if (this.goldAt != null && this.goldState === 0 && now > this.goldAt + this.goldWithin) { this.goldState = 2; this.standAt = null; if (this.goldTile) { this.goldTile = null; this.real--; } }      // it went by
     for (const s of this.strikes) if (s.state === 0 && now > s.t + this.strikeWithin) { s.state = 2; if (s.tile) { s.tile = null; this.real--; } }
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
@@ -2151,7 +2183,7 @@ class Engine {
     }
   }
   tap(pointer, lane, now) {
-    this.clock = now;
+    now = Math.round(now); this.clock = now;      // (scores go by whole milliseconds)
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
@@ -2164,9 +2196,7 @@ class Engine {
         if (tile.extra) { tile.at = now; tile.state = HIT; this.lastJudge = judge; this.lastJudgeAt = now; this.flashAt[lane] = now; this.flashBad[lane] = false; return true; }
         if (judge === 1) this.perfect++; else if (judge === 2) this.great++; else this.good++;
         this.life = Math.min(100, this.life + (judge === 1 ? 4 : 3) * this.heal);
-        this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
-        this.add(this.streakPoints(judge === 1 ? 100 : judge === 2 ? 70 : 40));
-        this.clean(now, judge === 1);
+        this.step({ k: 'h', base: judge === 1 ? 100 : judge === 2 ? 70 : 40, key: tile.t, sub: 1 + tile.lane / 10, perfect: judge === 1 });
         tile.at = now;
         if (tile.hold > 0) { tile.state = HOLDING; tile.pointer = pointer; tile.fingerLane = lane; }
         else { tile.state = HIT; this.resolved++; }
@@ -2192,7 +2222,7 @@ class Engine {
   }
   /** A dead tile is at the line in this lane: a tap on it does nothing, for good or bad. */
   deadAt(lane, now) { return this.tiles.some((t, i) => i >= this.first && t.dead && t.state === PENDING && t.lane === lane && now >= t.t - this.early && now <= t.t + this.late); }
-  wrongTap(lane, now) { this.wrongTaps++; this.miss(lane, now, WRONG_COST); }
+  wrongTap(lane, now) { now = Math.round(now); this.wrongTaps++; this.miss(lane, now, WRONG_COST); }
   /** Every finger is taken to be lifted (the game was paused). */
   letGo(now) {
     for (let i = this.first; i < this.tiles.length; i++) {
@@ -2202,7 +2232,7 @@ class Engine {
     }
   }
   release(pointer, now) {
-    this.clock = now;
+    now = Math.round(now); this.clock = now;
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
@@ -2214,7 +2244,7 @@ class Engine {
     }
   }
   drag(pointer, lane, now) {
-    this.clock = now;
+    now = Math.round(now); this.clock = now;
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
@@ -2224,23 +2254,23 @@ class Engine {
   /** Shaking the finger from side to side while it holds a key earns extra points: more the sooner each turn follows the last. */
   // At most SHAKE_MOST turns a second earn points, on every song alike: the fastest Cobra was ever measured at. SHAKE_SPARE: how many can be in hand, as no finger is that even.
   wiggle(pointer, x, now) {
-    this.clock = now;
+    now = Math.round(now); this.clock = now;
     for (let i = this.first; i < this.tiles.length; i++) {
       const tile = this.tiles[i];
       if (tile.t - this.early > now) break;
-      if (tile.state !== HOLDING || tile.pointer !== pointer || tile.slide) continue;
+      if (tile.state !== HOLDING || tile.pointer !== pointer || tile.slide || now >= tile.t + tile.hold) continue;
       if (Number.isNaN(tile.wiggleX)) tile.wiggleX = x;
       const moved = x - tile.wiggleX;
       if (tile.wiggleWay === 0) { if (Math.abs(moved) >= 2.5) { tile.wiggleWay = moved > 0 ? 1 : -1; tile.wiggleX = x; } }
       else if (moved * tile.wiggleWay > 0) tile.wiggleX = x;
       else if (Math.abs(moved) >= 2.5) {
         tile.wiggleWay = -tile.wiggleWay; tile.wiggleX = x;
-        const since = now - tile.wiggleAt; tile.wiggleAt = now;
+        const since = now - tile.wiggleAt; tile.wiggleAt = now; if (now < tile.t && !this.goldOld) continue;      // (they count from the tile's own moment on, for those who tapped it early too)
         if (since >= 1 && since <= 400) {
           const rate = 1000 / since;
           tile.wiggleRate = tile.wiggleRate <= 0 ? rate : tile.wiggleRate * 0.6 + rate * 0.4;
-          this.wiggles = (this.wiggles || 0) + 1; const had = tile.spare == null ? SHAKE_SPARE : Math.min(SHAKE_SPARE, tile.spare + Math.max(0, now - tile.spareAt) * SHAKE_MOST / 1000 / this.stretch);
-          tile.spareAt = now; tile.spare = had >= 1 ? had - 1 : had; if (had >= 1) this.add(Math.max(1, Math.min(8, Math.floor(600 / since))));
+          this.wiggles = (this.wiggles || 0) + 1; const ONE = 1000 * this.stretch, had = tile.spare == null ? SHAKE_SPARE * ONE : Math.min(SHAKE_SPARE * ONE, tile.spare + Math.max(0, now - tile.spareAt) * SHAKE_MOST);      // (in whole numbers: ONE of them is a turn)
+          tile.spareAt = now; tile.spare = had >= ONE ? had - ONE : had; if (had >= ONE) this.add(Math.max(1, Math.min(8, Math.floor(600 / since))));
         } else tile.wiggleRate = 0;
       }
     }
@@ -2257,9 +2287,7 @@ class Engine {
       tile.crossed++;
       const perfect = now >= due - room.perfectWithin && now <= end + room.perfectWithin;
       this.sparks.push([lane, perfect ? 1 : 2]); this.life = Math.min(100, this.life + 2 * this.heal);
-      this.combo++; if (this.combo > this.maxCombo) this.maxCombo = this.combo;
-      this.add(this.streakPoints(60));
-      this.clean(now, perfect);
+      this.step({ k: 'h', base: 60, key: end, sub: tile.path[0] / 10, perfect }); tile.at = now;
       this.flashAt[lane] = now; this.flashBad[lane] = false;
     }
     if (tile.state === HOLDING && tile.crossed >= steps && now >= tile.t + tile.hold) { tile.reached = true; this.finishHold(tile, tile.hold); }
@@ -2272,15 +2300,13 @@ class Engine {
   finishHold(tile, heldMs) {
     tile.state = HELD; tile.held = heldMs; tile.pointer = -1; this.resolved++;
     const worth = Math.floor((tile.hold ? heldMs * tile.pays / tile.hold : heldMs) / 8);      // by its length in the song, also where the song goes faster than that (Speed Climb)
-    if (tile.slide) { this.add(worth + 50); return; }
-    this.add(worth);
-    if (heldMs >= tile.hold - 150) this.add(50);
+    const end = tile.t + heldMs; if (tile.slide) { this.add(worth + 50, end); return; }
+    this.add(worth, end);
+    if (heldMs >= tile.hold - 150) this.add(50, end);
   }
   miss(lane, now, cost, hurt = cost === MISS_COST ? 16 : 10) { if (this.notes) this.notes.push([Math.round(now), lane, cost]);
-    this.misses++; this.score = Math.max(0, this.score - cost); this.note(now); this.combo = 0; this.cleanHits = 0;
+    this.misses++; this.clock = now; this.step({ k: 'm', cost, key: now, sub: 7 });
     this.life = Math.max(0, this.life - hurt);      // a missed tile costs 16, a wrong tap 10, a tile a bomb killed 5 (they come in fours), one of an Extreme 2 (there are dozens)
-    if (now < this.boostUntil) this.boostUntil = now;
-    this.mult = 1;
     this.lastJudge = 4; this.lastJudgeAt = now; this.flashAt[lane] = now; this.flashBad[lane] = true;
   }
 }
@@ -2304,7 +2330,7 @@ const myLook = () => [prefs.line, prefs.thick, prefs.barThick, prefs.sides ? 1 :
 function lookRead(x) { if (!Array.isArray(x) || x.length < 4 || !x.every(Number.isFinite)) return null; const in2 = (v, a, b) => Math.max(a, Math.min(b, v)); return { line: in2(x[0], 50, 90) / 100, thick: in2(x[1], 1, 12), bar: in2(x[2], 1, 24), sides: !!x[3] }; }
 function ghostDoc(p) {
   const r = p.engine.run, run = []; for (let i = 0; i < r.length; i += 2) run.push(r[i] - (i ? r[i - 2] : 0), r[i + 1] - (i ? r[i - 1] : 0));      // written as steps, which is much shorter
-  return { levels: p.song.levelsHash, score: p.engine.score, key: p.scoreKey, stats: duelStats(p), run, look: myLook(), at: Date.now(), ...(p.tape ? { fingers: tapeOf(p.tape), gold: p.engine.goldAt == null ? [] : [p.engine.goldAt, p.engine.goldState === 1 ? Math.round(p.engine.goldFrom) : 0, p.engine.goldStands ? 1 : 0] } : {}) };
+  return { levels: p.song.levelsHash, score: p.engine.score, rule: 2, key: p.scoreKey, stats: duelStats(p), run, look: myLook(), at: Date.now(), ...(p.tape ? { fingers: tapeOf(p.tape), gold: p.engine.goldAt == null ? [] : [p.engine.goldAt, p.engine.goldState === 1 ? Math.round(p.engine.goldFrom) : 0, p.engine.goldStands ? 1 : 0] } : {}) };
 }
 /** Puts a finished run in line for the library. */
 function ghostKeep(p) {
@@ -2344,7 +2370,7 @@ function ghostOf(doc) {
   if (doc && doc.at >= WIPED_AT && Array.isArray(doc.run) && doc.run.length >= 4 && doc.run.length % 2 === 0 && doc.run.length < 60000 && doc.run.every(Number.isFinite) && doc.score > 0 && doc.score <= 5e7) {
     const run = [], stats = {}; let at = 0, sc = 0; for (let i = 0; i < doc.run.length; i += 2) { at += doc.run[i]; sc += doc.run[i + 1]; run.push(at, sc); }
     for (const k in doc.stats || {}) if (/^[a-z]{1,12}$/.test(k) && Number.isFinite(doc.stats[k])) stats[k] = doc.stats[k];
-    out = { levels: String(doc.levels), score: +doc.score, stats: { ...stats, score: +doc.score }, run }; if (Array.isArray(doc.fingers) && doc.fingers.length % 5 === 0 && doc.fingers.length < 150000 && doc.fingers.every(Number.isFinite)) out.fingers = doc.fingers; { const l = lookRead(doc.look); if (l) out.look = l; } if (Array.isArray(doc.gold)) out.gold = doc.gold.map(Number).filter(Number.isFinite);
+    out = { levels: String(doc.levels), score: +doc.score, stats: { ...stats, score: +doc.score }, run }; if (Array.isArray(doc.fingers) && doc.fingers.length % 5 === 0 && doc.fingers.length < 150000 && doc.fingers.every(Number.isFinite)) out.fingers = doc.fingers; { const l = lookRead(doc.look); if (l) out.look = l; } if (Array.isArray(doc.gold)) out.gold = doc.gold.map(Number).filter(Number.isFinite); if (doc.rule >= 2) out.rule = 2;
   }
   return out;
 }
@@ -2497,8 +2523,6 @@ function tokenRead(t) { const b = { who: me(), n: 0, open: [] }; for (const path
 const tokensNow = () => Math.max(0, (tokenBook.who === me() ? tokenBook.n : 0) + tokenOut.reduce((n, o) => n + (o.who === me() ? o.n : 0), 0));
 /** Nothing is ever locked for Cobra, whose scores these are. */
 const bountyIsOpen = b => !!b.win || !b.tokens || boss() || (tokenBook.who === me() && tokenBook.open.includes(b.id));
-/** While a song has a bounty it is only found there, not among the songs. */
-const inBounty = song => !(picking && picking.proud) && bountiesOf(song).length > 0;
 /** Theron's cobra, traced from his profile picture, in a box of 100 by 100. */
 const COBRA_ART = 'M42.5 0.3C41.9 0.4 40.5 0.6 39.5 0.7C38.5 0.9 36.7 1.2 35.6 1.4C33.7 1.8 33.3 1.8 30.7 1.5C22.3 0.4 16.1 1.8 12.3 5.7C4.5 13.5 9.9 26.7 28 44.6C32.4 48.9 34.9 51.2 42.6 57.6C51.3 64.9 54.1 67.5 53.7 67.9C53.6 68 50.6 68.1 47.1 68C43.4 68 39.8 68.1 38.7 68.3C37.6 68.4 36.5 68.5 36.3 68.4C35.8 68.2 33.9 65.7 33.7 64.9C33.3 63.8 32.1 62.8 31.1 62.8C29 62.8 27.8 64.3 27.1 68C26.6 70.4 26.8 70.1 23.4 71.5C16.6 74.3 11.2 82.3 11.1 89.8C11.1 92.4 11.5 93.1 13.5 94.6C18.6 98.3 29 100 47.6 100C77 100 87.3 96.8 90.6 86.5C92.8 80 88.1 70.9 76.1 57.9C70.2 51.4 66.5 46.6 66.9 46C67 45.9 68 45.8 69.3 45.8C76.6 45.8 79 42.8 78.4 34.5C78.2 31.8 78.3 31.6 80.6 29.1C85.4 23.7 88 18 87.7 13.1C87.4 9.1 86.2 7.9 82.7 8.5C77.3 9.2 73.6 8.5 66.5 5.2C59.3 2 57.9 1.4 53.5 0.5C51 0 44.8 -0.2 42.5 0.3M41.1 3.4C38.1 3.9 38 4.4 40.6 5.6C42.6 6.6 44.7 8.2 43.9 8.2C43.7 8.2 42.2 7.8 40.6 7.2C21.8 0.8 9.7 5.1 12.7 17C14 22 18.1 28.9 23.6 35.4C27.7 40.4 37.8 49.5 37.8 48.4C37.8 48.3 35.7 46.1 33.2 43.4C13.8 22.8 9.1 8.8 21.1 7C28.8 5.8 41.4 11.1 49.7 19.1C52 21.4 52.2 21.8 50.5 22C49.1 22.2 49 22.6 49.7 24.8C51.4 29.9 57.9 36.8 65.6 41.7C68.1 43.2 73.8 42.8 74.8 40.9C75.5 39.6 75.2 31.3 74.4 30.8C73.8 30.2 73.8 30.2 74.3 29.1C75.8 25.6 75.5 19.6 73.7 15.9C69.8 7.7 52.8 1.2 41.1 3.4M58.4 11.3C58.2 11.5 58.4 11.7 58.8 12C61.1 13.5 61.4 14.1 61.9 17.6C62.4 21.6 63.1 23.5 63.7 22.9C64.2 22.4 63.4 14.6 62.7 13.3C61.9 11.7 59 10.3 58.4 11.3M72.5 11.4C72.5 11.5 73.1 12.1 73.8 12.8C74.5 13.5 75.2 14.5 75.5 15.1C76.2 16.6 76.3 16.7 77.7 15.6C78.8 14.7 80.4 14.3 80.8 14.7C81.6 15.5 80.1 20.6 78.4 22.9C77.3 24.3 77 25 77 26.4C77 30.1 83 21.9 84.1 16.7C85.1 11.9 85.1 11.8 79.3 11.6C76.7 11.6 74.1 11.4 73.6 11.3C73 11.3 72.5 11.3 72.5 11.4M56.7 16.4C56.6 16.5 56.5 17.1 56.5 17.8C56.5 18.8 56.3 19.4 55.6 20.6C53.9 23.4 54.5 25.5 57.5 27C58.3 27.4 59.3 28.2 59.8 28.9C60.8 30.1 62.2 30.9 63.4 31C64.5 31.2 64.4 30.6 63.1 29.7C61 28.2 60.2 26.5 57.9 18.7C57.2 16.6 57 16.1 56.7 16.4M25.1 26.3C25.9 31.6 30.6 38.6 36.7 43.9C39.5 46.3 39.9 46.2 38.8 43.2C37.2 39.1 36.4 33.1 37 28.9C37.1 27.6 37.3 26.4 37.3 26.1C37.5 24.3 35.5 26.8 34.9 29.2C34.1 32.1 33.3 31.3 32 26.3C31.7 25.1 31.3 25 31 25.9C30.6 27 31.1 30.4 32.2 33.7C33.3 36.9 33.3 37.4 32.2 36.3C30.1 34.4 27.2 29.8 26.1 26.8C25.5 25 24.9 24.7 25.1 26.3M41.1 28.9C41 29.2 40.9 31.3 40.9 33.8C40.9 38.8 41.4 40.8 43.4 44.9C46.2 50.8 48.4 53 63.1 64.6C74.6 73.6 78.1 78.4 78.1 85.3C78 88.6 77.5 90.6 76.2 92.7C75.7 93.5 75.3 94.2 75.4 94.3C76.1 95.4 82.8 92.4 85.3 89.8C87.8 87.4 87.3 86.7 83.5 87.3C79.5 87.9 79.3 87.7 79.3 84.2C79.3 82.5 79.6 81.8 80.1 82.6C81.1 84.4 81.9 84.5 85.3 83.6C87.3 83 87.8 82.7 87.8 81.6C87.8 79.6 85.5 74.5 83.9 72.5C82.8 71.3 82.2 71.2 77.7 72.3C74.7 73.1 74.4 72.9 72.5 70.6C70.7 68.4 70.8 68.1 72.7 69.1C74 69.8 74.6 69.8 78.7 68.6C80.4 68.1 80.5 67.8 78.8 65.7C74.7 60.5 73.6 59.8 71.5 60.2C64.6 61.7 61.6 61.4 58.5 58.8C54.5 55.5 54.4 54.9 58.2 56.7C60.4 57.7 64.8 57.9 68.5 57.2C70.7 56.7 70.7 56.6 67.6 52.7C64.4 48.7 64.5 48.8 62.7 48.8C57 48.8 47.2 46.7 45.4 45.1C44.2 44 42.2 38.4 42.7 37.5C43 37.1 43.3 37.5 43.8 38.8C45.4 42.5 48 43.5 60 45.1C62.5 45.5 61.9 44.1 58.9 42.7C49.8 38.5 45.9 35.3 42.2 29.2C41.7 28.4 41.3 28.3 41.1 28.9M68.4 38.1C68.1 38.6 68.6 39.9 69 39.9C69.6 39.9 69.6 38.9 69 38.2C68.6 37.7 68.5 37.7 68.4 38.1M32.2 70.6C32.7 73.8 34.9 77.5 36.7 78C40.9 79 41.1 78.5 37.5 74.8C35.9 73.2 34.2 71.3 33.8 70.7C32.6 69.1 31.9 69.1 32.2 70.6M62.1 70.3C62 70.4 62.5 71.4 63.3 72.4C65.5 75.6 66.2 78.2 65.5 79.9C65.1 80.6 64.7 80.7 64.2 80.1C63.8 79.6 63.1 79.7 58.9 80.5C48.3 82.5 25 78.8 28 75.7C29.1 74.5 28.3 73.3 26.6 73.6C22.7 74.3 16.9 79.7 16.6 82.9C16.3 85 18.5 88.1 21.2 89.5C23 90.4 23.3 90.2 24.1 87.8C26.1 81.3 26.2 81.2 29.2 82.1C33.7 83.5 33.9 83.6 33.3 85.1C32.6 86.6 31.2 90.9 31.1 91.8C30.9 93.2 32.5 93.9 37.5 94.5C39.3 94.7 40.1 95.1 39.9 95.5C39.7 95.8 35.9 95.8 34.8 95.5C33 95.1 30.9 95 31.1 95.3C31.1 95.5 31.9 95.7 33.1 95.8C34.2 95.9 35.8 96.1 36.6 96.3C38.9 96.6 45.4 96.7 45.8 96.3C46.1 96.1 46.2 95.2 46.3 93.3C46.6 89.5 47.1 86.3 47.6 85.8C47.8 85.5 48.7 85.4 51 85.3C54.7 85.2 55.2 85.4 54.9 87.1C54.1 91.9 54.1 95.9 54.8 96.4C55.8 97.1 64.2 96.7 68 95.8C71.2 95.1 74.8 91.9 74.8 89.8C74.8 89 74.5 89.1 73.1 90.7C70.9 93.1 67.6 94.7 63.6 95.3C59.8 95.8 58 95.3 60.9 94.5C66.1 93.1 69.1 90.5 70.1 86.5C70.6 84.6 70.5 84.2 69 83.1C68.3 82.7 67.8 82.1 67.8 81.9C67.8 81.7 67.6 81.4 67.4 81.3C66.7 80.7 68 78.6 69.3 78.2C70.2 77.8 69.1 75.5 66.4 71.9C65.3 70.5 62.6 69.4 62.1 70.3M42 71.1C41.8 71.2 40.9 71.3 40 71.4C37.3 71.6 37.2 72 39 74C41.7 76.8 43.4 77.7 43.6 76.6C43.7 76.3 43.8 75.7 43.9 75.3C44.1 74.5 44.7 73.8 45.2 73.8C45.6 73.8 45.6 73.4 45.2 73C44.8 72.6 45.4 72.3 46.5 72.3C48.2 72.2 48.8 72.8 47.7 73.2C47.1 73.4 47.1 73.5 47.9 73.7C49.4 74.3 49.4 74.3 49.4 76.8L49.4 79.1 51.7 79.2C54.6 79.3 55.1 79 55.4 77.3C55.6 75.5 55.8 75.3 57.3 75.3C59 75.3 60.7 76.1 61 77.1C61.2 78 61.9 78.2 62.8 77.7C64.2 77 62.2 73.5 59.9 72.7C56.3 71.5 44.9 70.5 42 71.1M30.3 73.2C30.3 74.1 31 76.2 31.4 76.3C32.2 76.7 32.2 75.7 31.4 74C30.7 72.7 30.3 72.4 30.3 73.2M58.3 74.4C58.8 74.9 61 75.2 61 74.8C61 74.4 59.9 74 58.8 74C58 74 57.9 74 58.3 74.4M28 80.2C28.1 80.5 28.5 80.7 29.1 80.8C29.7 81 30.9 81.3 31.9 81.7C33.3 82.2 33.8 82.3 34.1 82C34.5 81.6 34.1 81.4 31.9 80.7C28.7 79.7 27.9 79.6 28 80.2M49.4 83.4C49.2 83.5 49 83.6 49 83.8C49 84.2 54.8 83.9 54.9 83.6C55 83.3 50.5 83.1 49.4 83.4M14.5 90.8C14.5 92.5 21.9 95.8 22.4 94.4C22.6 93.8 22.1 93.3 20.3 92.8C18.5 92.2 15.9 90.9 15.6 90.5C15.3 90 14.5 90.2 14.5 90.8';
 /** The Cobra Coin: a thick rim, and the cobra raised out of the gold, lit from the top left. */
@@ -2682,76 +2706,93 @@ function autoPaint(b = $('autoReset')) {
 }
 if (window.ResizeObserver) new ResizeObserver(() => autoPaint()).observe($('autoReset')), new ResizeObserver(() => autoPaint($('ghostAuto'))).observe($('ghostAuto'));
 $('autoReset').onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; autoShow(true); };
-/** What is still to come in a run, for bestLeft. */
+/**
+ * What is still to come in a run, for bestRun; null at a moment when that cannot be told yet, as a tile is still open that belongs before one that was already hit.
+ * A hit: [its place, its points, what can still be made of it: 2 a Perfect, 1 a Great, 0 less, the held tile it begins or -1].
+ */
 function whatIsAhead(e, now) {
-  const W = e.worth, RATE = 8 * SHAKE_MOST / 1000 / e.stretch, from = now - 150, hits = [], holds = [];
-  const list = e.tiles.slice(e.first).filter(t => !t.extra && !t.dead && (t.state === PENDING || t.state === HOLDING));
-  // a hit: [0] time, [1, 2] when it can be a Perfect, [3, 4] a Great, [5, 6] anything, [7] base points, [8] step of a slide,
-  for (const t of list) { const r = e.within(t), open = t.state === PENDING;
-    if (open) hits.push([t.t, t.t - r.perfectWithin - r.ease, t.t + r.perfectWithin, t.t - r.greatWithin - r.ease, t.t + r.greatWithin, t.t - r.early, t.t + r.late, 100, 0, t, 0]);
-    if (!t.hold) continue; const end = t.t + t.hold; let can = end;
-    if (t.slide) { const steps = t.path.length - 1; for (let k = t.crossed; k < steps; k++) { const due = t.t + Math.floor(t.hold * (k + 0.5) / steps), to = t.t + Math.floor(t.hold * (k + 1) / steps); hits.push([to, due - r.perfectWithin, to + r.perfectWithin, due - r.greatWithin, to + r.greatWithin, due - r.greatWithin, to + r.greatWithin, 60, 1, t, k]); can = due - r.greatWithin; } if (t.crossed >= steps) can = from; }
-    holds.push([open ? t.t : Math.max(t.t, now), end, t.slide ? 1 : 0, can, Math.floor(t.pays / 8) * W + 50 * W, t.t, t.pays / t.hold]); }      // [0, 1] from when to when, [2] a slide, [3] from when a slide can be let go of, [4] what the end gives, [5] when it began, [6] how much longer it is in the song itself (Speed Climb)
-  hits.sort((a, b) => a[0] - b[0]); for (const h of hits) { h[9] = null; for (const i of [1, 3, 5]) h[i] = Math.max(h[i], from); }
-  return { hits, stands: !!e.goldTile && e.goldState === 0, holds: holds.sort((a, b) => a[1] - b[1]), rate: RATE * W, spare: 8 * SHAKE_SPARE * W, now, B: e.boostMs, score: e.score, combo: e.combo, clean: e.cleanHits, mult: now < e.boostUntil ? e.mult : 1, until: e.boostUntil, W,
-    gold: e.goldState === 1 ? [e.goldFrom, e.goldUntil] : null, bar: e.goldState === 0 && e.goldAt != null && now <= e.goldAt + e.goldWithin ? [Math.max(now - 60, e.goldAt - e.goldWithin), e.goldAt + e.goldWithin, e.goldAt] : null };
+  now = Math.floor(now); const from = now - Math.floor(300 * e.stretch), hits = [], holds = [], list = [...e.tiles.slice(e.first), ...(e.goldTile ? [e.goldTile] : [])].filter(t => !t.extra && !t.dead && (t.state === PENDING || t.state === HOLDING)).sort((a, b) => a.t - b.t);
+  for (const t of list) { const r = e.within(t), open = t.state === PENDING, end = t.t + t.hold; let id = -1;
+    if (t.hold) { id = holds.length; holds.push({ t: t.t, e: end, s: open ? Math.max(t.t, from) : Math.max(t.t, now), pays: t.pays, slide: t.slide ? 1 : 0, had: open || t.spare == null ? null : Math.min(SHAKE_SPARE * 1000 * e.stretch, t.spare + Math.max(0, now - t.spareAt) * SHAKE_MOST), hit: null }); }
+    if (open) { const h = [t.t, 100, t.t + r.perfectWithin >= from ? 2 : t.t + r.greatWithin >= from ? 1 : 0, id, 1 + t.lane / 10]; hits.push(h); if (id >= 0) holds[id].hit = h; }
+    if (t.slide) { const n = t.path.length - 1; for (let k = t.crossed; k < n; k++) { const to = t.t + Math.floor(t.hold * (k + 1) / n); hits.push([to, 60, to + r.perfectWithin >= from ? 2 : 1, -1, t.path[0] / 10]); } } }
+  hits.sort((a, b) => a[0] - b[0] || a[4] - b[4]); const L = e.steps, z = L[L.length - 1], last = z ? z.key : -1e9; if (hits.length && (hits[0][0] < last || hits[0][0] === last && hits[0][4] < (z.sub ?? 5))) return null; for (const h of holds) { h.hi = h.hit ? hits.indexOf(h.hit) : -1; delete h.hit; }
+  const on = last < e.boostUntil && e.mult > 1;
+  return { hits, holds, B: e.boostMs, W: e.worth, ONE: 1000 * e.stretch, CAP: SHAKE_SPARE * 1000 * e.stretch, R: SHAKE_MOST, score: e.score, combo: e.combo, mult: on ? e.mult : 1, clean: on || e.mult === 1 ? e.cleanHits : 0, until: e.boostUntil,
+    gold: e.goldState === 1 ? [e.goldFrom, e.goldUntil] : null, bar: e.goldState === 0 && e.goldAt != null && from <= e.goldAt + e.goldWithin ? [Math.max(from, e.goldAt - e.goldWithin), e.goldAt + e.goldWithin] : null };
 }
 /**
- * The most a run can still end with, solved from the last tile back to the first: for every hit, the best that can follow when it starts x2 or x4, at K moments of
- * the time it has; every way to hold a bonus back by making a hit a Great on purpose is looked at. [enough]: it may stop once it is above this.
+ * The most a run can still end with, exactly. As everything counts by its place in the song, a bonus can only begin with one of the hits and ends ten seconds on, so every way there is can be gone through,
+ * from the last hit back to the first: what follows when it starts x2, or x4, with hits held back on purpose (a Great is not counted for a bonus), mistakes on purpose, held tiles let go early, and the most
+ * wobbles that are paid, under whatever runs meanwhile. The moment gold is started is any millisecond the bar allows. It is closed in on by halves: a stretch of moments is judged by the most that any of
+ * them could give, and left out when that is no more than what is already known to be possible. [enough]: it may stop once more than this is known to be possible, or known not to be.
  */
-function bestLeft(q, enough = Infinity, K = 5, GK = 9) {
-  const { holds, B, rate } = q, C = 25, golds = [], pts = (base, k) => Math.floor(base * (100 + Math.min(q.combo + k, 100)) / 100) * q.W; if (q.gold) golds.push([q.gold[0], q.gold[1], null]); else if (q.bar) { const [a, b] = q.bar, mid = [b, a]; for (let i = 0; i < GK; i++) golds.push(a + (b - a) * i / (GK - 1)); golds.sort((x, y) => Math.abs(y - (a + b) / 2) - Math.abs(x - (a + b) / 2)); for (let i = 0; i < golds.length; i++) golds[i] = [golds[i], golds[i] + B, golds[i]]; } else golds.push([1, 0, null]);
-  let most = -1;
-  for (const [g0, g1, jerk] of golds) {
-    const H = q.hits.map(h => h.slice()); if (q.stands && jerk != null) { let i = 0; while (i < H.length && H[i][0] < jerk) i++; H.splice(i, 0, [jerk, jerk, jerk, 0, 0, 0, 0, 100, 2, null, 0]); }      // the tile the bar stands in for is hit when the bar is caught
-    const n = H.length; H.forEach((h, i) => { h.push(pts(h[7], i + 1), h[8] === 1 ? pts(60, i + 1) : h[8] === 2 ? 0 : pts(70, i + 1), h[8] === 1 ? pts(60, i + 1) : h[8] === 2 ? 0 : pts(40, i + 1)); });
-    const gf = (a, b) => a < g1 && b >= g0 ? 2 : 1, at = t => t >= g0 && t < g1 ? 2 : 1;
-    // the sound part: what shaking and the ends of held tiles have given up to a moment, at x1 (gold in it)
-    const marks = []; for (const [a, b, slide, , v] of holds) { if (!slide) { marks.push([a, rate, 0], [b, -rate, 0], [a, 0, q.spare * at(a)]); } marks.push([b, 0, v * at(b)]); } if (g1 > g0) marks.push([g0, 0, 0], [g1, 0, 0]); marks.sort((x, y) => x[0] - y[0]);
-    const MT = new Float64Array(marks.length + 1), MV = new Float64Array(marks.length + 1), MS = new Float64Array(marks.length + 1); { let v = 0, sl = 0, last = -1e9; marks.forEach(([t, ds, dv], i) => { if (sl > 1e-9) v += sl * (t - last) * at(last); v += dv; sl += ds; last = t; MT[i] = t; MV[i] = v; MS[i] = sl; }); }
-    const M = marks.length, cum = x => { let a = 0, b = M; while (a < b) { const m = a + b >> 1; if (MT[m] <= x) a = m + 1; else b = m; } return a ? MV[a - 1] + (MS[a - 1] > 1e-9 ? MS[a - 1] * (x - MT[a - 1]) * at(MT[a - 1]) : 0) : 0; };
-    // letting go of a held tile just before a bonus of x[m] ends, when that gives more than its real end
-    const letGo = (u, m) => { let a = 0, b = holds.length, more = 0; while (a < b) { const c = a + b >> 1; if (holds[c][1] < u) a = c + 1; else b = c; } for (let i = a; i < holds.length && i < a + 6; i++) { const [s, end, slide, can, v, began, per] = holds[i]; if (s >= u) continue; const x = u - 1; if (slide) { if (can <= x) more += Math.max(0, v * at(x) * m - v * at(end)); } else more += Math.max(0, (Math.floor((x - began) * per / 8) + (x >= end - 150 ? 50 : 0)) * q.W * at(x) * m - v * at(end) - (cum(end - 0.01) - cum(x))); } return more; };
-    // the hits: their windows and points under this gold
-    const T0 = new Float64Array(n), PE = new Float64Array(n), PL = new Float64Array(n), AE = new Float64Array(n), PV = new Float64Array(n), WV = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) { const h = H[i]; if (h[8] === 2) { T0[i] = PE[i] = PL[i] = AE[i] = jerk; PV[i] = 2 * h[11]; WV[i] = -1e9; continue; } T0[i] = h[0]; PE[i] = h[1]; PL[i] = h[2]; AE[i] = h[5]; PV[i] = Math.max(h[11] * gf(h[1], h[2]), h[12] * gf(h[3], h[4]), h[13] * gf(h[5], h[6])); WV[i] = Math.max(h[12] * gf(h[3], h[4]), h[13] * gf(h[5], h[6])); }
-    const inP = (i, u) => PE[i] < u ? H[i][11] * (H[i][8] === 2 ? 2 : gf(PE[i], Math.min(PL[i], u - 1))) : -1e9;      // as a Perfect before u
-    const inW = (i, u) => { const h = H[i]; if (h[8] === 2) return -1e9; return Math.max(h[3] < u ? h[12] * gf(h[3], Math.min(h[4], u - 1)) : -1e9, h[5] < u ? h[13] * gf(h[5], Math.min(h[6], u - 1)) : -1e9); };      // as anything less
-    const sum = new Float64Array(n + 1); for (let i = 0; i < n; i++) sum[i + 1] = sum[i] + PV[i];
-    const TT = new Float64Array(n * K), CT = new Float64Array(n * K), CU = new Float64Array(n * K), L2 = new Float64Array(n * K), L4 = new Float64Array(n * K);
-    for (let i = 0; i < n; i++) for (let k = 0; k < K; k++) { const x = PE[i] + (PL[i] - PE[i]) * (K - 1 - k) / (K - 1), j = i * K + k; TT[j] = x; CT[j] = cum(x); CU[j] = cum(x + B - 1); L2[j] = letGo(x + B, 2); L4[j] = letGo(x + B, 4); }
-    // a mistake on purpose, just before hit i: it ends a bonus, starts the count again, and the streak
-    const ramp = x => x <= 100 ? x * (x + 1) / 2 : 5050 + (x - 100) * 100, SL = new Float64Array(n + 1), CH = new Float64Array(n), sure = new Uint8Array(n + 1); for (let i = 0; i < n; i++) { SL[i] = Math.min(100, q.score) + 0.59 * q.W * Math.max(0, ramp(q.combo + n) - ramp(q.combo + i) - ramp(n - i)); CH[i] = cum(T0[i]); }
-    const F4 = new Float64Array(n * K), V = new Float64Array((n + 1) * C), D = new Float64Array(C), first = u => { let a = 0, b = n; while (a < b) { const m = a + b >> 1; if (T0[m] < u - 400) a = m + 1; else b = m; } return a; };
-    // x4 from hit i (i itself not in it) until u: the best way out of it
-    const four = (i, u, ct, cu, let4, how) => { let j = Math.max(i + 1, Math.min(first(u), n)), had = 4 * (sum[j] - sum[i + 1]), top = -1e18; for (let k = i + 1; k < j; k++) { const v0 = 4 * (sum[k] - sum[i + 1]) + 3 * (CH[k] - ct) + V[k * C], v = v0 - SL[k]; if (v > top && (sure[k] || v + SL[k] - slipAt(k) > top)) { top = v0 - SL[k]; if (how) { how.out = k; how.slip = true; } } } had += 3 * (cu - ct) + let4; for (; ; j++) { if (j >= n || PL[j] >= u) { const v = had + V[j * C]; if (v > top) { top = v; if (how) { how.out = j; how.slip = false; } } } if (j >= n || AE[j] >= u) break; had += 4 * Math.max(inP(j, u), inW(j, u)); } return top; };
-    // x2 from hit i on until u, with c hits counted; cu: what came by its end, ct: by its start
-    const two = (i, u, c0, ct, cu, let2, how) => { D.fill(-1e18); D[c0] = 0; let lo = c0, hi = c0, top = -1e18;
-      for (let j = i + 1; ; j++) {
-        if (j >= n || PL[j] >= u) { let m = -1e18; for (let c = lo; c <= hi; c++) if (D[c] > m) m = D[c]; const v = m + V[j * C] + (cu - ct) + let2; if (v > top) { top = v; if (how) { how.out = j; how.k = -1; how.slip = false; } } } if (j >= n || AE[j] >= u) break;
-        if (j > i + 1) { let m = -1e18; for (let c = lo; c <= hi; c++) if (D[c] > m) m = D[c]; const v0 = m + CH[j] - ct + V[j * C], v = v0 - SL[j]; if (v > top && (sure[j] || v0 - slipAt(j) > top)) { top = v0 - SL[j]; if (how) { how.out = j; how.k = -1; how.slip = true; } } }
-        const inside = PL[j] < u && T0[j] < u - 400, p = 2 * (inside ? PV[j] : inP(j, u)), w = 2 * (inside ? WV[j] : inW(j, u));
-        if (hi === C - 1 && p > 0) { const b = D[C - 1] + p - ct; for (let k = 0; k < K; k++) { const x = j * K + k; if (TT[x] >= u) continue; const v = b + CT[x] + F4[x]; if (v > top) { top = v; if (how) { how.out = j; how.k = k; how.slip = false; } } } }
-        for (let c = Math.min(hi + 1, C - 1); c >= lo; c--) { const a = c > lo && c - 1 <= hi ? D[c - 1] + p : -1e18, b = c <= hi ? D[c] + w : -1e18; D[c] = a >= b ? a : b; } if (hi < C - 1) hi++; if (D[lo] < -1e17 && lo < hi) lo++; } return top; };
-    // what a mistake before hit j really costs: the streak is followed along the best way on from there, until it is back at 100
-    const slipAt = j => { if (sure[j]) return SL[j]; sure[j] = 1; let lost = 0, k = 0, i = j, c = 0; const less = (m, x) => { k++; const h = H[m]; lost += x * (h[11] - pts(h[7], k - q.combo)) * (PV[m] > h[11] ? 2 : 1); };
-      const run = (h, from, x) => { for (let m = from; m < h.out && k < 100; m++) less(m, x); i = h.out; c = 0; if (h.slip) k = 100; };
-      while (i < n && k < 100) { const v = V[i * C + c], p = PV[i] + (c === C - 1 ? T[i] : V[(i + 1) * C + c + 1]), w = WV[i] + V[(i + 1) * C + c]; if (p < v && w < v) break; less(i, 1); if (p < v) { i++; continue; } if (c < C - 1) { i++; c++; continue; }
-        const x = i * K + TK[i], u = TT[x] + B, h = {}; two(i, u, 0, CT[x], CU[x], L2[x], h); if (h.k < 0) run(h, i + 1, 2); else { for (let m = i + 1; m <= h.out && k < 100; m++) less(m, 2); const y = h.out * K + h.k, f = {}, at4 = h.out; four(at4, TT[y] + B, CT[y], CU[y], L4[y], f); run(f, at4 + 1, 4); } }
-      return SL[j] = Math.min(100, q.score) + lost; };
-    const total = cum(1e12), T = new Float64Array(n), TK = new Int8Array(n);
-    for (let i = n - 1; i >= 0; i--) {
-      for (let k = 0; k < K; k++) { const x = i * K + k; F4[x] = four(i, TT[x] + B, CT[x], CU[x], L4[x]); }
-      let t = -1e18; for (let k = 0; k < K; k++) { const x = i * K + k, v = two(i, TT[x] + B, 0, CT[x], CU[x], L2[x]); if (v > t) { t = v; TK[i] = k; } } T[i] = t;
-
-      for (let c = 0; c < C; c++) { const p = PV[i] + (c === C - 1 ? T[i] : V[(i + 1) * C + c + 1]), w = WV[i] + V[(i + 1) * C + c]; let v = Math.max(p, w); if (c && V[i * C] - SL[i] > v && (sure[i] || V[i * C] - slipAt(i) > v)) { v = V[i * C] - SL[i]; } V[i * C + c] = v; }
-    }
-    const nowC = cum(q.now), u = q.until; let v; if (q.mult === 4) v = four(-1, u, nowC, cum(u - 1), letGo(u, 4)); else if (q.mult === 2) v = two(-1, u, q.clean, nowC, cum(u - 1), letGo(u, 2)); else v = V[q.clean];
-    v = Math.ceil(q.score + v + total);
-    if (v > most) { most = v; } if (most > enough) return most;
-  }
-  return Math.max(most, q.score);
+function bestRun(q, enough = Infinity, plan = null) {
+  const { hits, holds, B, W, ONE, CAP, R } = q, n = hits.length, C = 25, S = C + 1, NO = -1e15, T = hits.map(h => h[0]), longest = Math.max(0, ...holds.map(h => h.e - h.t)), HT = holds.map(h => h.t), LV = [1, 2, 4];
+  let gl = 1e12, gh = -1e12;      // gold: from gl on, and before gh (for a stretch of moments: the most any of them could cover)
+  const pts = (base, k) => Math.floor(base * (100 + Math.min(k, 100)) / 100), gold = t => t >= gl && t < gh ? 2 : 1;
+  // the most that wobbles give up to q1, with ba before z and bb from z on: turns are saved up at a set pace, and no more than CAP of them
+  const wobble = (h, q1, z, ba, bb) => { const p0 = h.s; if (q1 < p0) return 0; const cuts = [p0]; for (const c of [z, gl, gh]) if (c > p0 && c <= q1 && !cuts.includes(c)) cuts.push(c); cuts.sort((a, b) => a - b);
+    const seg = []; cuts.forEach((c, i) => { const end = i + 1 < cuts.length ? cuts[i + 1] - 1 : q1, m = (c < z ? ba : bb) * gold(c); if (seg.length && seg[seg.length - 1].m === m) seg[seg.length - 1].b = end; else seg.push({ a: c, b: end, m }); });
+    const had = h.had != null ? h.had : CAP, F = (i, j) => Math.min(seg[j].b - seg[i].a + 1, Math.floor(((i === 0 ? had : CAP) + R * (seg[j].b - seg[i].a)) / ONE)), k = seg.length; if (k === 1) return F(0, 0) * 8 * seg[0].m * W;
+    let top = 0; const c = new Array(k).fill(0), go = (i, v) => { if (i === k) { if (v > top) top = v; return; } let most = F(i, i), sum = 0; for (let a = i - 1; a >= 0; a--) { sum += c[a]; most = Math.min(most, F(a, i) - sum); } for (let x = most; x >= 0 && x > most - 5; x--) { c[i] = x; go(i + 1, v + x * seg[i].m); } }; go(0, 0); return top * 8 * W; };
+  // what a held tile gives, apart from the tap
+  const kept = new Map(), held = (i, z, ba, bb) => { const h = holds[i]; if (z <= h.t) { z = h.t; ba = bb; } else if (z > h.e) { z = h.e + 1; bb = ba; } const far = gl > h.e || gh <= h.t, key = far ? ((i * 8192 + z - h.t) * 5 + ba) * 5 + bb : 0; if (far) { const had = kept.get(key); if (had !== undefined) return had; }
+    const m = t => (t < z ? ba : bb) * gold(t), gain = (p, k) => Math.round(p * k * W), L = h.e - h.t; let top = 0;
+    if (h.slide) top = gain(Math.floor(h.pays / 8) + 50, m(h.e)); else { const ends = [h.e]; for (const x of [z - 1, gh - 1]) if (x < h.e && x >= h.s) ends.push(x);
+      for (const x of ends) { const ms = x - h.t, v = gain(Math.floor(ms * h.pays / L / 8), m(x)) + (ms >= L - 150 ? gain(50, m(x)) : 0) + wobble(h, x === h.e ? x - 1 : x, z, ba, bb); if (v > top) top = v; } }
+    if (far) kept.set(key, top); return top; };
+  const PV = {}, WV = {}, S4 = new Float64Array(n + 1), wh = {}; for (const m of LV) { PV[m] = new Float64Array(n); WV[m] = new Float64Array(n); }
+  /** What changes for the held tiles that are down at z, when a bonus goes from ba to bb there, between the hits before i0 and those from i0 on. */
+  const turn = (z, i0, ba, bb) => { let a = 0, b = HT.length, d = 0; while (a < b) { const m = a + b >> 1; if (HT[m] < z - longest - 1) a = m + 1; else b = m; } for (; a < HT.length && HT[a] <= z; a++) { const h = holds[a], x = h.hi < i0; if (x ? h.e >= z : h.t < z) d += held(a, z, ba, bb) - wh[x ? ba : bb][a]; } return d; };
+  const firstAt = u => { let a = 0, b = n; while (a < b) { const m = a + b >> 1; if (T[m] < u) a = m + 1; else b = m; } return a; };
+  const V = new Float64Array((n + 1) * S), X2 = new Float64Array(n), X4 = new Float64Array(n), SL = new Float64Array(n + 1), sure = new Uint8Array(n + 1), later = new Map();
+  // from hit j on, x4 until u: [how] tells where it ends, and whether by a mistake
+  const four = (j, u, how) => { const k = Math.max(j + 1, firstAt(u)); let top = S4[k] - S4[j + 1] + turn(u, k, 4, 1) + V[k * S]; if (how) { how.out = k; how.slip = 0; }
+    for (let m = j + 1; m < k; m++) { const d = S4[m] - S4[j + 1]; if (d + SL[m] + 1e4 > top) { const x = d + turn(T[m], m, 4, 1); const w = x + SL[m] > top ? x + slip(m, top - x) : NO; if (w > top) { top = w; if (how) { how.out = m; how.slip = 1; } } } } return top; };
+  const two = (i, c0, u, how) => { const k = Math.max(i + 1, firstAt(u)), D = new Float64Array(C).fill(NO); D[c0] = 0; let top = NO; const cut = []; if (how) how.all = [];
+    for (let j = i + 1; ; j++) { let m = NO, mc = 0; for (let c = 0; c < C; c++) if (D[c] > m) { m = D[c]; mc = c; } if (how) how.all.push(D.slice()); if (j === k) { const v = m + turn(u, k, 2, 1) + V[k * S]; if (v > top) { top = v; if (how) { how.out = k; how.c = mc; how.what = 0; } } break; }
+      if (j > i + 1 && m > -1e14) cut.push([j, m, mc]);
+      const p = PV[2][j], w = WV[2][j], f = D[C - 1] + p + X4[j]; if (f > top) { top = f; if (how) { how.out = j; how.c = C - 1; how.what = 2; } } for (let c = C - 1; c > 0; c--) D[c] = Math.max(D[c - 1] + p, D[c] + w); D[0] += w; } 
+    for (const [j, m, mc] of cut) if (m + SL[j] + 1e4 > top) { const x = m + turn(T[j], j, 2, 1), w = x + SL[j] > top ? x + slip(j, top - x) : NO; if (w > top) { top = w; if (how) { how.out = j; how.c = mc; how.what = 1; } } }
+    return top; };
+  // the points of hit i as number k of its streak, and the best from it on when it starts a bonus, or with c hits counted
+  const worth = (i, k) => { const [t, base, can, id] = hits[i], g = gold(t); for (const m of LV) { const tail = id >= 0 ? wh[m][id] : 0; PV[m][i] = can === 2 ? Math.round(pts(base, k) * m * g * W) + tail : NO; WV[m][i] = Math.round(pts(base === 60 ? 60 : can ? 70 : 40, k) * m * g * W) + tail; } };
+  const from = (i, all = true) => { const p = PV[1][i], w = WV[1][i]; X4[i] = p < 0 ? NO : four(i, T[i] + B) + turn(T[i], i + 1, 2, 4); X2[i] = p < 0 ? NO : two(i, 0, T[i] + B) + turn(T[i], i + 1, 1, 2);
+    for (let c = 0; c < C; c++) { let v = Math.max(p + (c === C - 1 ? X2[i] : V[(i + 1) * S + c + 1]), w + V[(i + 1) * S + c]); if (c && all && SL[i] > v) v = Math.max(v, slip(i, v)); V[i * S + c] = v; } };
+  /** Goes through the next hits from k on anew, with a streak that is at [at] by then, up to where it is at a hundred and all is as it was; [read] what came out, and everything is put back. */
+  const anew = (k, at, read) => { const e = Math.min(n, k + 100 - at), was = [V.slice(k * S, e * S), X2.slice(k, e), X4.slice(k, e), S4.slice(k, e), ...LV.flatMap(m => [PV[m].slice(k, e), WV[m].slice(k, e)])];
+    for (let i = k; i < e; i++) worth(i, i - k + 1 + at); for (let i = e - 1; i >= k; i--) S4[i] = S4[i + 1] - Math.max(PV[4][i], WV[4][i]); for (let i = e - 1; i >= k; i--) from(i, i > k); const v = read();
+    V.set(was[0], k * S); X2.set(was[1], k); X4.set(was[2], k); S4.set(was[3], k); LV.forEach((m, x) => { PV[m].set(was[4 + 2 * x], k); WV[m].set(was[5 + 2 * x], k); }); return v; };
+  /**
+   * What is still to come after a mistake on purpose just before hit k, where that is more than [need]: the streak starts again. SL is the most it could be; it is looked at more closely (sure) only as long as it
+   * is above that: first from every GAP-th hit on, with a streak as if none of those before it had been lost, for all mistakes in between at once, and then as it is.
+   */
+  const GAP = Math.min(12, C >> 1), rough = new Map(); let loose = 0;
+  const slip = (k, need) => {
+    if (sure[k] < 1) { sure[k] = 1; const g = Math.min(n, Math.ceil(k / GAP) * GAP); if (!rough.has(g)) { loose++; rough.set(g, g === n ? new Float64Array(GAP) : anew(g, GAP - 1, () => { const o = new Float64Array(GAP); let m = NO; for (let c = 0; c < GAP; c++) o[c] = m = Math.max(m, V[g * S + c]); return o; })); loose--; }
+      let v = rough.get(g)[g - k]; for (let i = k; i < g; i++) { const [t, base, , id] = hits[i]; v += Math.round(pts(base, i - k + 1) * gold(t) * W) + (id >= 0 ? wh[4][id] : 0); } SL[k] = Math.min(SL[k], v - 100); }
+    if (sure[k] > 1 || loose || SL[k] <= need) return SL[k]; const free = T[k] >= gh; let v = free ? later.get(k) : undefined; if (v === undefined) v = anew(k, 0, () => V[k * S]) - 100; if (free) later.set(k, v); sure[k] = 2; return SL[k] = v; };
+  const solve = (a, b) => { gl = a; gh = b; sure.fill(0); rough.clear(); for (const m of LV) wh[m] = holds.map((h, i) => held(i, -1e9, m, m)); for (let i = 0; i < n; i++) { worth(i, q.combo + i + 1); S4[i + 1] = S4[i] + Math.max(PV[4][i], WV[4][i]); }
+    V.fill(0, n * S); SL[n] = NO;
+    for (let i = n - 1; i >= 0; i--) { SL[i] = NO; from(i); let less = 0; for (let m = 1; m <= 100 && i + m <= n; m++) { const [, base, can] = hits[i + m - 1], b = base === 60 ? 60 : can ? 70 : 40; less += Math.floor((pts(b, q.combo + i + m) - pts(b, m)) * W); }
+      if (i > 0 && T[i] === T[i - 1]) { sure[i] = 2; continue; } /* (no mistake fits between two of the same moment) */ SL[i] = V[i * S] - less - 100; for (let c = 1; c < C; c++) if (SL[i] > V[i * S + c]) { const v = slip(i, V[i * S + c]); if (v > V[i * S + c]) V[i * S + c] = v; } }
+    let v = 0; holds.forEach((h, i) => { if (h.hi < 0) v += wh[q.mult][i]; }); return q.score + v + (q.mult === 4 ? four(-1, q.until) : q.mult === 2 ? two(-1, q.clean, q.until) : V[q.clean]); };
+  // the way it goes: what is held back (2), and where mistakes are
+  const trace = () => { const out = []; let i = 0, c = q.clean, mode = q.mult, u = q.until; const same = (a, b) => Math.abs(a - b) < 1e-6;
+    while (i < n) {
+      if (mode === 4) { const how = {}; four(i - 1, u, how); for (; i < how.out; i++) out.push({ i, kind: PV[4][i] >= WV[4][i] ? 1 : 2 }); if (how.slip) { out.push({ slip: i }); break; } mode = 1; c = 0; continue; }
+      if (mode === 2) { const how = {}, i0 = i; two(i - 1, c, u, how); const kinds = []; let k = how.c; for (let j = how.out - 1; j >= i0; j--) { const E = how.all[j - i0], now = how.all[j - i0 + 1][k]; if (k > 0 && same(E[k - 1] + PV[2][j], now)) { kinds.unshift({ i: j, kind: 1 }); k--; } else kinds.unshift({ i: j, kind: 2 }); } out.push(...kinds); i = how.out; if (how.what === 2) { out.push({ i, kind: 1, up: 4 }); u = T[i] + B; i++; mode = 4; } else { if (how.what === 1) { out.push({ slip: i }); break; } mode = 1; } c = 0; continue; }
+      const v = V[i * S + c]; if (same(v, PV[1][i] + (c === C - 1 ? X2[i] : V[(i + 1) * S + c + 1]))) { if (c === C - 1) { out.push({ i, kind: 1, up: 2 }); u = T[i] + B; mode = 2; c = 0; } else { out.push({ i, kind: 1 }); c++; } i++; } else if (same(v, WV[1][i] + V[(i + 1) * S + c])) { out.push({ i, kind: 2 }); i++; } else { out.push({ slip: i }); break; } }
+    return out; };
+  const exact = (a, b) => { const v = solve(a, b); return [v, plan ? trace() : null]; };
+  if (q.gold || !q.bar) { const [v, way] = q.gold ? exact(q.gold[0], q.gold[1]) : exact(1e12, -1e12); if (plan) { plan.way = way; plan.g = null; } return Math.max(v, q.score); }
+  // moments that no tile and no held tile can tell apart are looked at once
+  const [a0, b0] = q.bar, G = [], down = t => holds.some(h => h.t <= t && h.e >= t - 1); let was = ''; for (let g = a0; g <= b0; g++) { const is = down(g) || down(g + B) ? 'g' + g : firstAt(g) + ' ' + firstAt(g + B); if (is !== was || g === b0) G.push(g); was = is; }
+  let best = -1; const open = [], one = i => { const [v, way] = exact(G[i], G[i] + B); if (v > best) { best = v; if (plan) { plan.way = way; plan.g = G[i]; } } }, add = (a, b) => { if (a === b) return one(a); const v = solve(G[a], G[b] + B); if (v > best) open.push([v, a, b]); };
+  one(G.length >> 1); if (G.length > 1 && best <= enough) add(0, G.length - 1);
+  while (open.length && best <= enough) { open.sort((x, y) => y[0] - x[0]); const [v, a, b] = open.shift(); if (v <= best) break; if (enough < Infinity && v <= enough) return v; const m = a + b >> 1; one(m); if (m > a) add(a, m - 1); if (m < b) add(m + 1, b); }
+  return Math.max(best, q.score);
 }
 /** The highest score possible on a song and difficulty (key as in the scores). Worked out beside the page once, then kept on this phone. */
 const topBusy = new Map();
@@ -2759,29 +2800,29 @@ function scoreTop(song, key) {
   const [diff] = key.split('@'), rate = FAST_KEY.test(key) ? 1.5 : 1, doc = song.levels || {}, notes = ((doc.levels || {})[diff] || []).filter(n => n[0] >= FIRST_TILE_MS); if (!notes.length) return Promise.resolve(null);
   const id = TOP_V + ' ' + song.id + ' ' + key + ' ' + (song.levelsHash || ''), had = stored('tops', {})[id]; if (had) return Promise.resolve(had); if (topBusy.has(id)) return topBusy.get(id);
   const e = new Engine(notes, KEY_SIZE[diff], rate, diff === 'EXTREME'), p = { song, rate, engine: e, beats: doc.beats || [], keySize: KEY_SIZE[diff], approach: fallMs(doc.beats || []) }; e.goldStands = true; if (notes.length >= 8) { e.goldAt = goldSpot(p); goldRoom(p); }
-  const o = whatIsAhead(e, -1e4), job = new Promise((ok, no) => { let man = null; const here = () => { try { ok(bestLeft(o)); } catch (x) { no(x); } };
+  const o = whatIsAhead(e, -1e4), job = new Promise((ok, no) => { let man = null; const here = () => { try { ok(bestRun(o)); } catch (x) { no(x); } };
     try { man = sumWorker(); } catch (x) { return here(); }
     man.onmessage = m => { man.terminate(); ok(m.data); }; man.onerror = () => { man.terminate(); here(); }; man.postMessage(o); }).then(n => { const all = stored('tops', {}), old = Object.keys(all); if (old.length > 60) delete all[old[0]]; all[id] = n; keep('tops', all); return n; }).finally(() => topBusy.delete(id));
   topBusy.set(id, job); return job;
 }
-const TOP_V = 3;      // one more whenever the scoring, or the sum above, changes
+const TOP_V = 4;      // one more whenever the scoring, or the sum above, changes
 /** Has the sum done beside the game, so that no picture is ever late because of it. Where that cannot be, it is done here. The answer lands in p.autoMost. */
-const sumWorker = () => new Worker(URL.createObjectURL(new Blob([bestLeft.toString() + '\nonmessage = m => postMessage(bestLeft(m.data, m.data.enough));'], { type: 'text/javascript' })));
-const SUM_ROOM = 150;      // the sum can be this little too low (it looks at some moments, not at every one): a run is only given up when it is out of reach by more
+const sumWorker = () => new Worker(URL.createObjectURL(new Blob([bestRun.toString() + '\nonmessage = m => postMessage(bestRun(m.data, m.data.enough));'], { type: 'text/javascript' })));
 let sumMan = null, sumFor = null;
+/** Gives false at a moment when it cannot be told yet (see whatIsAhead). */
 function autoAsk(p, now, goal) {
-  const q = { ...whatIsAhead(p.engine, now), enough: goal }, from = performance.now(), said = most => { if (sumFor === p) sumFor = null; p.autoTook = performance.now() - from; p.autoRest = performance.now() + 4 * p.autoTook; p.autoMost = most + SUM_ROOM; };
+  const ahead = whatIsAhead(p.engine, now); if (!ahead) return false; const q = { ...ahead, enough: goal }, from = performance.now(), said = most => { if (sumFor === p) sumFor = null; p.autoTook = performance.now() - from; p.autoRest = performance.now() + 4 * p.autoTook; p.autoMost = most; };
   if (sumMan == null) try { sumMan = sumWorker(); } catch (e) { sumMan = false; }
-  if (!sumMan) return said(bestLeft(q, goal)); sumFor = p; sumMan.onmessage = m => { if (sumFor === p) said(m.data); }; sumMan.onerror = () => { sumMan = false; sumFor = null; }; sumMan.postMessage(q);
+  if (!sumMan) { said(bestRun(q, goal)); return true; } sumFor = p; sumMan.onmessage = m => { if (sumFor === p) said(m.data); }; sumMan.onerror = () => { sumMan = false; sumFor = null; }; sumMan.postMessage(q); return true;
 }
-/** In a run at a bounty or a challenge with Auto reset on: looks, after every slip and every few seconds, whether it can still be won. If not: a word about it, and from the start again. */
+/** In a run at a bounty or a challenge with Auto reset on: looks, after every slip and every second, whether it can still be won. If not: a word about it, and from the start again. */
 function autoStep(p, now) {
   const goal = autoGoal(p); if (!goal || p.mode === 'climb' || !autoReset(p) || p.autoOff) return false;      // (a Speed Climb ends by dying, and its score always counts, so it is never cut off: see finish)
   const e = p.engine, slips = e.great + e.good + e.misses + ' ' + e.goldState;
-  if (p.autoMost != null) { const most = p.autoMost; p.autoMost = null; p.autoCan = most - SUM_ROOM;
+  if (p.autoMost != null) { const most = p.autoMost; p.autoMost = null; p.autoCan = most;
     if (!p.autoOnce) { p.autoOnce = true; if (most <= goal.score) { p.autoOff = true; return false; } }      // out of reach before the first tile (say, no gold bar on this phone): starting over would never end
     p.autoLost = most <= goal.score; }
-  if (!p.autoLost && sumFor !== p && performance.now() >= (p.autoRest || 0) && (p.autoSlips !== slips || now >= (p.autoAt || 0))) { p.autoSlips = slips; p.autoAt = now + 3000 * p.rate; autoAsk(p, now, goal.score); }
+  if (!p.autoLost && sumFor !== p && performance.now() >= (p.autoRest || 0) && (p.autoSlips !== slips || now >= (p.autoAt || 0))) { if (autoAsk(p, now, goal.score)) { p.autoSlips = slips; p.autoAt = now + 1000 * p.rate; } }
   if (!p.autoLost || !e.resolved || e.finished) return false;
   p.over = true; stopSound(); diag('run', 'auto reset at ' + e.score + ' of ' + goal.score + ', at most ' + p.autoCan + ' was left, tile ' + e.resolved + ' of ' + e.real + ', ' + e.great + ' great ' + e.good + ' good ' + e.misses + ' missed, gold ' + e.goldState); setTimeout(diagTail, 60);
   shade(`<h2>${p.challenge ? 'Challenge' : p.from ? 'Bounty' : 'Ghost'} out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
@@ -2790,7 +2831,7 @@ function autoStep(p, now) {
 function bountyBar() { const b = $('openBounty'), n = TOKEN(22) + `<span>${tokensNow().toLocaleString()}</span>`; for (const id of ['tokenN', 'bountiesTok']) if ($(id).dataset.n !== String(tokensNow())) { $(id).dataset.n = tokensNow(); $(id).innerHTML = n; } $('homeBar').style.display = bountiesOn() ? '' : 'none'; const cash = me() && me() !== BOSS ? walletOf(me()) : 0, w = $('walletN'); w.style.display = cash > 0 ? '' : 'none'; if (w.dataset.n !== String(cash)) { w.dataset.n = cash; w.innerHTML = WALLET(23) + `<span>${moneyOf(cash)}</span>`; } if (bountiesOn() && !b.querySelector('span')) b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10.500" fill="#ffd23c" stroke="#a87608" stroke-width="1.500"/><path d="M15.500 8.500c-.6-1.200-1.800-1.800-3.500-1.800-2 0-3.300.9-3.300 2.500 0 3.600 6.900 1.700 6.900 5.300 0 1.700-1.400 2.700-3.600 2.700-1.900 0-3.200-.7-3.800-2.100M12 4.800v14.400" fill="none" stroke="#6b4700" stroke-width="1.900" stroke-linecap="round"/></svg><span>Bounty</span>' + bills(7, '90px'); }
 const bountyOffers = async () => (await allSongs()).flatMap(song => bountiesOf(song).map(b => ({ b, song }))).sort((x, y) => !!x.b.win - !!y.b.win || y.b.dollars - x.b.dollars || x.b.at - y.b.at);
 const bountyArt = song => { const th = (song.levels || {}).theme || [141, 150]; return `<span class="bArt" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(song)}</span>`; };
-/** Every bounty, a card for each. A song is only found here while there is a bounty on it (see inBounty). */
+/** Every bounty, a card for each. */
 // ---- How a player gets paid. What they linked is pay/<player>.json, { cashapp, venmo, paypal: their name there, cash: true, at }; Cobra's phone alone reads those of others.
 // None of these services tells an app whose a name is, so the player looks at their own page there and says that it is theirs.
 const PAY = {
@@ -2992,7 +3033,7 @@ function tapeOf(q) {
 function showSteps(e, r, gold) {
   const steps = [], drops = []; for (let i = 2; i < r.length; i += 2) if (r[i + 1] - r[i - 1] <= -MISS_COST) drops.push(r[i]);
   const lost = t => { const from = t.t + e.late; return drops.some(d => d >= from && d <= from + 190 * e.stretch); };      // a tile that went by without a hit took its points off at a known moment
-  const act = (t, kind, a, b) => { steps.push([t, kind, a, b]); showAct(e, kind, a, b, t); }, gain = (tile, T) => { const off = Math.abs(T - tile.t), w = e.within(tile), base = off <= w.perfectWithin + (T < tile.t ? w.ease : 0) ? 100 : off <= w.greatWithin + (T < tile.t ? w.ease : 0) ? 70 : 40; return Math.round(Math.floor(base * (100 + Math.min(e.combo + 1, 100)) / 100) * e.times(T) * e.worth); };
+  const act = (t, kind, a, b) => { steps.push([t, kind, a, b]); showAct(e, kind, a, b, t); }, gain = (tile, T) => { const off = Math.abs(T - tile.t), w = e.within(tile), base = off <= w.perfectWithin + (T < tile.t ? w.ease : 0) ? 100 : off <= w.greatWithin + (T < tile.t ? w.ease : 0) ? 70 : 40; return Math.round(Math.floor(base * (100 + Math.min(e.combo + 1, 100)) / 100) * e.times(e.goldOld ? T : tile.t) * e.worth); };
   if (gold && gold[1]) { e.jerkAt = gold[1]; }
   for (let i = 0; i < r.length; i += 2) {
     const T = r[i], S = r[i + 1]; if (e.jerkAt && T >= e.jerkAt && e.goldState === 0) act(e.jerkAt, 'gold'); showUpdate(e, T);
@@ -3018,8 +3059,8 @@ function showAct(e, kind, a, b, t) {
 }
 /** Works out the whole run before it is shown, and the fingers: the real ones if they were kept, otherwise one on every tile that was hit. */
 function showReady(p) {
-  const w = p.show, e = p.engine, g = w.run.gold, at = g ? g.length ? g[0] : null : e.goldAt; e.goldStands = !!(g && g[2]); e.goldAt = at; if (g && g.length > 2) goldRoom(p); if (e.goldAt != null) e.goldThick = barThick(p, e.goldAt, standIn(e.tiles, e.goldAt));      // (a run from before that was kept has every tile)
-  const plan = new Engine([...e.tiles, ...(e.goldTile ? [e.goldTile] : [])].map(t => [t.t, t.lane, t.hold, t.to]), p.keySize, p.rate, p.diff === 'EXTREME'); plan.goldStands = e.goldStands; plan.goldAt = e.goldAt;
+  const w = p.show, e = p.engine, g = w.run.gold, at = g ? g.length ? g[0] : null : e.goldAt; e.goldOld = !(w.run.rule >= 2); e.goldStands = !!(g && g[2]); e.goldAt = at; if (g && g.length > 2) goldRoom(p); if (e.goldAt != null) e.goldThick = barThick(p, e.goldAt, standIn(e.tiles, e.goldAt));      // (a run from before that was kept has every tile)
+  const plan = new Engine([...e.tiles, ...(e.goldTile ? [e.goldTile] : [])].map(t => [t.t, t.lane, t.hold, t.to]), p.keySize, p.rate, p.diff === 'EXTREME'); plan.goldOld = e.goldOld; plan.goldStands = e.goldStands; plan.goldAt = e.goldAt;
   w.steps = showSteps(plan, w.run.run, g); w.at = 0; w.ghost = 0; w.fingers = []; w.wait = []; w.hits = plan.perfect + plan.great + plan.good;
   if (w.run.fingers && w.run.fingers.length) { const F = w.run.fingers, down = new Map(); let t = 0; for (let i = 0; i < F.length; i += 5) { const [how, id] = [F[i], F[i + 1]], x = F[i + 2] / 1000, y = F[i + 3] / 1000; t += F[i + 4]; let f = down.get(id); if (how === 0) { f = { pts: [], up: null }; w.wait.push(f); down.set(id, f); } if (!f) continue; f.pts.push([t, x, y]); if (how === 2) { f.up = t; down.delete(id); } } }
   else { const mid = lane => (laneX(lane, p.diff === 'EXTREME' ? 1 : 0) + laneWide(lane, p.diff === 'EXTREME' ? 1 : 0) / 2) / W, on = new Map();
@@ -4156,7 +4197,7 @@ function draw(p, now) {
     g.fillStyle = gold ? GOLDC : shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x' + e.times(now), W / 2 + 96, y0 + 46);
     if (boost) { const left = Math.max(0, Math.min(1, (e.boostUntil - now) / e.boostMs)); g.fillStyle = shadeC; g.fillRect(W / 2 - 60 * left, y0 + 76, 120 * left, 4); }
     if (gold) { const left = Math.max(0, Math.min(1, (e.goldUntil - now) / e.boostMs)); g.fillStyle = GOLDC; g.fillRect(W / 2 - 60 * left, y0 + (boost ? 83 : 76), 120 * left, 4); }
-    const age = now - e.boostFrom, gage = now - e.goldFrom;
+    const age = Math.max(0, now - e.boostFrom), gage = now - e.goldFrom;
     // The big number when a bonus starts. With both running it is what they come to together: x4 or x8, gold with a rainbow edge.
     const pop = Math.min(gage >= 0 ? gage : 1e9, boost && age >= 0 ? age : 1e9);
     if (pop <= 900) {
@@ -4412,8 +4453,9 @@ function tapAt(p, id, x, now) {
 function sideTap(p, x, now) {
   const e = p.engine; if (!e.sides || p.eye) return false;
   const [lane, frac] = laneAt(x, openOf(p, songNow())), which = lane === 0 || (lane === 1 && frac < 0.24) ? 0 : lane === 3 || (lane === 2 && frac > 0.76) ? 1 : -1; if (which < 0) return false;
-  const got = e.side(which, which ? 3 : 0, now); if (!got) return false; e.flashAt[which ? 3 : 0] = now; e.flashBad[which ? 3 : 0] = false;
-  if (got === 2 && (e.jerk(now) || battleStrike(p, now)) && navigator.vibrate) navigator.vibrate(60);
+  const got = e.side(which, which ? 3 : 0, now), caught = got === 2 || got === 4; if (got > 2) { if (caught && (e.jerk(now) || battleStrike(p, now)) && navigator.vibrate) navigator.vibrate(60); return false; }      // (the bar first, then the tile)
+  if (!got) return false; e.flashAt[which ? 3 : 0] = now; e.flashBad[which ? 3 : 0] = false;
+  if (caught && (e.jerk(now) || battleStrike(p, now)) && navigator.vibrate) navigator.vibrate(60);
   return true;
 }
 canvas.addEventListener('pointerdown', ev => {
@@ -4610,7 +4652,7 @@ async function listSongs() {
   await wipeOld();
   $('meName').textContent = myName() || 'Settings'; $('meFace').src = faceOf(me());
   { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
-  const proud = !!(picking && picking.proud), every = (await allSongs()).filter(x => proud ? proudKeys(x).length : !inBounty(x) && (devOn() || !isAcc(x))).sort(byTitle);   // always in alphabetical order (the experiment's copies only while it is on)
+  const proud = !!(picking && picking.proud), every = (await allSongs()).filter(x => proud ? proudKeys(x).length : (devOn() || !isAcc(x))).sort(byTitle);   // always in alphabetical order (the experiment's copies only while it is on)
   // The Sort button: All, Favorites, then every genre (whether or not it has songs yet).
   const have = GENRES_AZ, pick = localStorage.genre === 'Favorites' || have.includes(named(localStorage.genre)) ? named(localStorage.genre) : 'All';
   const favs = stored('favs', []);      // the songs this player has put a heart on (hold a song), on this device
@@ -4723,7 +4765,7 @@ let backTo = '';
 const wordsOf = text => (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
 async function findNow() {
   const terms = wordsOf($('findIn').value), favs = stored('favs', []);
-  const found = (await allSongs()).filter(x => { if (inBounty(x) || picking && picking.proud && !proudKeys(x).length) return false; const words = [...wordsOf(x.title), ...wordsOf(x.artist)], artist = wordsOf(x.artist).join(' ');
+  const found = (await allSongs()).filter(x => { if (picking && picking.proud && !proudKeys(x).length) return false; const words = [...wordsOf(x.title), ...wordsOf(x.artist)], artist = wordsOf(x.artist).join(' ');
     return terms.every(t => words.some(w => w.startsWith(t))) || (terms.length > 0 && artist.startsWith(terms.join(' '))); }).sort(byTitle);
   $('findList').innerHTML = '';
   for (const x of found) { const row = songRow(x, favs); row.classList.remove('fresh'); row.onclick = () => { backTo = 'find'; $('findIn').blur(); prefs.fast = false; songMode = null; showSheet(x); }; $('findList').appendChild(row); }
@@ -6073,7 +6115,7 @@ function atkIcon(kind, x, y, size) {
 function drawEnds(bar, y, now, open, [light, dark, mid], clock) {
   const h = Math.min(H * 0.12, W / LANES * 1.2) * KEY_SIZE.EXPERT, fade = g.globalAlpha;
   for (const which of [0, 1]) {
-    const lane = which ? 3 : 0, x = laneX(lane, open) + 3, w = laneWide(lane, open) - 6, on = bar.sides && now - bar.sides[which] < 200, c = g.createLinearGradient(0, y - h / 2, 0, y + h / 2);
+    const lane = which ? 3 : 0, x = laneX(lane, open) + 3, w = laneWide(lane, open) - 6, on = bar.sides && now - bar.sides[which][0] < 200, c = g.createLinearGradient(0, y - h / 2, 0, y + h / 2);
     c.addColorStop(0, light); c.addColorStop(0.45, mid); c.addColorStop(1, dark); g.shadowColor = mid; g.shadowBlur = glowOf(on ? 26 : 12 + 5 * Math.sin(clock * 0.01)); g.fillStyle = on ? '#fff' : c; rr(x, y - h / 2, w, h, 10); g.shadowBlur = 0;
     hitStripe(x, y, w, h); g.fillStyle = 'rgba(20,6,30,.6)'; circle(x + w / 2, y, h * 0.36); g.fillStyle = '#fff'; circle(x + w / 2, y, h * 0.19); g.globalAlpha = fade;
   }
