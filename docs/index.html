@@ -941,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 298;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 299;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3455,6 +3455,7 @@ const signs = {}, signOf = kind => { if (!signs[kind]) { const c = document.crea
 /** A slot machine to play with while a match loads. There it is only for fun: nothing is bet, won or saved. The reels are moved by the browser itself,
  *  so they keep turning while the song is being worked on. The same two stand in for every screen, so a spin goes on from one to the next.
  *  Where there is something to win only one is there. [nth]: which of the two. */
+const FINGER_FOR = [];      // THE SWITCH FOR THE FINGER: whose jackpots show it, by their short names in small letters, like ['puffy']. Nobody at the moment
 let jackpots = Math.max(0, Math.floor(+localStorage.jackpots) || 0), cheerLast = -1, cheerWay = '';
 let slotEl = null; const slotBox = () => slotEl || (slotEl = $('slots'));      // kept at hand: a screen that is taken down takes it out of the page
 const slotMachine = nth => {
@@ -3479,7 +3480,7 @@ const slotMachine = nth => {
   /** A jackpot is celebrated in one of six ways, never the same one twice in a row, each time with other colours, numbers, sizes and speeds.
    *  Like the reels it is moved by the browser itself, and it is gone again after about three seconds. */
   const PAINT = [['#ffd23c', '#fff3b0', '#ff9f1c', '#ffffff'], ['#ff3d81', '#ffd23c', '#3de0ff', '#7dff6b'], ['#b56bff', '#ff6bd6', '#6bd0ff', '#ffffff'], ['#2ee66b', '#d6ff3c', '#ffd23c', '#ffffff'], ['#ff4d4d', '#ff9f1c', '#ffd23c', '#fff3b0']]; 
-  /** What Puffy gets instead, a joke between friends: one enormous finger that slams down, dances for two seconds and flies off, with rays behind it and small ones all over the place. */
+  /** What the players in FINGER_FOR get instead, a joke between friends: one enormous finger that slams down, dances for two seconds and flies off, with rays behind it and small ones all over the place. */
   function finger(wrap, R) {
     const X = innerWidth, Y = innerHeight, size = Math.min(X * 1.6, Y), IN = 380, STAY = 2000, OUT = 550, all = IN + STAY + OUT, at = ms => ms / all;
     const put = (px, frames, opt, to = wrap) => { const e = document.createElement('b'); e.textContent = '\u{1F595}'; e.style.cssText = `width:${px}px;height:${px}px;left:${-px / 2}px;top:${-px / 2}px;font-size:${px * 0.85}px;line-height:${px}px;text-align:center` + (px < 100 ? ';text-shadow:0 0 3px #000,0 0 7px #000' : ''); to.appendChild(e); e.animate(frames, { fill: 'both', ...opt }); };
@@ -3505,7 +3506,7 @@ const slotMachine = nth => {
   function cheer(kind) {
     const old = box().querySelector('.yay'); if (old) old.remove(); const R = (a, b) => a + Math.random() * (b - a), of = list => list[Math.floor(Math.random() * list.length)];
     let way = Math.floor(Math.random() * 5); if (way >= cheerLast && cheerLast >= 0) way++; cheerLast = way; const at = box().getBoundingClientRect(), wrap = document.createElement('div'), paint = of(PAINT), power = R(0.8, 1.25), pace = R(0.85, 1.2), twist = Math.random() < 0.5 ? -1 : 1, icon = `url(${signOf(kind)})`;
-    if (me() === 'puffy') { cheerWay = 'finger'; const on = slotBox().querySelector('.yay'); if (on) on.remove(); return finger(wrap, R); }
+    if (FINGER_FOR.includes(me())) { cheerWay = 'finger'; const on = slotBox().querySelector('.yay'); if (on) on.remove(); return finger(wrap, R); }
     wrap.className = 'yay'; wrap.style.left = at.left + at.width / 2 + 'px'; wrap.style.top = at.top + at.height / 2 + 'px'; box().appendChild(wrap);
     const T = (x, y, turn, size) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${turn.toFixed(0)}deg) scale(${size.toFixed(2)})`, n = Math.round((plainly ? 16 : 38) * R(0.8, 1.15)) >> (way === 5 ? 1 : 0), shows = Array.from({ length: 3 + Math.floor(R(0, 3)) }, () => [R(-140, 140), R(-190, 60), of(paint)]);
     cheerWay = ['burst', 'rain', 'fountain', 'fireworks', 'spiral', 'signs'][way];
@@ -4337,6 +4338,18 @@ async function diagSend() {
 const startAt = Date.now(), startWas = stored('starting', null);
 function startMark(fine) { try { if (fine) localStorage.removeItem('starting'); else localStorage.starting = JSON.stringify({ at: startAt, ms: Date.now() - startAt, on: (document.querySelector('.screen.on') || {}).id || 'nothing yet', v: VERSION }); } catch (e) {} }
 startMark(); { const t = setInterval(() => { if (document.hidden || Date.now() - startAt > 15000) { clearInterval(t); startMark(true); } else startMark(); }, 250); addEventListener('pagehide', () => { clearInterval(t); startMark(true); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInterval(t); startMark(true); } }); }
+/** Between two whole logs only the newest lines go, a few KB in a file of their own beside it (….tail.json), so that what just happened can be read soon without the library growing by it. Not during a song. */
+const TAIL_REST = 5 * 60000; let tailSent = +localStorage.tailSent || 0, tailLast = 0, tailOn = false, tailMore = Math.random() * 20000;
+async function diagTail() {
+  const last = diagLines[diagLines.length - 1], new1 = last ? last[4] || last[0] : 0, bad = diagLines.some(l => l[0] > tailSent && ['error', 'crash', 'sound'].includes(l[1]));
+  if (tailOn || diagSending || !localStorage.diagPhone || !(new1 > Math.max(tailLast, diagSent)) || play || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() < savesFrom + 6000 || Date.now() < quietTill || Math.abs(Date.now() - Math.max(tailSent, diagSent)) < (bad ? 60000 : TAIL_REST) + tailMore) return;
+  tailOn = true; localStorage.tailSent = tailSent = Date.now(); tailLast = new1; tailMore = Math.random() * 20000;
+  try {
+    const zip = !!window.CompressionStream; let bytes = textBytes(JSON.stringify({ who: localStorage.who, v: VERSION, at: Date.now(), lines: diagLines.slice(-250) })); if (zip) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+    const path = 'logs/' + me() + '/' + localStorage.diagPhone + '.tail.json' + (zip ? '.gz' : ''), had = stored('tailSha', {}); let sha = await putFile(path, bytes, had.path === path ? had.sha : undefined);
+    if (!sha) sha = await putFile(path, bytes, (await tree())[path]); keep('tailSha', { path, sha });
+  } catch (e) { tailLast = 0; } finally { tailOn = false; }
+}
 /** The log listens: buttons, errors, coming and going. */
 function diagStart() {
   if (startWas && startWas.at) diag('crash', 'the start at ' + new Date(startWas.at).toISOString().slice(5, 19) + ' (version ' + startWas.v + ') ended by itself after ' + startWas.ms + ' ms, on: ' + startWas.on, true);
@@ -4349,7 +4362,7 @@ function diagStart() {
   addEventListener('pagehide', () => { diag('away', 'closed'); diagKeep(); });
   for (const type of ['online', 'offline']) addEventListener(type, () => diag('net', type)); if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', () => diag('net', 'now ' + (navigator.connection.type || '') + ' ' + (navigator.connection.effectiveType || '')));
   for (const id of ['homeNote', 'linkNote', 'pushNote', 'roomBody', 'shade']) { const at = $(id); if (at) new MutationObserver(() => { if (play && play.source && !play.over && !play.paused) return; const text = at.innerText || ''; if (text.trim()) diag('sees', text.slice(0, 300)); }).observe(at, { childList: true, characterData: true, subtree: id !== 'shade' }); }
-  setInterval(() => { diagDone(); if (play && play.source && !play.over) return; if (Date.now() - diagKept > 10000) diagKeep(); diagSend(); }, 2000);
+  setInterval(() => { diagDone(); if (play && play.source && !play.over) return; if (Date.now() - diagKept > 10000) diagKeep(); diagSend(); diagTail(); }, 2000);
 }
 
 // ---------------------------------------------------------------- touch

@@ -25,11 +25,23 @@ def main():
     if len(sys.argv) < 2:
         return print(__doc__)
     clone, who, what = (sys.argv[1:] + [None, None])[:3]
-    for path in git(clone, 'ls-tree', '-r', '--name-only', 'origin/main', 'logs/').decode().split('\n'):
+    paths = git(clone, 'ls-tree', '-r', '--name-only', 'origin/main', 'logs/').decode().split('\n')
+
+    def load(path):
+        raw = git(clone, 'show', 'origin/main:' + path)
+        return json.loads(gzip.decompress(raw) if path.endswith('.gz') else raw)
+
+    for path in paths:
+        if '.tail.json' in path:        # the newest lines, sent more often than a whole log: they join it below
+            continue
         if not path or (who and path.split('/')[1] != who.lower()):
             continue
-        raw = git(clone, 'show', 'origin/main:' + path)
-        doc = json.loads(gzip.decompress(raw) if path.endswith('.gz') else raw)
+        doc = load(path)
+        for tail in (load(p) for p in paths if p.startswith(path.split('.json')[0] + '.tail.json')):
+            if tail['at'] > doc['at']:
+                have = {(x[0], x[1], x[2]) for x in tail['lines']}
+                doc['lines'] = sorted([x for x in doc['lines'] if (x[0], x[1], x[2]) not in have] + tail['lines'], key=lambda x: x[0])
+                doc['at'], doc['v'] = tail['at'], tail['v']
         print(f"== {path} · version {doc['v']} · sent {when(doc['at'])} UTC · {doc.get('phone')} · as an app: {doc.get('app')}")
         if not who:
             continue
