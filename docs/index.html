@@ -51,11 +51,10 @@
   /* The same fire elsewhere: in the corner of a game, and on the 1v1 popups. */
   .fireMark { position: relative; width: 46px; height: 52px; display: flex; align-items: flex-end; justify-content: center; }
   .fireMark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .fireMark b { position: relative; font-size: 13px; font-weight: 800; color: #fff; text-shadow: 0 0 3px #4a1200, 0 1px 2px #4a1200, 0 0 6px #4a1200; margin-bottom: 7px; letter-spacing: -.02em; }
   .fireMark .f1 { transform-origin: 50% 100%; animation: flameA .45s ease-in-out infinite alternate; }
   .fireMark .f2 { transform-origin: 50% 100%; animation: flameB .3s ease-in-out infinite alternate; }
   .fireMark .f3 { animation: flameC .9s linear infinite; }
-  #gameFire svg.sw { position: relative; inset: auto; width: 27px; height: 27px; margin-bottom: 7px; } #gameFire .sb { fill: #fff; } #gameFire .sh { fill: none; stroke: #fff; } #gameFire .sd { fill: #4a1200; stroke: #4a1200; }
+  .fireMark svg.sw { position: relative; inset: auto; width: 27px; height: 27px; margin-bottom: 7px; } .fireMark .sb { fill: #fff; } .fireMark .sh { fill: none; stroke: #fff; } .fireMark .sd { fill: #4a1200; stroke: #4a1200; }
   #gameFire { display: none; position: fixed; left: 12px; top: calc(env(safe-area-inset-top, 0px) + 14px); transform: scale(2); transform-origin: 0 0; z-index: 30; pointer-events: none; filter: drop-shadow(0 0 8px rgba(255,122,31,.7)); }
   #duelPop { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(5,8,6,.82); align-items: center; justify-content: center; padding: 22px; box-sizing: border-box; }
   #duelPop.on { display: flex; }
@@ -942,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 301;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 302;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -5089,8 +5088,9 @@ function readyMark(extra) {
     try { const r = await gh('/contents/' + dir + '/' + me() + '.json', { method: 'PUT', ok: [409, 422], body: JSON.stringify({ message: 'Cobra Keys: 1v1', branch: 'main', content: b64(textBytes(JSON.stringify({ ready: held.ready, ...extra }))), sha: held.sha || undefined }) });
       if (r.ok && readyOn.get(dir) === held) held.sha = (await r.json()).content.sha; } catch (e) {} } });
 }
-const fireSvg = id => `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#${id})"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg><b>1v1</b>`;
-$('gameFire').innerHTML = fireSvg('flG').replace(/<b>.*<\/b>/, '') + $('openDuel').querySelector('.sw').outerHTML;      // the crossed swords in flames, as on the button of the main page
+const fireSvg = id => `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#${id})"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg>`;
+const swordFire = id => fireSvg(id) + $('openDuel').querySelector('.sw').outerHTML;      // the crossed swords in flames, as on the button of the main page
+$('gameFire').innerHTML = swordFire('flG');
 /** Shows the next waiting popup, when the player is not in the middle of something. In a game: the flaming logo instead. */
 function duelPop() {
   const on = (document.querySelector('.screen.on') || {}).id, inGame = on === 'game' || on === 'tap';
@@ -5105,7 +5105,7 @@ function duelPop() {
     $('duelPop').classList.add('on'); $('popNo').onclick = done; $('popYes').onclick = () => { done(); hush(); duelKind('chal'); showDuels(); foldsOpen.add('duelIn'); duelsShow(); }; return;
   }
   if (a.kind !== 'lost' && !d) return done();
-  const head = a.kind === 'lost' ? '' : `<div style="display:flex;align-items:center;justify-content:center;gap:12px"><img src="${faceOf(d.party && a.who || oppOf(d))}" alt="" draggable="false"><div class="fireMark">${fireSvg('flP')}</div></div>`;
+  const head = a.kind === 'lost' ? '' : `<div style="display:flex;align-items:center;justify-content:center;gap:12px"><img src="${faceOf(d.party && a.who || oppOf(d))}" alt="" draggable="false"><div class="fireMark">${swordFire('flP')}</div></div>`;
   const about = a.kind === 'lost' ? '' : `<div class="dim">${esc(d.invite.title)} · ${esc(keyName(d.invite.key))}${d.party ? ' · ' + esc(partyTitle(d)) : ''}</div>`;
   $('duelPop').innerHTML = `<div class="card">${head}` + (chal ? `<h3>${esc(oppNameOf(d))} challenged you to beat ${chal.score.toLocaleString()}</h3>${about}<button id="popYes">Open challenge</button><button class="line" id="popNo">Later</button>` : a.kind === 'invite' ? `<h3>${esc(oppNameOf(d))} invited you to a ${modeName(d)}</h3>${about}<button id="popYes">Open invite</button><button class="line" id="popNo">Later</button>` :
     a.kind === 'ready' ? `<h3>${esc(d.party ? partyName(d, a.who) : oppNameOf(d))} is ready for your ${modeName(d)}</h3>${about}<button id="popYes">Start ${modeName(d)}</button><button class="line" id="popNo">Skip for now</button>` :
