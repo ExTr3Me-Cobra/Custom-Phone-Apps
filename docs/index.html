@@ -74,6 +74,9 @@
   @keyframes flameA { 0% { transform: scale(1, 1) skewX(-3deg); } 100% { transform: scale(.94, 1.1) skewX(4deg); } }
   @keyframes flameB { 0% { transform: scale(1, .9) skewX(4deg); opacity: .8; } 100% { transform: scale(.9, 1.12) skewX(-5deg); opacity: 1; } }
   @keyframes flameC { 0% { transform: translateY(6px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-9px); opacity: 0; } }
+  #addHome .ah { display: flex; align-items: center; gap: 12px; background: #131c17; border: 1px solid #2c4034; border-radius: 14px; padding: 12px; margin-bottom: 10px; line-height: 1.4; }
+  #addHome .ah > i { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #2ee66b; color: #06301a; font: 800 16px/30px system-ui, sans-serif; text-align: center; }
+  #addHome .ah > div { flex: 1; min-width: 0; } #addHome .ah > svg { flex: none; width: 30px; height: 30px; } #addHome .ah button { margin-top: 10px; }
   @keyframes hotGlow { 0%, 100% { box-shadow: 0 0 6px rgba(255,110,30,.5); } 50% { box-shadow: 0 0 14px rgba(255,140,40,.9); } }
   .rank { cursor: pointer; }
   h3.cap { margin: 22px 0 6px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #7f9488; } h3.cap span { color: #556; letter-spacing: 0; }
@@ -691,6 +694,15 @@
   <div class="set" id="permPushRow"><label>Notifications</label><div class="dim">So you hear about 1v1 invites, and when the other player is ready.</div><button id="permPush" style="margin-top:8px">Allow notifications</button><div class="dim" id="permPushNote" style="margin-top:6px;color:#ffb37a;line-height:1.4"></div></div>
   <div class="set" id="permMoveRow"><label>Motion</label><div class="dim">For the gold bar: it is caught with a quick jerk of the phone.</div><button id="permMove" style="margin-top:8px">Allow motion</button><div class="dim" id="permMoveNote" style="margin-top:6px;color:#ffb37a;line-height:1.4"></div></div>
 </div>
+<div id="addHome" class="screen">
+  <img src="logo.png" alt="Cobra Keys" draggable="false" style="width:70%;max-width:240px;height:auto;display:block;margin:10px auto 14px">
+  <h2 style="margin:0 0 6px;text-align:center">Add it to your Home Screen</h2>
+  <div class="dim" id="ahWhy" style="line-height:1.45;text-align:center;margin-bottom:14px"></div>
+  <button id="ahNow" hidden style="margin-bottom:14px">Add it now</button>
+  <div id="ahSteps"></div>
+  <div class="dim" id="ahNote" style="line-height:1.45;text-align:center;margin:12px 0 4px"></div>
+  <button class="plain" id="ahStay" style="margin-top:8px;font-size:14px;color:#9fb5a8">Continue in the browser</button>
+</div>
 <div id="signin" class="screen">
   <h1 style="margin:18px 0 20px;line-height:0;flex:none"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:320px;height:auto;display:block;margin:0 auto"></h1>
   <div style="line-height:1.45;margin-bottom:12px">A private music game made for a group of friends. It is not part of any other company, and it never asks for an email, a password or a payment.</div>
@@ -812,12 +824,16 @@ function db() {
     r.onerror = () => { dbp = null; no(r.error); };
   }));
 }
+/** What allSongs() read last, kept until something is written: reading every level of every song again for each small look is a lot of work for a phone. */
+let songsHeld = null;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) songsHeld = null; });      // (another tab may have written meanwhile)
 async function store(mode, fn) {
+  const wrote = mode === 'readwrite' ? () => { songsHeld = null; } : () => {}; wrote();
   const d = await db();
   return new Promise((ok, no) => {
     let tx; try { tx = d.transaction(['songs', 'sound'], mode); } catch (e) { dbp = null; return no(e); }      // the phone closed the storage: opened again next time
     const out = fn(tx.objectStore('songs'), tx.objectStore('sound'));
-    tx.oncomplete = () => ok(out && out.result); tx.onerror = () => no(tx.error); tx.onabort = () => no(tx.error || new Error('this phone is out of room'));
+    tx.oncomplete = () => { wrote(); ok(out && out.result); }; tx.onerror = () => { wrote(); no(tx.error); }; tx.onabort = () => { wrote(); no(tx.error || new Error('this phone is out of room')); };
   });
 }
 /** A song without its heavy parts, and the heavy parts by themselves (null when it has none). */
@@ -830,15 +846,19 @@ function apart(song) {
  *  wherever they are (also inside an old, unsplit song), so writing a song's details can never lose its sound. */
 function lay(s, a, song, done) {
   const [light, heavy] = apart(song), r1 = s.get(song.id);
-  r1.onsuccess = () => { const r2 = a.get(song.id);
+  r1.onsuccess = () => { const inside = r1.result ? apart(r1.result)[1] : null; if (!inside && !heavy) { s.put(light); if (done) done(); return; }      // only its details change: its sound is not even looked at
+    const r2 = a.get(song.id);
     r2.onsuccess = () => {
-      const inside = r1.result ? apart(r1.result)[1] : null, kept = { ...(inside || {}), ...(r2.result || {}), ...(heavy || {}), id: song.id };
-      if (inside || heavy) { if (kept.audio == null) delete kept.audio; a.put(kept); }
+      const kept = { ...(inside || {}), ...(r2.result || {}), ...(heavy || {}), id: song.id };
+      if (kept.audio == null) delete kept.audio; a.put(kept);
       s.put(light); if (done) done();
     }; };
 }
 /** Every song's details. Never the sound. */
-const allSongs = async () => (await store('readonly', s => s.getAll())).map(x => HEAVY.some(k => k in x) ? apart(x)[0] : x);
+async function allSongs() {
+  let from = songsHeld; if (!from) { from = songsHeld = store('readonly', s => s.getAll()).then(l => l.map(x => HEAVY.some(k => k in x) ? apart(x)[0] : x)); from.catch(() => { if (songsHeld === from) songsHeld = null; }); }
+  return (await from).map(x => { const c = { ...x }; if (c.best) c.best = { ...c.best }; return c; });      // everyone gets their own copy to change
+}
 const putSong = song => store('readwrite', (s, a) => { lay(s, a, song); });
 /** Changes a saved song in one step: `change` gets the song's details as they are saved at that moment and gives back the new ones (or nothing to leave it). */
 const patchSong = (id, change) => store('readwrite', (s, a) => { const r = s.get(id); r.onsuccess = () => { if (!r.result) return; const now = change(apart(r.result)[0]); if (now) lay(s, a, { ...now, id }); }; });
@@ -944,7 +964,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 315;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 316;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1481,7 +1501,7 @@ async function signIn(name, key, repoName) {
   if (slugOf(name) === 'theron') throw new Error('that name is taken. Choose another');
   if (repoName && repoName.trim()) localStorage.repo = repoName.trim(); else localStorage.removeItem('repo');
   await gh('', { key });
-  localStorage.libKey = key; localStorage.who = name; localStorage.outSeen = 'new'; localStorage.removeItem('outKey'); localStorage.removeItem('outNote');
+  localStorage.libKey = key; localStorage.who = name; localStorage.outSeen = 'new'; localStorage.removeItem('outKey'); localStorage.removeItem('outNote'); localStorage.removeItem('invite');
   presentOnce();
 }
 /** Signing a player out from afar (tools/signout.sh): a new signout/<player>.json in the library signs out every device that has that name now. A device
@@ -3888,11 +3908,14 @@ function frame() {
     if (side.on) { const want = !!side.next; if (side.drew) { const b = side.back.transferToImageBitmap(); side.work.postMessage({ b, want }, [b]); } else if (want) side.work.postMessage({ want }); }
   }
 }
+/** The fast way did not help just now. A slow phone leaves it for days; one that is able to go faster (it was only saving power for a while) tries again after 20 minutes, then 40, and so on up to a day. */
+function sideRest(fps) { const n = +localStorage.sideMiss || 0; localStorage.sideMiss = n + 1; localStorage.sideNo = Date.now() + (fps < 50 ? 3 * 864e5 : (phone.hzMax || 60) > 60 ? Math.min(864e5, 12e5 * 2 ** n) : 864e5); }
+if (!localStorage.sideFix) { localStorage.sideFix = '1'; if (!localStorage.paceLight && !localStorage.paceCap) localStorage.removeItem('sideNo'); }      // (it used to be three days for everyone)
 /** What the last seconds of a song say about this phone: how fast it can go, or that it gains nothing by it. */
 function rateSeen(fps) {
   const top = phone.hzMax || 60; if (fps > top * 1.1) { phone.hzMax = RATES.reduce((best, r) => Math.abs(r - fps) < Math.abs(best - fps) ? r : best, RATES[0]); keep('phone', phone); }
-  if (!side.on) return; if (fps > 70) { side.slow = side.late = 0; return; }
-  if (++side.slow >= (fps < 50 ? 2 : 4)) { localStorage.sideNo = Date.now() + 3 * 864e5; setTimeout(() => sideStop('no more than ' + Math.round(fps) + ' a second'), 0); }
+  if (!side.on) return; if (fps > 70) { side.slow = side.late = 0; if (localStorage.sideMiss) localStorage.removeItem('sideMiss'); return; }
+  if (++side.slow >= (fps < 50 ? 2 : 4)) { sideRest(fps); setTimeout(() => sideStop('no more than ' + Math.round(fps) + ' a second'), 0); }
 }
 /** Holds the game to the phone's own top rate (the highest it has ever been seen to redraw at). Every two seconds
  *  of play the pictures drawn are counted. Short of the top rate, the game is drawn a step less sharp, which is
@@ -3908,7 +3931,7 @@ const paceSave = () => { const l = pace.light; if (l && l.rung) keep('paceLight'
 function paceLadder(f, fps) {
   const top = phone.hzMax || 60, end = LADDER.length - 1; let l = pace.light; const said = Math.round(fps);
   if (!l) {
-    f.low = fps < Math.min(50, top * 0.8) && !(pace.cap && fps > pace.cap * 0.8) ? (f.low || 0) + 1 : 0; if (!f.low || fps >= 40 && f.low < 2) return false;
+    f.low = fps < Math.min(50, top * 0.8) && !(pace.cap && fps > pace.cap * 0.8) ? (f.low || 0) + 1 : 0; if (!f.low || fps >= 40 && f.low < 2 || iPhone() && f.low < 3) return false;
     pace.light = { from: fps, best: 0, done: false }; pace.tried = null; if (side.on) localStorage.sideNo = Date.now() + 3 * PACE_DAY; localStorage.removeItem('paceKept'); paceRung(f, end, said + ' a second, as light as can be now'); return true;
   }
   if (l.from) {      // the first look at the bottom
@@ -3926,6 +3949,8 @@ function keepPace(p, clock) {
   if (f.sum < (pace.light && !pace.light.done ? 1200 : 2000)) return;
   const fps = f.n * 1000 / f.sum; f.n = 0; f.sum = 0;
   if (f.skip > 0) { f.skip--; return; }      // the first seconds of a song, and the ones after a change, are not judged
+  // An iPhone in Low Power Mode draws 30 a second whatever is on the screen: nothing taken away would help, so it stays (or goes back to) its best.
+  if (iPhone() && fps > 24 && fps < 34) { if (pace.light || sharp || plainly) { pace.tried = null; pace.light = pace.light || {}; localStorage.removeItem('paceKept'); paceRung(f, 0, Math.round(fps) + ' a second, held by the iPhone itself: back to full'); pace.light = null; paceSave(); } return; }
   if (paceLadder(f, fps)) return; rateSeen(fps); const top = phone.hzMax || 60;
   const note = () => { if (sharp || plainly) keep('paceKept', { sharp, plain: plainly, at: paceKept ? paceKept.at : Date.now() }); else localStorage.removeItem('paceKept'); };
   const set = to => { sharp = to; sessionStorage.sharp = to; resize(); f.skip = 1; }, bare = to => { plainly = to; f.skip = 1; };
@@ -4691,37 +4716,43 @@ async function showHome() { hush(); backTo = ''; bountyAt = ''; bountyBar(); sho
 const HEART = '<svg viewBox="0 0 24 23" aria-hidden="true"><path d="M12 21.2C5.4 16.3 1.5 12.6 1.5 7.9 1.5 4.5 4.1 2 7.3 2c1.9 0 3.6.9 4.7 2.4C13.1 2.9 14.8 2 16.7 2c3.2 0 5.8 2.5 5.8 5.9 0 4.7-3.9 8.4-10.5 13.3z" fill="#ff3b5c" stroke="#0a0f0c" stroke-width="1.6" stroke-linejoin="round"/><path d="M6.2 6.9c.3-1.3 1.2-2 2.3-2.1" fill="none" stroke="#ffc2cd" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
 /** One song as a row of a list. */
-function songRow(s, favs) {
-  const top = topOf(s.id), played = Object.keys(s.best || {}).some(MAIN_KEY);
-  const row = document.createElement('div'); row.className = (s.fresh ? 'row fresh' : 'row') + (isAcc(s) ? ' acc' : '');
-  const th = s.levels.theme || [141, 150];
-  row.dataset.song = s.id;
-  row.innerHTML = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${isAcc(s) ? '<span class="accTag">ACCURATE</span>' : ''}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
-  row.onclick = () => { prefs.fast = false; songMode = null; showSheet(s); };      // a song's page always opens at normal speed, on Traditional
-  row.querySelector('.playTap').onclick = ev => { ev.stopPropagation(); if (sample && sample.id === s.id) sampleStop(); else sampleStart(s); };
+const rowSong = new Map();      // song -> its details as they were listed last. The rows look here: a row that did not change is used again, and must not hold on to old details (or to the sound)
+function songRow(s, favs, had) {
+  const id = s.id; rowSong.set(id, s);
+  const top = topOf(id), played = Object.keys(s.best || {}).some(MAIN_KEY), look = (s.fresh ? 'row fresh' : 'row') + (isAcc(s) ? ' acc' : ''), th = s.levels.theme || [141, 150];
+  const html = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${isAcc(s) ? '<span class="accTag">ACCURATE</span>' : ''}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
+  const old = had && had.get(id); if (old && old.made === look + html && (!html.includes('<img') || old.querySelector('.swatch img'))) return old;
+  const row = document.createElement('div'); row.className = look; row.dataset.song = id; row.innerHTML = html; row.made = look + html;
+  rowActs(row, id);
   return row;
 }
+function rowActs(row, id) {
+  row.onclick = () => { prefs.fast = false; songMode = null; showSheet(rowSong.get(id)); };      // a song's page always opens at normal speed, on Traditional
+  row.querySelector('.playTap').onclick = ev => { ev.stopPropagation(); if (sample && sample.id === id) sampleStop(); else sampleStart(rowSong.get(id)); };
+}
+let nameFit = '', genreHtml = '';
 async function listSongs() {
   await wipeOld();
-  $('meName').textContent = myName() || 'Settings'; $('meFace').src = faceOf(me());
-  { const el = $('meName'); let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
+  { const el = $('meName'), name = myName() || 'Settings', face = faceOf(me()); if ($('meFace').getAttribute('src') !== face) $('meFace').src = face;
+    if (el.textContent !== name || nameFit !== name + el.clientWidth) { el.textContent = name; let px = 16; el.style.fontSize = ''; while (el.scrollWidth > el.clientWidth && px > 11) el.style.fontSize = --px + 'px'; nameFit = el.clientWidth ? name + el.clientWidth : ''; } }     // a wide name is set a little smaller so it is never cut off     // the way into Settings
   const proud = !!(picking && picking.proud), every = (await allSongs()).filter(x => proud ? proudKeys(x).length : (devOn() || !isAcc(x))).sort(byTitle);   // always in alphabetical order (the experiment's copies only while it is on)
   // The Sort button: All, Favorites, then every genre (whether or not it has songs yet).
   const have = GENRES_AZ, pick = localStorage.genre === 'Favorites' || have.includes(named(localStorage.genre)) ? named(localStorage.genre) : 'All';
   const favs = stored('favs', []);      // the songs this player has put a heart on (hold a song), on this device
-  $('genre').innerHTML = ['All', 'Favorites', ...have].map(g => `<option value="${esc(g)}"${g === pick ? ' selected' : ''}>${esc(shown(g))}</option>`).join('');
-  $('genreBtn').style.background = pick === 'All' ? '#131c17' : '#2ee66b'; $('genreBtn').style.color = pick === 'All' ? '#2ee66b' : '#06301a';     // filled green while a genre is picked
+  const sorts = ['All', 'Favorites', ...have].map(g => `<option value="${esc(g)}"${g === pick ? ' selected' : ''}>${esc(shown(g))}</option>`).join('');
+  if (genreHtml !== sorts) { genreHtml = sorts; $('genre').innerHTML = sorts;
+  $('genreBtn').style.background = pick === 'All' ? '#131c17' : '#2ee66b'; $('genreBtn').style.color = pick === 'All' ? '#2ee66b' : '#06301a'; }     // filled green while a genre is picked
   const songs = pick === 'All' ? every : pick === 'Favorites' ? every.filter(x => favs.includes(x.id)) : every.filter(x => named(x.genre || 'Other') === pick);
   if (!pending && !queue.length) $('homeNote').textContent = songs.length || far.length ? '' : 'No songs yet. Tap the green plus to add one.';
   if (!pending && !queue.length && pick === 'Favorites' && !songs.length) $('homeNote').textContent = 'No songs favorited. To favorite a song, hold your finger on it until a heart appears. Hold it again to take the heart off.';
   if (!pending && !queue.length && GENRES.includes(pick) && !songs.length && every.length) $('homeNote').textContent = 'No ' + shown(pick) + ' songs yet.';
   if (!pending && queueNotes.length) $('homeNote').textContent = queueNotes.join('\n');      // what went wrong with a queued song stays in view
   if (proud) $('homeNote').textContent = songs.length ? '' : every.length ? 'None of your scores are in ' + shown(pick) + '.' : picking.other ? 'You have no other score to pick yet.' : 'Finish a song first, then come back to pick it.';
-  $('songs').innerHTML = '';
+  const rows = [], box = $('songs'), had = new Map(); for (const r of box.children) if (r.made) had.set(r.dataset.song, r);
   if (!proud) for (const p of [...(pending && !pending.key ? [pending] : []), ...queue]) {      // what is being added just now: one row each
     const row = document.createElement('div'); row.className = 'row proc';
     row.innerHTML = `<div class="swatch bars"><i></i><i></i><i></i><i></i></div><div class="grow"><b>${esc(p.title)}</b><span class="dim" ${p.key ? 'data-proc="' + p.key + '"' : 'id="procNote"'}>${esc(p.note || 'Working on it')}</span></div>`;
-    $('songs').appendChild(row);
+    rows.push(row);
   }
   // Songs on their way from the library: a panel each, on top, whatever the sort.
   if (!proud) for (const m of far) { if (queue.some(q => (q.ids || []).includes(m.id))) continue;      // (its row is up there already)
@@ -4740,14 +4771,17 @@ async function listSongs() {
       };
       row.appendChild(del);
     }
-    $('songs').appendChild(row);
+    rows.push(row);
   }
   // Songs this player just added stay on top, whatever the genre, until they play a game.
   const fresh = every.filter(x => x.fresh);
   for (const s of [...fresh, ...songs.filter(x => !x.fresh)]) {
-    const row = songRow(s, favs);
-    $('songs').appendChild(row);
+    const row = songRow(s, favs, had);
+    rows.push(row);
   }
+  // Only what is new, gone or moved is touched.
+  const keep = new Set(rows); for (const r of [...box.children]) if (!keep.has(r)) r.remove();
+  rows.forEach((r, i) => { if (box.children[i] !== r) box.insertBefore(r, box.children[i] || null); });
 }
 function showSheet(s) {
   if (picking && picking.proud) return proudSong(s);       // for a 1v1 this same page picks the difficulty, without the buttons that have no use there
@@ -7494,11 +7528,11 @@ function tapWake() {
 for (const k of ['pointerup', 'touchend', 'click']) addEventListener(k, () => { if (ctx && ctx.state !== 'running' && !play) Promise.resolve(ctx.resume()).catch(() => {}); tapWake(); }, true);
 /** Opens the tap test once every time the app is opened afresh. Says whether it did. */
 function firstTest() {
-  const old = localStorage.syncV !== '2'; localStorage.syncV = '2';      // set before the delay was read this way: it is set afresh once
+  const odd = !localStorage.oddAsked && soundOdd(), old = localStorage.syncV !== '2' || odd; if (odd) localStorage.oddAsked = '1'; localStorage.syncV = '2';      // set before the delay was read this way: it is set afresh once
   if (sessionStorage.tested && !old) return false;
   // Reopened within half an hour of last being used, with a test already done: no test, unless the sound device turns out to have changed.
   if (!old && localStorage.testedAt && Date.now() - lastSeen < REOPEN_MS) { sessionStorage.tested = '1'; watchDevice = true; return false; }
-  if (old && localStorage.testedAt) tapWhy = 'Your sound is now measured more exactly, so this needs doing once more.';
+  if (old && localStorage.testedAt) tapWhy = odd ? 'Your sound timing from last time looks off, so please line it up once more.' : 'Your sound is now measured more exactly, so this needs doing once more.';
   tapFirst = true; tapIntro(); return true;
 }
 const REOPEN_MS = 30 * 60000;
@@ -7545,7 +7579,9 @@ const thud = at => { const o = ctx.createOscillator(), v = ctx.createGain(), n =
   n.type = 'square'; n.frequency.value = 1700; w.gain.setValueAtTime(0, 0); w.gain.setValueAtTime(0.25, at); w.gain.exponentialRampToValueAtTime(0.001, at + 0.03); n.connect(w); w.connect(ctx.destination); n.start(at); n.stop(at + 0.04); return [o, n]; };
 let ballStage = '';      // 'check', 'set' or 'done'
 const ball = { o: 0, tries: [], side: 1, known: 0, frame: 16, moved: false, step: 40, way: 0 };
-const ballClamp = v => Math.max(-300, Math.min(400, v));
+/** Sound cannot come out before it is made: the phone's own delay and the setting together are never less than nothing (a little room is left for a phone that says it wrong). */
+const SOUND_LEAST = -40, soundOdd = () => +localStorage.testedLag > 0 && +localStorage.testedLag + prefs.offset < SOUND_LEAST;
+const ballFloor = () => test ? Math.max(-300, Math.round(SOUND_LEAST - ball.known)) : -300, ballClamp = v => Math.max(ballFloor(), Math.min(400, v));
 function ballIntro() {
   tapStop(); test = null; show('tap'); $('ballWay').style.display = 'flex'; $('clickWay').style.display = 'none'; $('tapPad').disabled = false; $('tapCount').style.color = '#9fb5a8';
   $('tapBack').textContent = tapFirst ? 'Skip' : 'Back'; $('tapBack').style.visibility = tapTour && !localStorage.tutorialDone ? 'hidden' : '';
@@ -7557,7 +7593,7 @@ function ballIntro() {
 function ballStart(note) { ball.tries = []; ball.side = Math.random() < 0.5 ? -1 : 1; ballTry(localStorage.testedAt ? prefs.offset : 0, note); }
 /** The next try, starting well off [near], on the other side of it than the last. */
 function ballTry(near, note) {
-  ballStage = 'set'; ball.moved = false; ball.step = 40; ball.way = 0; ball.side = -ball.side; const o = ball.o = ballClamp(Math.round(near + ball.side * (150 + Math.random() * 70))), low = Math.round(Math.max(-400, near - 330 - Math.random() * 100));
+  ballStage = 'set'; ball.moved = false; ball.step = 40; ball.way = 0; ball.side = -ball.side; near = ballClamp(near); if (ball.side < 0 && near - 150 < ballFloor()) ball.side = 1; const o = ball.o = ballClamp(Math.round(near + ball.side * (150 + Math.random() * 70))), low = Math.round(Math.max(-400, ballFloor(), near - 330 - Math.random() * 100));
   $('ballR').min = low; $('ballR').max = low + 760; $('ballR').value = o; ballShow(note);
 }
 function ballShow(note) {
@@ -7569,7 +7605,8 @@ function ballShow(note) {
   $('ballNo').textContent = ballStage === 'check' ? 'No, set it again' : 'Do it again'; $('ballNo').style.display = set ? 'none' : '';
   $('ballNote').textContent = note || (set && !n && tapWhy ? tapWhy : ballStage !== 'done' && !n ? 'No drum? Turn your volume up' + (iPhone() ? ' and turn silent mode off.' : '.') : '');
 }
-function ballGo() { ballClock(); tapClicks(BALL_MS, thud); ball.first = 0; ballShow($('ballNote').textContent); }
+function ballGo() { ballClock(); tapClicks(BALL_MS, thud); ball.first = 0; if (ballStage === 'set' && !ball.moved && !ball.tries.length) { ball.side = -ball.side; ballTry(localStorage.testedAt ? prefs.offset : 0); }      // (now it is known how late the phone is)
+  ballShow($('ballNote').textContent); }
 /** How late the phone says its sound is, as the game takes it, without jumps. */
 function ballClock() { const m = lagMiddle(performance.now() - 2000), v = m != null ? m : told() != null ? told() : lagBase(); ball.known += Math.abs(v - ball.known) > 60 ? v - ball.known : (v - ball.known) * 0.05; return m; }
 /** Where the ball is: ms since it last landed. It is worked out for the moment the picture is really on the screen, about two frames on. */
@@ -7621,7 +7658,7 @@ function tapResult() {
   if (tapFirst) sessionStorage.tested = '1';      // greyed, so another test cannot start by accident
   const heard = late[late.length >> 1], spread = late[Math.floor(late.length * 0.8)] - late[Math.floor(late.length * 0.2)];
   const says = lagMiddle(0), known = says != null ? says : lagBase(), uneven = spread > 90;
-  const o = Math.max(-300, Math.min(400, Math.round((heard - known) / 5) * 5));
+  const o = Math.max(-300, Math.round(SOUND_LEAST - known), Math.min(400, Math.round((heard - known) / 5) * 5));
   $('tapCount').style.color = '#2ee66b'; test = null;
   // An uneven test does not replace a good one from before; with none from before it is still better than nothing.
   if (uneven && (says != null ? outFind(says) : localStorage.testedAt)) { if (says != null) outUse(says); $('tapCount').style.color = '#ffd23c'; $('tapNote').textContent = 'Those taps were too uneven to use, so your sound timing was left as it was. Tap Again for another try.'; return; }
@@ -7823,7 +7860,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     const at = now(); if (want !== null) { const mine = at === want; want = null; if (mine) return; }
     const on = (document.querySelector('.screen.on') || {}).id; diag('phoneback', { on, at });
     if (asking()) { if (at < 1) return ask(1); walk(1); return ask(2); }
-    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || $('loot').classList.contains('on') || $('askBox').classList.contains('on') || !!$('tokenPop') || $('duelPop').classList.contains('on') || open('adder') || open('sorter') || !!picking || !['home', 'signin'].includes(on);
+    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || $('loot').classList.contains('on') || $('askBox').classList.contains('on') || !!$('tokenPop') || $('duelPop').classList.contains('on') || open('adder') || open('sorter') || !!picking || !['home', 'signin', 'addHome'].includes(on);
     if (!inside) { ask(at < 1 ? 1 : 2); if (at > 1) walk(1); return; }      // the main page: one step is left, so the second press from here on leaves the app
     walk(high);                                    // stay inside the app
     if ($('zoom').classList.contains('on')) { $('zoom').className = ''; $('zoom').innerHTML = ''; return; }
@@ -8056,10 +8093,47 @@ function skinStart() {
   safe(() => { look(); skinLook([document.body]); }); document.fonts && document.fonts.ready.then(() => safe(() => skinLook([document.body]))); skin.mo.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'disabled', 'src'] });
 }
 skinStart();
+// ---- Opened in a browser instead of from the Home Screen: a page that says how to put it there, for the phone and browser it is on. A computer never sees it.
+const inApp = () => navigator.standalone === true || ['standalone', 'fullscreen', 'minimal-ui'].some(m => matchMedia('(display-mode: ' + m + ')').matches);
+let addAsk = null;      // the browser's own question, where it has one
+addEventListener('beforeinstallprompt', ev => { if (!iPhone() && !/Android/.test(navigator.userAgent)) return; ev.preventDefault(); addAsk = ev; if ($('addHome').classList.contains('on')) $('ahNow').hidden = false; });
+addEventListener('appinstalled', () => { diag('home', 'added to the Home Screen'); $('ahNow').hidden = true; $('ahNote').innerHTML = '<b style="color:#2ee66b">Added!</b> Close this tab and open Cobra Keys from your Home Screen.'; });
+const AH = {
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="#4aa3ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8.500 6.300L12 2.800l3.500 3.500M8 9.500H5.500v11.700h13V9.500H16"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/></svg>',
+  dots: '<svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>',
+  bars: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" aria-hidden="true"><path d="M4 6.500h16M4 12h16M4 17.500h16"/></svg>',
+};
+function addHome(inv) {
+  const ua = navigator.userAgent, ios = iPhone(), inside = /FBAN|FBAV|Instagram|Snapchat|musical_ly|BytedanceWebview|TikTok|Line\/|MicroMessenger|Messenger|Discord|; wv\)/i.test(ua) || (ios && !/Safari\//.test(ua));      // a page opened inside another app cannot be added from there
+  const key = inv.get('key') || localStorage.libKey || localStorage.outKey || '', name = inv.get('name') || localStorage.who || '', repo = inv.get('repo') || localStorage.repo || '';
+  const link = SITE + (key ? '#' + (name ? 'name=' + encodeURIComponent(name) + '&' : '') + 'key=' + encodeURIComponent(key) + (repo ? '&repo=' + encodeURIComponent(repo) : '') : '');
+  const copy = say => `<button class="ahCopy">${say}</button>`, steps = [];
+  if (inside) steps.push([`Copy the link.${copy('Copy the link')}`], [`Open <b>${ios ? 'Safari' : 'Chrome'}</b>, paste the link at the top and go there.`], ['This page comes up again and shows you the rest.']);
+  else if (ios) {
+    if (key) steps.push([`Copy your sign-in. You need it one time, in step 5.${copy('Copy my sign-in')}`]);
+    steps.push([`Tap <b>Share</b>, the square with the arrow.${/CriOS|FxiOS|EdgiOS/.test(ua) ? ' It is at the top, next to the address.' : ' Not there? Tap <b>•••</b> first, then Share.'}`, AH.share], ['Scroll down and tap <b>Add to Home Screen</b>.', AH.plus], ['Tap <b>Add</b> in the top corner, then open Cobra Keys from your Home Screen.']);
+    if (key) steps.push(['It asks you to sign in. Hold your finger on the <b>Key</b> box, tap <b>Paste</b>, then <b>Sign in</b>.']);
+  } else {
+    if (/SamsungBrowser/.test(ua)) steps.push(['Tap the <b>three lines</b> in the bottom corner.', AH.bars], ['Tap <b>Add page to</b> (or <b>Add to</b>), then <b>Home screen</b>.', AH.plus], ['Tap <b>Add</b> or <b>Install</b>.']);
+    else steps.push([`Tap the <b>three dots</b> in the ${/Firefox|EdgA|OPR/.test(ua) ? '' : 'top '}corner of the browser.`, AH.dots], ['Tap <b>Add to Home screen</b> (some phones say <b>Install app</b>).', AH.plus], ['Tap <b>Install</b> or <b>Add</b>.']);
+    steps.push(['Close this tab and open Cobra Keys from your Home Screen.']);
+  }
+  $('ahWhy').textContent = inside ? 'You opened this inside another app. It has to be opened in ' + (ios ? 'Safari' : 'Chrome') + ' first.' : 'You are in a browser right now. From the Home Screen it fills the whole screen' + (ios ? ' and can send you notifications.' : ' and opens like a real app.');
+  $('ahSteps').innerHTML = steps.map(([text, icon], i) => `<div class="ah"><i>${i + 1}</i><div>${text}</div>${icon || ''}</div>`).join('');
+  $('ahNote').textContent = inside ? '' : 'Already added it? Then open it from your Home Screen.'; $('ahNow').hidden = !addAsk || inside;
+  for (const b of $('ahSteps').querySelectorAll('.ahCopy')) b.onclick = async () => { try { await navigator.clipboard.writeText(link); const was = b.textContent; b.textContent = 'Copied'; setTimeout(() => { b.textContent = was; }, 2500); } catch (e) { prompt('Copy this', link); } };
+  $('ahNow').onclick = async () => { const ask = addAsk; if (!ask) return; addAsk = null; $('ahNow').hidden = true; try { ask.prompt(); const r = await ask.userChoice; diag('home', 'asked to add: ' + r.outcome); if (r.outcome === 'accepted') $('ahNote').textContent = 'It is being added. That takes a few seconds. Then close this tab and open Cobra Keys from your Home Screen.'; } catch (e) {} };
+  diag('home', 'shown how to add it to the Home Screen' + (inside ? ' (inside another app)' : '')); show('addHome'); window.scrollTo(0, 0);
+  return new Promise(ok => { $('ahStay').onclick = () => { sessionStorage.inBrowser = '1'; diag('home', 'stays in the browser'); ok(); }; });
+}
 async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}     // asks the phone to keep the sign-in and the songs
   // A sign-in link carries the name and the key after the #; it signs this device in once.
-  const inv = new URLSearchParams(location.hash.slice(1));
+  let inv = new URLSearchParams(location.hash.slice(1));
+  if (inv.get('key') && !signedIn()) localStorage.invite = location.hash.slice(1);      // an Android app shares this with its browser: put on the Home Screen before signing in, it still knows the invite
+  else if (!inv.get('key') && !signedIn() && localStorage.invite && inApp()) inv = new URLSearchParams(localStorage.invite);
+  if ((iPhone() || /Android/.test(navigator.userAgent)) && !inApp() && !sessionStorage.inBrowser) await addHome(inv);
   if (inv.get('key')) {
     history.replaceState(history.state, '', location.pathname + location.search);
     $('nameIn').value = inv.get('name') || ''; $('keyIn').value = inv.get('key'); $('repoIn').value = inv.get('repo') || '';
