@@ -941,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 297;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 298;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2460,6 +2460,7 @@ async function soundReady(gone) {
 /** Away from the app there is never any sound: whatever is still running stands still until the player is back, also a song that only just began or that nothing knows of any more. */
 let soundLeft = null;
 function soundAway() {
+  if (document.hidden) { sampleStop(); sampleHush(true); }
   if (!ctx) return;
   if (document.hidden) { if (soundLeft == null) soundLeft = ctx.currentTime; if (ctx.state === 'running') Promise.resolve(ctx.suspend()).catch(() => {}); return; }
   if (soundLeft != null) { const ran = ctx.currentTime - soundLeft; soundLeft = null; if (ran > 1.5) diag('sound', 'went on for ' + ran.toFixed(1) + ' s while the app was away', true); }
@@ -4511,15 +4512,21 @@ function busiestFrom(song) {
   for (let from = 0; from <= last; from += 1000) { while (lo < tiles.length && tiles[lo][0] < from) lo++; while (hi < tiles.length && tiles[hi][0] < from + SAMPLE_MS) hi++; if (hi - lo > bestN) { bestN = hi - lo; best = from; } }
   return best;
 }
+/** Every player a sample was ever given, silenced for good unless it is the one on now. An iPhone may set a paused one going again by itself, or from its lock screen or an earbud, so more is done than pausing it. */
+const sampleEls = new Set();
+function sampleHush(all) { for (const el of sampleEls) { if (!all && sample && sample.el === el) continue; if (!el.paused) diag('sound', 'a sample was still playing' + (document.hidden ? ' while the app was away' : ''), true); try { el.muted = true; el.pause(); el.removeAttribute('src'); el.load(); } catch (e) {} sampleEls.delete(el); } }
+try { for (const k of ['play', 'pause', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack']) navigator.mediaSession.setActionHandler(k, () => {}); } catch (e) {}
 function sampleStop() {
   const m = sample; if (!m) return; sample = null; cancelAnimationFrame(m.tick);
-  try { m.el.pause(); m.el.removeAttribute('src'); URL.revokeObjectURL(m.url); } catch (e) {}
+  try { m.el.muted = true; m.el.pause(); } catch (e) {} sampleHush(true); try { URL.revokeObjectURL(m.url); } catch (e) {} diag('sample', 'stopped');
   for (const row of document.querySelectorAll('.row.sampling')) { row.classList.remove('sampling'); for (const n of row.querySelectorAll(':scope > .fill, :scope > .inked')) n.remove(); }
   lookAtLibrary();      // the library was left alone meanwhile
 }
 async function sampleStart(song) {
   sampleStop(); hush();
-  const mine = sample = { id: song.id, el: new Audio(), url: '', from: busiestFrom(song) / 1000, tick: 0, began: false };
+  const mine = sample = { id: song.id, el: new Audio(), url: '', from: busiestFrom(song) / 1000, tick: 0, began: false }; diag('sample', song.title); sampleEls.add(mine.el);
+  if (document.hidden) return sampleStop();
+  for (const k of ['play', 'playing']) mine.el.addEventListener(k, () => { if (sample !== mine || document.hidden) { sampleEls.add(mine.el); if (sample === mine) sampleStop(); else sampleHush(); } });
   try {
     const audio = await soundGet(song.id); if (sample !== mine) return;
     mine.url = URL.createObjectURL(new Blob([audio], { type: song.audioType || 'audio/mp4' }));
