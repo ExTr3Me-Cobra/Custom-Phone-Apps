@@ -964,7 +964,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 320;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 321;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1712,7 +1712,7 @@ async function sync(old = 0) {
     try { await wonSend(await tree()); } catch (e) {}
     try { await duelsRead(t); } catch (e) {}
     pushKeep(t).catch(() => {});
-    try { tokenFlush(t, all); } catch (e) {}
+    try { tokenFlush(t, all); toldFlush(t, all); } catch (e) {}
     try { await paySync(t, all); } catch (e) {}
     try { await flushPlays(t, all); } catch (e) {}
     try { await bountyRaise(t); } catch (e) {}
@@ -2554,7 +2554,7 @@ let bounties = stored('bounties', []), payouts = stored('payouts', []), bountyOu
 const TOKEN_AT = /^tokens\/([a-z0-9-]{1,24})\/(?:open-([a-z0-9]{6,24})|[a-z0-9]{6,24})-(\d{1,4})\.json$/, TOKEN_PAY = { first: 1, match: 3, pass: 5, top: 20 };
 let tokenBook = stored('tokenBook', {}), tokenOut = stored('tokenOut', []), openAt = stored('openAt', {});      // tokenOut: rewards the library does not have yet; openAt: player|bounty -> when it was unlocked, as far as this phone knows
 function openKeep(ids) { let news = false; for (const id of ids) if (!openAt[me() + '|' + id]) { openAt[me() + '|' + id] = Date.now(); news = true; } if (news) keep('openAt', openAt); }
-function tokenRead(t) { const b = { who: me(), n: 0, open: [] }; for (const path in t) { const m = TOKEN_AT.exec(path); if (!m || m[1] !== b.who) continue; if (m[2]) { b.n -= +m[3]; b.open.push(m[2]); } else b.n += +m[3]; } return b; }
+function tokenRead(t) { const b = { who: me(), n: 0, open: [], rep: [] }; for (const path in t) { const m = TOKEN_AT.exec(path); if (!m || m[1] !== b.who) continue; if (m[2]) { b.n -= +m[3]; b.open.push(m[2]); } else { b.n += +m[3]; const name = path.split('/')[2].split('-')[0]; if (coinIs(name)) b.rep.push(name); } } return b; }
 const tokensNow = () => Math.max(0, (tokenBook.who === me() ? tokenBook.n : 0) + tokenOut.reduce((n, o) => n + (o.who === me() ? o.n : 0), 0));
 /** Nothing is ever locked for Cobra, whose scores these are. */
 const bountyIsOpen = b => !!b.win || !b.tokens || boss() || (tokenBook.who === me() && tokenBook.open.includes(b.id));
@@ -2564,11 +2564,12 @@ const COBRA_ART = 'M42.5 0.3C41.9 0.4 40.5 0.6 39.5 0.7C38.5 0.9 36.7 1.2 35.6 1
 const TOKEN = px => { const c = (d, f) => `<use href="#cobraArt" transform="translate(${d} ${d})" fill="${f}"/>`; return `<svg viewBox="0 0 200 200" width="${px}" height="${px}" style="flex:none" aria-hidden="true"><circle cx="100" cy="100" r="96" fill="#ffd23c" stroke="#7a4d00" stroke-width="7"/><circle cx="100" cy="100" r="80" fill="#d98f0c" stroke="#a86a00" stroke-width="4"/><g transform="translate(43 39) scale(1.180)" fill-rule="evenodd">${c(2.6, '#6b3f00')}${c(-1.6, '#fffbe0')}${c(0, '#ffd84f')}</g><path d="M22 74a82 82 0 0 1 44-49" fill="none" stroke="#fff6cf" stroke-width="9" stroke-linecap="round"/></svg>`; };
 { const d = document.createElement('div'); d.innerHTML = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><path id="cobraArt" fill-rule="evenodd" d="${COBRA_ART}"/></svg>`; document.body.appendChild(d.firstChild); }
 const tokenWord = n => n.toLocaleString() + (n === 1 ? ' Cobra Coin' : ' Cobra Coins');
-// What can be earned over and over on the same board (a better best, a finished try at a challenge) pays once a day for each song when the song is a short one: else a song of a few seconds is a coin machine.
-const COIN_BEST = 'You beat your own best', COIN_TRY = 'You finished a try at the challenge', COIN_SHORT = 90000;
-const coinAgain = (p, why) => (p.song.decoded ? p.song.decoded.duration * 1000 : p.song.durationMs || p.totalMs) >= COIN_SHORT ? '' : [me(), p.song.id, why === COIN_BEST ? 'best' : 'try'].join('|'), coinDate = () => new Date().toDateString();
-const coinFree = (p, why) => { const k = coinAgain(p, why); return !k || stored('coinDay', {})[k] !== coinDate(); };
-function coinMark(p, why) { const k = coinAgain(p, why); if (!k) return; const day = coinDate(), all = stored('coinDay', {}); for (const x in all) if (all[x] !== day) delete all[x]; all[k] = day; keep('coinDay', all); }
+// What can be earned over and over on the same song (a better best, a finished try at a challenge) pays ten times in seven days for each difficulty when the song is a short one: else a song of a few
+// seconds is a coin machine. Such a reward carries a mark of its song and difficulty in its name, tokens/<player>/<when><two letters>w<mark>-<how many>.json, so all of a player's phones count the same ones.
+const COIN_BEST = 'You beat your own best', COIN_TRY = 'You finished a try at the challenge', COIN_SHORT = 90000, COIN_TIMES = 10, COIN_WEEK = 7 * 86400000, COIN_MARK = /^([a-z0-9]{8})[a-z0-9]{2}w([a-z0-9]{6})$/;
+function coinMark(p, why) { if (why !== COIN_BEST && why !== COIN_TRY || (p.song.decoded ? p.song.decoded.duration * 1000 : p.song.durationMs || p.totalMs) >= COIN_SHORT) return ''; let h = 7; for (const c of p.song.id + '|' + p.scoreKey.split('@')[0]) h = (h * 31 + c.charCodeAt(0)) % 2176782336; return 'w' + h.toString(36).padStart(6, '0'); }
+const coinIs = (name, mark) => { const m = COIN_MARK.exec(name); return !!m && (!mark || 'w' + m[2] === mark) && Date.now() - parseInt(m[1], 36) < COIN_WEEK; };
+const coinFree = (p, why) => { const mark = coinMark(p, why); return !mark || new Set([...(tokenBook.who === me() && tokenBook.rep || []), ...tokenOut.filter(o => o.who === me()).map(tokenName)].filter(x => coinIs(x, mark))).size < COIN_TIMES; };
 /** What a new best score earns (beating a challenge of Cobra's earns at least as much as passing someone, once for each challenge: see tokenPay), only ever the highest that fits: the first record anyone sets on that difficulty, finishing it for the first time, passing someone or one's own best, or taking 1st place where there are more than two players with a record, or only Cobra. */
 async function tokenWin(p, old, score, best = old) {      // [old]: what earlier runs already earned with; [best]: the best score so far. They only differ in a Speed Climb
   if (!bountiesOn() || isAcc(p.song) || !me()) return tokenRun(p, 0); const id = p.song.id, who = me();
@@ -2596,17 +2597,17 @@ const bountyPay = dollars => dollars >= 100 ? 100 : dollars >= 50 ? 50 : 25;
 const bountyHit = (p, best) => { const e = p.engine; if (!bountiesOn() || boss()) return null; if (p.prize && e.score > p.prize.score) return p.prize; return best && bountiesOf(p.song).find(b => b.key === p.scoreKey && !b.win && bountyIsOpen(b) && e.score > b.score) || null; };
 function bountyCoins(id, how) {
   if (coinTold[id]) return; coinTold[id] = how; const b = bounties.find(x => x.id === id), h = coinHold[id]; delete coinHold[id]; keep('coinHold', coinHold);
-  if (how === 'won') tokenGive(bountyPay(b ? b.dollars : 0), 'You beat a bounty', b ? b.song : '', b ? b.key : '', id); else if (h && h.who === me()) tokenGive(h.n, h.why, h.song, h.key);
+  if (how === 'won') tokenGive(bountyPay(b ? b.dollars : 0), 'You beat a bounty', b ? b.song : '', b ? b.key : '', id); else if (h && h.who === me()) tokenGive(h.n, h.why, h.song, h.key, '', h.mark);
 }
 function tokenPay(p, n, why) {
   if (p.beatBoss && n < TOKEN_PAY.pass) { n = TOKEN_PAY.pass; why = 'You beat ' + shownName(BOSS, 'Theron') + '\'s challenge'; }      // the least a win over a challenge of Cobra's earns; what the run earns by itself goes first when that is more
   if (why === COIN_TRY && !coinFree(p, why)) return;
-  if (!n || isAcc(p.song) || !me()) return; const b = p.hit; if (b && coinTold[b.id] === 'won') return; if (why === COIN_TRY || why === COIN_BEST) coinMark(p, why);
-  if (b && !coinTold[b.id]) { coinHold[b.id] = { who: me(), n, why, song: p.song.id, key: p.scoreKey }; keep('coinHold', coinHold); return; }
-  tokenGive(n, why, p.song.id, p.scoreKey);
+  if (!n || isAcc(p.song) || !me()) return; const b = p.hit; if (b && coinTold[b.id] === 'won') return; const mark = coinMark(p, why);
+  if (b && !coinTold[b.id]) { coinHold[b.id] = { who: me(), n, why, song: p.song.id, key: p.scoreKey, mark }; keep('coinHold', coinHold); return; }
+  tokenGive(n, why, p.song.id, p.scoreKey, '', mark);
 }
-function tokenGive(n, why, song, key, id) {      // [id]: the bounty that was won, so that the library takes its coins only once, whatever device sends them
-  if (!n || !bountiesOn() || !me() || id && tokenOut.some(o => o.id === id && o.who === me())) return; tokenOut.push({ who: me(), n, at: Date.now(), r: Math.random().toString(36).slice(2, 4), song, key, why, ...(id ? { id } : {}) }); keep('tokenOut', tokenOut); bountyBar(); sync(); diag('tokens', '+' + n + ' ' + key);
+function tokenGive(n, why, song, key, id, mark = '') {      // [id]: the bounty that was won, so that the library takes its coins only once, whatever device sends them
+  if (!n || !bountiesOn() || !me() || id && tokenOut.some(o => o.id === id && o.who === me())) return; tokenOut.push({ who: me(), n, at: Date.now(), r: Math.random().toString(36).slice(2, 4).padEnd(2, '0') + mark, song, key, why, ...(id ? { id } : {}) }); keep('tokenOut', tokenOut); bountyBar(); sync(); diag('tokens', '+' + n + ' ' + key);
   tokenShows.push({ n, why, to: tokensNow() }); tokenNext();
 }
 // ---- The two shows of the tokens, each drawn on a sheet of its own over the whole screen, whatever is on it. Taps go through the chains; the coins stay until they are tapped away.
@@ -2670,11 +2671,11 @@ function chainBreak(card, then) {
     x.globalAlpha = 1; requestAnimationFrame(step);
   }; requestAnimationFrame(step);
 }
-const tokenPath = o => 'tokens/' + o.who + '/' + (o.id || o.at.toString(36) + (o.r || '')) + '-' + o.n + '.json', tokenDoc = o => textBytes(JSON.stringify({ n: o.n, at: o.at, song: o.song, key: o.key, why: o.why }));
+const tokenName = o => o.id || o.at.toString(36) + (o.r || ''), tokenPath = o => 'tokens/' + o.who + '/' + tokenName(o) + '-' + o.n + '.json', tokenDoc = o => textBytes(JSON.stringify({ n: o.n, at: o.at, song: o.song, key: o.key, why: o.why }));
 const tokenDone = o => { tokenOut = tokenOut.filter(x => x !== o); keep('tokenOut', tokenOut); };
 function tokenFlush(t, all) {
   if (!mySave()) return; for (const o of [...tokenOut]) { if (o.who !== me()) continue; const path = tokenPath(o); if (t[path]) { tokenDone(o); continue; }
-    all.push({ path, bytes: tokenDoc(o), was: undefined, done: sha => { t[path] = sha; tokenDone(o); if (tokenBook.who === o.who) { tokenBook.n += o.n; keep('tokenBook', tokenBook); } } }); }
+    all.push({ path, bytes: tokenDoc(o), was: undefined, done: sha => { t[path] = sha; tokenDone(o); if (tokenBook.who === o.who) { tokenBook.n += o.n; if (coinIs(tokenName(o))) tokenBook.rep = [...(tokenBook.rep || []), tokenName(o)]; keep('tokenBook', tokenBook); } } }); }
 }
 let unlocking = false;
 /** Pays for a bounty. What the player has is read from the library right before, so nothing is ever spent twice. */
@@ -2959,13 +2960,19 @@ function payToHtml(who) {
   const links = (payBook[who] || {}).links || {}, d = walletOf(who), on = Object.keys(PAY).filter(k => links[k]); if (!boss() || who === me()) return '';
   return `<div class="payTo">${on.length ? on.map(k => k === 'cash' ? `<span style="background:${PAY[k].color}">${payArt(k, 18)}Cash is fine</span>` : `<a ${payHref(k, PAY[k].pay(links[k], d))} style="background:${PAY[k].color}">${payArt(k, 18)}${esc(PAY[k].sign + links[k])}</a>`).join('') : '<div class="dim">They have not linked a way to get paid yet.</div>'}</div>`;
 }
-/** Something to tell each player once and never again. [at]: the screen it belongs on. It counts as seen when it is closed. Only for those who have bounties (see BOUNTIES): the others get it the first time they have them. */
-function tellOnce(key, at, title, text, yes) {
+/** Something to tell each player once and never again, whatever device or browser they open the app in. [at]: the screen it belongs on; [only]: who it is for, by the library's files. It counts as seen when it is closed,
+ *  and that is kept in the library too, told/<player>/<key>.json: a device that does not know yet asks there first, and shows nothing while the library cannot be reached. Only for those who have bounties (see BOUNTIES). */
+const TOLD = ['welcome22', 'coinsHow', 'purge1231'], toldAt = (key, who) => 'told/' + who + '/' + key + '.json', toldBy = (key, who) => stored(key, []).includes(who), toldKeep = (key, who) => { if (!toldBy(key, who)) keep(key, [...stored(key, []), who]); };
+function toldFlush(t, all) { for (const key of TOLD) { const who = me(), path = toldAt(key, who); if (t[path]) toldKeep(key, who); else if (toldBy(key, who) && mySave()) all.push({ path, bytes: textBytes(JSON.stringify({ at: Date.now() })), was: undefined, done: sha => { t[path] = sha; } }); } }
+async function tellOnce(key, at, title, text, yes, only) {
+  const first = me(); if (!localStorage.who || !bountiesOn() || toldBy(key, first)) return; let t; try { t = await tree(60000); } catch (e) { return; }
+  if (me() !== first) return; if (t[toldAt(key, first)]) return toldKeep(key, first); if (only && !only(t, first)) return;
   const who = me(), el = $('askBox'), seen = () => stored(key, []); if (!localStorage.who || !bountiesOn() || picking || seen().includes(who) || el.classList.contains('on') || !$(at).classList.contains('on')) return;
   el.onclick = null; el.innerHTML = `<div class="card">${TOKEN(64)}<h3 style="margin:10px 0 8px;font-size:22px">${esc(title)}</h3><div style="margin-bottom:16px;line-height:1.45;font-size:16px;color:#d7e2dc">${esc(text)}</div><button id="askYes">${esc(yes)}</button></div>`; el.classList.add('on');
-  $('askYes').onclick = () => { el.classList.remove('on'); el.innerHTML = ''; keep(key, [...seen(), who]); if (at === 'home') deviceTest(); };
+  $('askYes').onclick = () => { el.classList.remove('on'); el.innerHTML = ''; toldKeep(key, who); sync(); if (at === 'home') deviceTest(); };
 }
 const welcome = () => tellOnce('welcome22', 'home', 'Welcome to 2.2!', 'The Bounty update is live. Now you have a way to earn real cash, through the bounty system. Click the new Bounty button to begin.', 'Got it');
+const purged = () => tellOnce('purge1231', 'home', 'Cobra Coins update', 'Some of your coins were purged due to a recent exploit involving replaying a 16 second song. Only 75% of the coins you earned this way were purged, so you keep the other 25%.', 'Got it', (t, who) => Object.keys(t).some(x => x.startsWith('tokens/' + who + '/open-purge1231-')));
 const coinsHow = () => tellOnce('coinsHow', 'bounties', 'Cobra Coins', 'Earn Cobra Coins by playing the game. These coins are used to unlock access to various bounties.', 'Got it');
 async function showBounties() {
   if (!$('bounties').classList.contains('on')) payFold(false); payDraw();      // folded again at every visit, but not when the list is only drawn anew
@@ -4736,7 +4743,7 @@ async function sampleStart(song) {
 document.addEventListener('visibilitychange', () => { if (document.hidden) sampleStop(); }); addEventListener('pagehide', () => sampleStop());
 let hearing = null;       // the sample being listened to on a song's page
 const hush = () => { if (hearing) { try { hearing.pause(); URL.revokeObjectURL(hearing.src); } catch (e) {} hearing = null; } };
-async function showHome() { hush(); backTo = ''; bountyAt = ''; bountyBar(); show('home'); welcome(); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await newAgain(); asksResume(); await listSongs(); sync(); lootShow(); deviceTest(); if (Date.now() - nagAt > 20000) nagAt = 0; pushNag(); }
+async function showHome() { hush(); backTo = ''; bountyAt = ''; bountyBar(); show('home'); welcome().then(purged); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await newAgain(); asksResume(); await listSongs(); sync(); lootShow(); deviceTest(); if (Date.now() - nagAt > 20000) nagAt = 0; pushNag(); }
 // The favorite mark: a full, rounded heart with a dark edge so it reads on any cover.
 const HEART = '<svg viewBox="0 0 24 23" aria-hidden="true"><path d="M12 21.2C5.4 16.3 1.5 12.6 1.5 7.9 1.5 4.5 4.1 2 7.3 2c1.9 0 3.6.9 4.7 2.4C13.1 2.9 14.8 2 16.7 2c3.2 0 5.8 2.5 5.8 5.9 0 4.7-3.9 8.4-10.5 13.3z" fill="#ff3b5c" stroke="#0a0f0c" stroke-width="1.6" stroke-linejoin="round"/><path d="M6.2 6.9c.3-1.3 1.2-2 2.3-2.1" fill="none" stroke="#ffc2cd" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
