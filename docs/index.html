@@ -941,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 299;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 300;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -5842,7 +5842,7 @@ function hexFeel(p, x, now, boom) {
 // ---- Battle alone: nobody sends anything, so the song has attacks of its own. Which ones, when, and every tile they bring come from the song and the difficulty alone:
 // chance is drawn from a fixed row of numbers (luck) and sizes from one made-up screen, never from this phone's, so it is the same level for everyone, every time.
 /** Not in it: a call and a strobe, by choice, and roulette, which only picks another one. There are no purple bars either: there is nobody to attack. */
-const SOLO_ATTACKS = Object.keys(ATTACKS).filter(k => !['call', 'strobe', 'roulette'].includes(k)), SOLO_SCREEN = { w: 384, h: 746, line: 0.75 }, LEAST = { extreme: 10, bombs: 4, ghosts: 5 };
+const SOLO_COOL = 10000, SOLO_ATTACKS = Object.keys(ATTACKS).filter(k => !['call', 'strobe', 'roulette'].includes(k)), SOLO_SCREEN = { w: 384, h: 746, line: 0.75 }, LEAST = { extreme: 10, bombs: 4, ghosts: 5 };
 /** A row of chances that is always the same for the same words. */
 function diceOf(words) {
   let h = 2166136261; for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words.charCodeAt(i), 16777619);
@@ -5850,11 +5850,12 @@ function diceOf(words) {
 }
 let planKept = {};      // the last one worked out, so that playing again starts right away
 /** The attacks of a song, in order: { t, kind, ... } with everything each of them brings. As many as are recommended for a match, one in each equal part of the first four fifths of the song, on a beat.
+ *  The next one only comes once the one before has cooled down, as in a match (coolMs): a short song has fewer of them.
  *  They are placed as if at 1.5x, where they last longest in the song's own time, so they are at the same spots at both speeds. */
 function battlePlan(p, notes) {
   const rate = p.rate || 1, end = Math.max(...notes.map(n => n[0])), lo = Math.max(Math.min(...notes.map(n => n[0])), 2500) + 2500, hi = end * 0.8; if (hi - lo < 1000) return [];
   const dice = diceOf(p.song.id + '|' + p.diff), mix = a => { for (let k = a.length - 1; k > 0; k--) { const r = Math.floor(dice() * (k + 1)); [a[k], a[r]] = [a[r], a[k]]; } return a; };
-  const count = Math.min(attacksFor(end), Math.ceil((hi - lo) / 1200)), part = (hi - lo) / count, beats = p.beats.length ? p.beats : notes.map(n => n[0]), was = { W, H, luck };
+  const count = Math.min(attacksFor(end), 1 + Math.floor((hi - lo) / (1.5 * SOLO_COOL))), part = (hi - lo) / count, beats = p.beats.length ? p.beats : notes.map(n => n[0]), was = { W, H, luck };
   // What an attack brings is worked out on a board of its own, with the made-up screen and nothing played on it yet.
   const spots = {}, kept = {}, board = speed => { const e = new Engine(notes, p.keySize, speed, p.diff === 'EXTREME'), c = { engine: e, song: p.song, diff: p.diff, rate: speed, climb: null, keySize: p.keySize, beats: p.beats, approach: p.approach, line: SOLO_SCREEN.line }; c.gold = spots[speed] !== undefined ? spots[speed] : (spots[speed] = goldSpot(c));
     e.goldStands = false; e.goldAt = notes.length >= 8 ? c.gold : null; e.sides = true; goldRoom(c); return c; };
@@ -5869,14 +5870,14 @@ function battlePlan(p, notes) {
     W = SOLO_SCREEN.w; H = SOLO_SCREEN.h; const golds = [1, 1.5].map(v => board(v).gold), hits = []; let deck = [];
     /** Where in part [k] of the song this attack does what it should, at both speeds. Those that bring tiles need room for them (LEAST). */
     const spotFor = (kind, k) => {
-      const lasts = atkMs(kind, 1.5) + (LEAST[kind] ? p.approach : 0) + 1500, from = lo + part * k, room = Math.max(part * 0.3, part - lasts), near = beats.filter(b => b >= from && b <= from + room);      // over before the next one, wherever the song is long enough
+      const lasts = atkMs(kind, 1.5) + (LEAST[kind] ? p.approach : 0) + 1500, last = hits[k - 1], start = lo + part * k, from = Math.max(start, last ? last.t + coolMs(last.kind, 1.5) : 0), room = Math.max(part * 0.3, part - lasts) - (from - start), near = beats.filter(b => b >= from && b <= from + room);      // over before the next one, wherever the song is long enough
       const over = b => golds.some(at => at > b - 1000 && at < b + lasts), pool = mix(near.filter(b => !over(b))).concat(mix(near.filter(over)));      // rather not across the gold bar
-      if (!pool.length) pool.push(from); if (!LEAST[kind]) return Math.round(pool[0]);
+      if (!pool.length) pool.push(from); if (from > hi) return NaN; if (!LEAST[kind]) return Math.round(pool[0]);
       for (const b of pool.slice(0, kind === 'extreme' ? 4 : 12)) if ([1.5, 1].every(v => bring(kind === 'extreme' ? board(v) : clean(v), { t: Math.round(b), kind }) >= LEAST[kind])) return Math.round(b);
       return null; };
     for (let k = 0; k < count; k++) { let t = null, kind;
       if (deck.length < 4) deck = deck.concat(mix(SOLO_ATTACKS.filter(x => !deck.includes(x) && !(x === 'extreme' && p.diff === 'EXTREME'))));
-      for (let i = 0; t == null; i++) { if (deck[i] === (hits[k - 1] || {}).kind) continue; kind = deck[i]; t = spotFor(kind, k); if (t != null) deck.splice(i, 1); }      // (no room for its tiles anywhere in this part: the next one has its turn, and this one comes later)
+      for (let i = 0; t == null; i++) { if (deck[i] === (hits[k - 1] || {}).kind) continue; kind = deck[i]; t = spotFor(kind, k); if (t != null) deck.splice(i, 1); } if (!(t <= hi)) break;      // (no room for its tiles anywhere in this part: the next one has its turn, and this one comes later)
       hits.push({ t, kind }); }
     const c = board(rate); for (const h of hits) bring(c, h); return hits;
   } finally { W = was.W; H = was.H; luck = was.luck; }
