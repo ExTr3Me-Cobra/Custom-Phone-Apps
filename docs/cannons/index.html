@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cobra Cannons</title>
+<meta name="claude:search" content="A 3D turn-based artillery game on a tropical island. Aim a pirate cannon, watch the wind, stop the power bar and blast the other cannons. The ground blows apart, twelve weapons cost gold and buried treasure pays. Also known as a cannon duel or tank artillery game.">
+<meta name="description" content="A private cannon duel game made for a group of friends.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cobra Cannons">
+<meta name="theme-color" content="#1c6fb0">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap">
+<style>
+:root{--ink:#1b2136;--sun:#ffc52e;--fire:#ff5a2e;--card:#fff6e0;--t:max(10px,env(safe-area-inset-top));--b:max(12px,env(safe-area-inset-bottom));--l:max(12px,env(safe-area-inset-left));--r:max(12px,env(safe-area-inset-right));color-scheme:only light}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#1c6fb0;color:var(--ink);font:17px/1.35 "Lilita One",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;touch-action:none}
+[hidden]{display:none!important}
+#sea{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:var(--ink);border:3px solid var(--ink);border-radius:16px;background:var(--sun);min-height:50px;padding:8px 18px;cursor:pointer;box-shadow:0 5px 0 var(--ink);touch-action:manipulation}
+button:active{transform:translateY(4px);box-shadow:0 1px 0 var(--ink)}button:disabled{opacity:.5}
+button.soft{background:#fff}button.go{background:var(--fire);color:#fff}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:var(--t) var(--r) var(--b) var(--l);overflow-y:auto;touch-action:pan-y}
+.screen>*{flex:none}
+h1{margin:0;font-size:clamp(50px,15vmin,104px);line-height:.86;text-align:center;font-weight:400;color:var(--sun);-webkit-text-stroke:3px var(--ink);paint-order:stroke fill;text-shadow:0 6px 0 var(--ink);transform:rotate(-3deg)}
+.card{width:min(440px,100%);background:var(--card);border:3px solid var(--ink);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 7px 0 rgba(27,33,54,.55)}
+.card h2{margin:0;font-size:25px;font-weight:400;line-height:1.1}.small{font:500 15px/1.4 system-ui,sans-serif;color:#4b5068}
+.row{display:flex;gap:10px;align-items:center}.row>button{flex:1}
+input{font:500 17px system-ui,sans-serif;width:100%;min-height:48px;border:2px solid var(--ink);border-radius:12px;padding:8px 12px;background:#fff;color:var(--ink);-webkit-user-select:text;user-select:text}
+#keyIn{-webkit-text-security:disc}#codeIn{text-transform:uppercase;letter-spacing:.2em;font-family:inherit}
+.pick{display:flex;gap:6px}.pick button{flex:1;min-height:44px;padding:4px 6px;font-size:15px;box-shadow:none;border-width:2px;border-radius:11px;background:#fff}.pick button[aria-pressed=true]{background:var(--sun)}
+.seat{display:flex;align-items:center;gap:10px;min-height:44px}.seat i{width:22px;height:22px;border-radius:50%;border:3px solid var(--ink);flex:none}.seat span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.seat button{min-height:44px;padding:4px 12px;font-size:15px;box-shadow:none;border-width:2px}
+#code{font-size:46px;letter-spacing:.14em;line-height:1;text-align:center;-webkit-user-select:text;user-select:text}
+/* in a match */
+#hud{position:fixed;inset:0;pointer-events:none;color:#fff}#hud button{pointer-events:auto}
+.plate{background:rgba(27,33,54,.72);border-radius:14px}
+#who{position:absolute;top:var(--t);left:var(--l);display:flex;flex-direction:column;gap:5px;max-width:44vw}
+.p{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:2px 7px;align-items:center;padding:5px 10px 6px;font-size:15px;line-height:1.1;border:2px solid transparent}.p.now{border-color:var(--sun)}.p.out{opacity:.45}
+.p i{width:14px;height:14px;border-radius:50%}.p b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.p u{text-decoration:none;color:#ff8d8d;letter-spacing:1px}.p s{grid-column:1/4;height:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}.p s::before{content:"";display:block;height:100%;width:var(--hp);background:#5fe36b;transition:width .3s}
+#right{position:absolute;top:var(--t);right:var(--r);display:flex;flex-direction:column;align-items:flex-end;gap:7px}
+#map{width:clamp(96px,25vmin,170px);aspect-ratio:1;padding:0;border-radius:18px;overflow:hidden;box-shadow:none;background:#2674b0;min-height:0}#map canvas{width:100%;height:100%;display:block}#map:active{transform:none}
+#wind{display:flex;align-items:center;gap:7px;padding:4px 11px;font-size:16px}#wind svg{width:24px;height:24px}
+#gold{padding:4px 12px;font-size:19px;color:#ffd84a}#gold::before{content:"";display:inline-block;width:14px;height:14px;border-radius:50%;background:#ffd23e;box-shadow:inset 0 0 0 3px #b9811a;margin-right:7px;vertical-align:-1px}
+.mini{min-height:44px;min-width:44px;padding:4px 12px;font-size:15px;box-shadow:none;background:rgba(27,33,54,.72);color:#fff;border-color:transparent}
+#banner{position:absolute;left:0;right:0;top:27%;text-align:center;font-size:clamp(34px,9vmin,64px);line-height:1;-webkit-text-stroke:2px var(--ink);paint-order:stroke fill;text-shadow:0 4px 0 var(--ink);opacity:0;transform:scale(.7);transition:opacity .2s,transform .25s cubic-bezier(.3,1.8,.5,1)}#banner.on{opacity:1;transform:none}
+#feed{position:absolute;left:0;right:0;top:calc(27% + 74px);text-align:center;font-size:20px;text-shadow:0 2px 3px #000,0 0 8px #000}
+#feed div{animation:up 2.2s forwards}@keyframes up{0%{opacity:0;transform:translateY(14px)}12%,75%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-18px)}}
+#ctl{position:absolute;left:var(--l);right:var(--r);bottom:var(--b);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+#bar{grid-column:1/3;position:relative;height:30px;border:3px solid var(--ink);border-radius:15px;background:rgba(27,33,54,.72);overflow:hidden;max-width:620px;width:100%;justify-self:center}#fill{height:100%;width:100%;transform-origin:0 50%;transform:scaleX(0);background:linear-gradient(90deg,#5fe36b,#ffd23e 55%,#ff3d2e)}#mark{position:absolute;top:0;bottom:0;width:4px;margin-left:-2px;background:#fff}
+#bar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),rgba(27,33,54,.6) calc(10% - 2px) 10%)}
+#arm{justify-self:start;text-align:left;max-width:100%;display:flex;flex-direction:column;padding:7px 16px;line-height:1.15}#arm small{font:600 13px system-ui,sans-serif}
+#fire{width:104px;height:104px;border-radius:50%;font-size:27px;padding:0;background:radial-gradient(circle at 35% 28%,#ff9a6a,#ff4a22 60%,#d42c0c);color:#fff}
+#deg{position:absolute;left:var(--l);bottom:calc(var(--b) + 172px);padding:4px 11px;font-size:16px}
+#clock{font-size:16px;padding:4px 11px}
+#arms{position:fixed;inset:0;background:rgba(12,24,50,.55);display:flex;align-items:flex-end;justify-content:center;padding:var(--t) var(--r) var(--b) var(--l)}
+#armList{width:min(720px,100%);max-height:100%;overflow-y:auto;touch-action:pan-y;display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;background:var(--card);border:3px solid var(--ink);border-radius:22px;padding:12px}
+#armList button{display:grid;grid-template-columns:minmax(0,1fr) auto;text-align:left;padding:7px 11px;box-shadow:none;border-width:2px;background:#fff;font-size:17px;line-height:1.15;align-content:start}#armList button[aria-pressed=true]{background:var(--sun)}#armList em{font-style:normal;color:#9a6400}#armList small{grid-column:1/3;font:500 13px/1.25 system-ui,sans-serif;color:#4b5068}
+.veil{background:rgba(12,24,50,.5)}
+#mute,#quit{white-space:nowrap}
+@media(min-width:760px){#ctl{grid-template-columns:auto minmax(0,1fr) auto}#bar{grid-column:2;grid-row:1}#arm{grid-column:1;grid-row:1}#deg{bottom:calc(var(--b) + 80px)}}
+@media(max-height:480px) and (orientation:landscape){.screen{justify-content:flex-start}#fire{width:84px;height:84px;font-size:22px}#ctl{grid-template-columns:auto minmax(0,1fr) auto}#bar{grid-column:2;grid-row:1}#arm{grid-column:1;grid-row:1}#deg{bottom:calc(var(--b) + 66px)}#right{flex-direction:row-reverse;align-items:flex-start;gap:6px}#menu,#over{flex-direction:row;flex-wrap:wrap;justify-content:center;align-content:center}h1{font-size:60px}#banner{top:20%}#feed{top:calc(20% + 60px)}}
+@media(prefers-reduced-motion:reduce){#banner{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="sea" aria-label="The island"></canvas>
+<div id="menu" class="screen" hidden><h1>Cobra<br>Cannons</h1><div class="card"><button class="go" id="mOnline">Play with friends</button><button id="mSolo">Play the computer</button><button class="soft" id="mHow">How to play</button><div class="small" id="mNote" role="status"></div></div></div>
+<div id="how" class="screen veil" hidden><div class="card"><h2>How to play</h2><div class="small">Sink the other cannons. Whoever is left wins.<br><br><b>Aim:</b> drag anywhere on the picture. On a PC the arrow keys work too, with Shift for tiny steps.<br><b>Fire:</b> press Fire to start the power bar, press again to stop it. On a PC that is the space bar.<br><b>Wind:</b> the arrow at the top shows which way it pushes the ball, seen from where you are looking.<br><b>Gold:</b> hit people and red X marks to earn it, and spend it on weapons.<br><b>Ground:</b> it blows apart. A cannon that ends up in the sea is lost.<br><br>The white line on the power bar is your last shot. Tap the map to see the island from above.</div><button data-back>Got it</button></div></div>
+<div id="sign" class="screen veil" hidden><div class="card"><h2>Sign in</h2><div class="small">The same name and key as Cobra Keys.</div><input id="nameIn" maxlength="9" placeholder="Name" aria-label="Name" autocapitalize="off" autocomplete="off"><input id="keyIn" placeholder="Key, or the whole invite link" aria-label="Key" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"><div class="small" id="signNote" role="status"></div><div class="row"><button class="soft" data-back>Back</button><button class="go" id="signGo">Sign in</button></div></div></div>
+<div id="online" class="screen veil" hidden><div class="card"><h2 id="hello"></h2><button class="go" id="oHost">Start a room</button><div class="row"><input id="codeIn" maxlength="4" placeholder="Code" aria-label="Room code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button id="oJoin" style="flex:none">Join</button></div><div id="rooms"></div><div class="small" id="onNote" role="status"></div><button class="soft" data-back>Back</button></div></div>
+<div id="lobby" class="screen veil" hidden><div class="card"><h2 id="lTitle"></h2><div id="codeBox"><div id="code"></div></div><button class="soft" id="lShare">Send an invite</button><div id="seats"></div><div id="opts"><div class="small">Island</div><div class="pick" id="oMap"></div><div class="small" style="margin-top:8px">Lives</div><div class="pick" id="oLives"></div><div class="small" style="margin-top:8px">Computer players</div><div class="pick" id="oSkill"></div></div><div class="small" id="lNote" role="status"></div><div class="row"><button class="soft" id="lLeave">Leave</button><button class="go" id="lStart">Start</button></div></div></div>
+<div id="hud" hidden>
+  <div id="who"></div>
+  <div id="right"><button id="map" aria-label="See the island from above"><canvas width="256" height="256"></canvas></button><div class="plate" id="wind"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path id="arrow" d="M0-10 7 2H2.5V10H-2.5V2H-7Z" fill="#fff"/></svg><span></span></div><div class="plate" id="gold"></div><div class="plate" id="clock"></div><div class="row"><button class="mini" id="mute">Sound</button><button class="mini" id="quit">Leave</button></div></div>
+  <div id="banner" role="status"></div><div id="feed"></div>
+  <div class="plate" id="deg"></div>
+  <div id="ctl"><div id="bar"><div id="fill"></div><div id="mark" hidden></div></div><button id="arm" aria-label="Choose a weapon"><span></span><small></small></button><button id="fire">Fire</button></div>
+</div>
+<div id="arms" hidden><div id="armList"></div></div>
+<div id="over" class="screen" hidden><h1 id="oText"></h1><div class="card"><div id="oList"></div><div class="row"><button class="soft" id="oOut">Leave</button><button class="go" id="oAgain">Play again</button></div></div></div>
+<div id="ask" class="screen veil" hidden><div class="card"><h2>Leave the match?</h2><div class="small" id="askNote"></div><div class="row"><button class="soft" id="askNo">Stay</button><button class="go" id="askYes">Leave</button></div></div></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
