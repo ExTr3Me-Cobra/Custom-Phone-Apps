@@ -361,11 +361,12 @@
   .breaking .chains { visibility: hidden; }
   .bArt { position: relative; flex: none; width: 52px; height: 52px; border-radius: 12px; overflow: hidden; } .bArt img { width: 100%; height: 100%; object-fit: cover; display: block; }
   #bountyBody { flex: none; border-radius: 14px; overflow: hidden; } #bountyBody .stat { background: rgba(7,26,14,.82); } #bounty.paid #bountyBody .stat { background: rgba(32,8,8,.82); } #bountyWorth { text-align: center; margin: 18px 0 16px; } #bountyWorth .price { font-size: 46px; padding: 6px 22px; border-radius: 18px; }
-  #autoReset { flex: none; position: relative; z-index: 1; width: 100%; display: flex; align-items: center; gap: 13px; text-align: left; padding: 13px 15px; margin: 14px 0; min-height: 76px; border-radius: 18px; color: #2a1a00; background: linear-gradient(135deg, #b8860b 0%, #f3c64b 28%, #fff0b0 46%, #e3ab25 62%, #a8740a 100%); border: 3px solid #fbe08a; box-shadow: 0 0 0 4px rgba(0,0,0,.55), 0 0 22px rgba(227,171,37,.55); }
-  #autoReset svg { flex: none; } #autoReset .say { flex: 1; min-width: 0; } #autoReset b { display: block; font-size: 21px; font-weight: 800; line-height: 1.15; } #autoReset small { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; line-height: 1.3; color: #3b2600; font-weight: 600; }
-  #autoReset .flip { flex: none; position: relative; width: 62px; height: 36px; border-radius: 18px; background: #6e5a2c; transition: background .18s; } #autoReset .flip::after { content: ''; position: absolute; left: 4px; top: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .18s; }
-  #autoReset.on { border-color: #fff; box-shadow: 0 0 0 4px rgba(0,0,0,.55), 0 0 34px rgba(255,200,60,.95); } #autoReset.on .flip { background: #0f7a35; } #autoReset.on .flip::after { transform: translateX(26px); }
-  #autoReset { background: none; border-color: transparent !important; } #autoReset > :not(canvas) { opacity: 0; } #autoReset canvas { inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); border-radius: 18px; pointer-events: none; }      /* what is seen is a picture (autoPaint): Samsung's browser paints over the colours of a page, but not of a picture */
+  :is(#autoReset, #askBox #chAuto) { flex: none; position: relative; z-index: 1; width: 100%; display: flex; align-items: center; gap: 13px; text-align: left; padding: 13px 15px; margin: 14px 0; min-height: 76px; border-radius: 18px; color: #2a1a00; background: linear-gradient(135deg, #b8860b 0%, #f3c64b 28%, #fff0b0 46%, #e3ab25 62%, #a8740a 100%); border: 3px solid #fbe08a; box-shadow: 0 0 0 4px rgba(0,0,0,.55), 0 0 22px rgba(227,171,37,.55); }
+  :is(#autoReset, #askBox #chAuto) svg { flex: none; } :is(#autoReset, #askBox #chAuto) .say { flex: 1; min-width: 0; } :is(#autoReset, #askBox #chAuto) b { display: block; font-size: 21px; font-weight: 800; line-height: 1.15; } :is(#autoReset, #askBox #chAuto) small { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; line-height: 1.3; color: #3b2600; font-weight: 600; }
+  :is(#autoReset, #askBox #chAuto) .flip { flex: none; position: relative; width: 62px; height: 36px; border-radius: 18px; background: #6e5a2c; transition: background .18s; } :is(#autoReset, #askBox #chAuto) .flip::after { content: ''; position: absolute; left: 4px; top: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .18s; }
+  :is(#autoReset, #askBox #chAuto).on { border-color: #fff; box-shadow: 0 0 0 4px rgba(0,0,0,.55), 0 0 34px rgba(255,200,60,.95); } :is(#autoReset, #askBox #chAuto).on .flip { background: #0f7a35; } :is(#autoReset, #askBox #chAuto).on .flip::after { transform: translateX(26px); }
+  :is(#autoReset, #askBox #chAuto) { background: none; border-color: transparent !important; } :is(#autoReset, #askBox #chAuto) > :not(canvas) { opacity: 0; } :is(#autoReset, #askBox #chAuto) canvas { inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); border-radius: 18px; pointer-events: none; }      /* what is seen is a picture (autoPaint): Samsung's browser paints over the colours of a page, but not of a picture */
+  #askBox #chAuto { gap: 11px; padding: 11px 13px; margin: 14px 0 18px; min-height: 68px; } #askBox #chAuto b { font-size: 17px; white-space: nowrap; }
   .bountyEye { width: 100%; margin: 6px 0 2px; padding: 9px 12px; min-height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 14px; background: #0b2415; color: #7dffac; border: 1.5px solid #35e07a; }
   .bountyEye svg { flex: none; } @media (max-width: 350px) { .bountyEye { font-size: 12px; padding: 9px 6px; gap: 6px; } }
   .bountyEye.paid { background: #2a0d0d; color: #ffb0a8; border-color: #c23a33; }
@@ -941,7 +942,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 303;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 304;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2653,15 +2654,17 @@ const WALLET = px => `<svg viewBox="0 0 32 28" width="${px}" height="${px * 0.87
 const bills = (n, far) => `<div class="bills"${far ? ` style="--far:${far}"` : ''}>${Array.from({ length: n }, (_, k) => `<i${k % 2 ? ' class="note"' : ''} style="left:${(k * 61.8 + 4) % 94}%;font-size:${14 + k * 7 % 16}px;animation-duration:${(2.6 + k * 0.37 % 2).toFixed(2)}s;animation-delay:-${(k * 0.83 % 4).toFixed(2)}s">$</i>`).join('')}</div>`;
 const stampHtml = b => `<div class="stamp"><img src="${faceOf(b.win.who)}" alt="" title="${esc(shownName(b.win.who, b.win.name))}"><span>Bounty Complete</span></div>`;
 // Auto reset: with it on, a run at a bounty starts over by itself once nothing the player could still do would beat the score. Only offered on the page of
-// an open bounty, and only for games started from there.
+// an open bounty and on the card of a challenge somebody sent, and only for games started from there.
 const autoReset = () => localStorage.autoReset === '1';
-function autoShow(on) {
-  const b = $('autoReset'), is = autoReset(); b.style.display = on ? '' : 'none'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', is); b.classList.toggle('on', is);
-  b.innerHTML = `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 3.500v4.500h4.500"/></svg><span class="say"><b>Auto reset: ${is ? 'On' : 'Off'}</b><small>Starts over once ${boss() ? 'your score' : 'the bounty'} is out of reach</small></span><i class="flip"></i><canvas aria-hidden="true"></canvas>`; autoPaint();
+/** The score a run has to beat for Auto reset, or null where it has no say. */
+const autoGoal = p => p.duel ? null : p.challenge ? chalShut(p.challenge.c) ? null : p.challenge.c : p.from ? p.prize || p.goal || null : null;
+function autoShow(on, b = $('autoReset'), says = 'Starts over once ' + (boss() ? 'your score' : 'the bounty') + ' is out of reach') {
+  const is = autoReset(); b.style.display = on ? '' : 'none'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', is); b.classList.toggle('on', is);
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 3.500v4.500h4.500"/></svg><span class="say"><b>Auto reset: ${is ? 'On' : 'Off'}</b><small>${says}</small></span><i class="flip"></i><canvas aria-hidden="true"></canvas>`; autoPaint(b);
 }
 /** The gold switch as a picture, laid exactly over the words and the switch that stand there. */
-function autoPaint() {
-  const b = $('autoReset'), c = b.querySelector('canvas'), w = b.offsetWidth, h = b.offsetHeight; if (!c || !w) return; const is = autoReset(), d = Math.min(3, devicePixelRatio || 1), x = c.getContext('2d'), box = b.getBoundingClientRect(), k = box.width / w || 1;
+function autoPaint(b = $('autoReset')) {
+  const c = b.querySelector('canvas'), w = b.offsetWidth, h = b.offsetHeight; if (!c || !w) return; const is = autoReset(), d = Math.min(3, devicePixelRatio || 1), x = c.getContext('2d'), box = b.getBoundingClientRect(), k = box.width / w || 1;
   c.style.inset = 'auto'; c.style.left = -b.clientLeft + 'px'; c.style.top = -b.clientTop + 'px'; c.style.width = w + 'px'; c.style.height = h + 'px'; c.width = Math.round(w * d); c.height = Math.round(h * d); x.scale(d, d);
   const at = el => { const r = el.getBoundingClientRect(); return { x: (r.left - box.left) / k, y: (r.top - box.top) / k, w: r.width / k, h: r.height / k }; }, round = (l, t, ww, hh, r) => { x.beginPath(); x.roundRect(l, t, ww, hh, r); };
   const gold = x.createLinearGradient(w / 2 - h / 2 - w / 4, 0, w / 2 + h / 2 + w / 4, h); for (const [p, col] of [[0, '#b8860b'], [0.28, '#f3c64b'], [0.46, '#fff0b0'], [0.62, '#e3ab25'], [1, '#a8740a']]) gold.addColorStop(p, col);
@@ -2767,16 +2770,17 @@ function autoAsk(p, now, goal) {
   if (sumMan == null) try { sumMan = sumWorker(); } catch (e) { sumMan = false; }
   if (!sumMan) return said(bestLeft(q, goal)); sumFor = p; sumMan.onmessage = m => { if (sumFor === p) said(m.data); }; sumMan.onerror = () => { sumMan = false; sumFor = null; }; sumMan.postMessage(q);
 }
-/** In a run at a bounty with Auto reset on: looks, after every slip and every few seconds, whether it can still be won. If not: a word about it, and from the start again. */
+/** In a run at a bounty or a challenge with Auto reset on: looks, after every slip and every few seconds, whether it can still be won. If not: a word about it, and from the start again. */
 function autoStep(p, now) {
-  const goal = p.prize || p.goal; if (!goal || !p.from || !autoReset() || p.autoOff) return false; const e = p.engine, slips = e.great + e.good + e.misses + ' ' + e.goldState;
+  const goal = autoGoal(p); if (!goal || p.mode === 'climb' || !autoReset() || p.autoOff) return false;      // (a Speed Climb ends by dying, and its score always counts, so it is never cut off: see finish)
+  const e = p.engine, slips = e.great + e.good + e.misses + ' ' + e.goldState;
   if (p.autoMost != null) { const most = p.autoMost; p.autoMost = null;
     if (!p.autoOnce) { p.autoOnce = true; if (most <= goal.score) { p.autoOff = true; return false; } }      // out of reach before the first tile (say, no gold bar on this phone): starting over would never end
     p.autoLost = most <= goal.score; }
   if (!p.autoLost && sumFor !== p && performance.now() >= (p.autoRest || 0) && (p.autoSlips !== slips || now >= (p.autoAt || 0))) { p.autoSlips = slips; p.autoAt = now + 3000 * p.rate; autoAsk(p, now, goal.score); }
   if (!p.autoLost || !e.resolved || e.finished) return false;
   p.over = true; stopSound(); diag('run', 'auto reset at ' + e.score + ' of ' + goal.score);
-  shade(`<h2>Bounty out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
+  shade(`<h2>${p.challenge ? 'Challenge' : 'Bounty'} out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
 }
 /** The second row of the main page: the way to the bounties. */
 function bountyBar() { const b = $('openBounty'), n = TOKEN(22) + `<span>${tokensNow().toLocaleString()}</span>`; for (const id of ['tokenN', 'bountiesTok']) if ($(id).dataset.n !== String(tokensNow())) { $(id).dataset.n = tokensNow(); $(id).innerHTML = n; } $('homeBar').style.display = bountiesOn() ? '' : 'none'; const cash = me() && me() !== BOSS ? walletOf(me()) : 0, w = $('walletN'); w.style.display = cash > 0 ? '' : 'none'; if (w.dataset.n !== String(cash)) { w.dataset.n = cash; w.innerHTML = WALLET(23) + `<span>${moneyOf(cash)}</span>`; } if (bountiesOn() && !b.querySelector('span')) b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10.500" fill="#ffd23c" stroke="#a87608" stroke-width="1.500"/><path d="M15.500 8.500c-.6-1.200-1.800-1.800-3.500-1.800-2 0-3.300.9-3.300 2.500 0 3.600 6.900 1.700 6.900 5.300 0 1.700-1.400 2.700-3.600 2.700-1.900 0-3.200-.7-3.800-2.100M12 4.800v14.400" fill="none" stroke="#6b4700" stroke-width="1.900" stroke-linecap="round"/></svg><span>Bounty</span>' + bills(7, '90px'); }
@@ -3581,7 +3585,7 @@ function runFailed() {
     <g transform="rotate(-7 50 88) translate(-3 0)"><path d="M50 88C20 64 4 46 4 28 4 13 15 4 27 4c9 0 17 5 23 14l-8 14 12 12-10 14 9 12z" fill="#ff4d4d"/></g>
     <g transform="rotate(7 50 88) translate(3 0)"><path d="M50 18c6-9 14-14 23-14 12 0 23 9 23 24 0 18-16 36-46 60l3-18-9-12 10-14-12-12z" fill="#d93636"/></g></svg>`;
   // With Auto reset on it goes again by itself, unless nobody was playing: a phone left lying there would go on for ever.
-  if ((p.prize || p.goal) && p.from && autoReset() && e.perfect + e.great + e.good + e.wrongTaps > 0) { diag('run', 'auto reset, died at ' + e.score); shade(`${broken}<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return; }
+  if (autoGoal(p) && autoReset() && e.perfect + e.great + e.good + e.wrongTaps > 0) { diag('run', 'auto reset, died at ' + e.score); shade(`${broken}<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return; }
   shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>
     <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : p.ghost.own ? '. Your best run still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}</div>
     ${p.challenge ? `<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">Retry</button>${chalEnd(p)}</div>` : '<button id="again">Try again</button><button class="line" id="other">' + (p.from ? 'All bounties' : 'Change difficulty') + '</button>'}<button class="line" id="quit"${chalHides(p)}>${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>`);
@@ -3618,6 +3622,11 @@ async function finish() {
   otherOn(p);
   $('quit').onclick = quit;
   if (p.diedAt) { const wait = [...$('shade').querySelectorAll('button')]; for (const b of wait) b.disabled = true; setTimeout(() => { for (const b of wait) b.disabled = false; }, 1000); }      // the taps of a run that ended all at once press nothing
+  // Auto reset in a Speed Climb: only now, with the score saved, and once whatever there is to celebrate was closed. A tap on any button of this page first, and it is left alone.
+  if (p.diedAt && autoGoal(p) && (p.short || e.score <= autoGoal(p).score) && autoReset() && e.perfect + e.great + e.good + e.wrongTaps > 0) {
+    let stay = false, left = 4; $('shade').addEventListener('click', ev => { if (ev.target.closest('button')) stay = true; }); const say = document.createElement('div'); say.className = 'dim'; say.textContent = 'Starting over'; $('lean').before(say);
+    const wait = setInterval(() => { if (play !== p || stay || !autoReset()) { say.remove(); return clearInterval(wait); } if (document.hidden || $('tokenPop') || ['cheer', 'askBox', 'loot'].some(id => $(id).classList.contains('on'))) { left = 4; return; } if (left-- > 0) return; clearInterval(wait); diag('run', 'auto reset, died at ' + e.score); replay(p); }, 700);
+  }
   // How the taps sat against the music over the whole song: if they lean one way, the sound timing is off by that much.
   // Only Cobra sees this readout and the button that changes the timing.
   if (boss()) $('lean').textContent = 'Sound delay used: ' + Math.round(p.delay) + ' ms' + (p.delayHigh - p.delayLow >= 15 ? ' (the phone said ' + p.delayLow + ' to ' + p.delayHigh + ')' : '') + ', your setting: ' + Math.round(p.offset) + ' ms. ';
@@ -3844,7 +3853,7 @@ function oneFrame() {
   if (bad > (p.bad || 0)) { p.bad = bad; if (prefs.buzz && navigator.vibrate) navigator.vibrate(35); if (prefs.duck) stumble(p); }
   draw(p, now);
   if (p.song.lesson == null && e.life <= 0) { runFailed(); return; }
-  if ((p.prize || p.goal) && autoStep(p, now)) return;
+  if (autoGoal(p) && autoStep(p, now)) return;
   const lastTile = e.tiles.length ? e.tiles[e.tiles.length - 1] : null;
   if (now > p.totalMs + 300 || (e.finished && lastTile && now > lastTile.t + lastTile.hold + 2500 && now > p.totalMs - 4000)) { finish(); return; }
   nextFrame();
@@ -5029,9 +5038,10 @@ function chalShow(c) {
   box.innerHTML = `<div class="card" style="border-color:#ff7a1f;box-shadow:0 0 26px rgba(255,122,31,.35)"><img src="${faceOf(mine ? c.to : c.from)}" alt=""><h3 style="margin:8px 0 4px">${mine ? 'Your challenge to ' + esc(name) : esc(name) + ' challenged you'}</h3><div class="dim">${esc(c.title)} · ${esc(keyName(c.key))}</div>
     <div style="margin:12px 0 2px;font-size:13px;color:#9db5a8">Score to beat</div><div style="font-size:32px;font-weight:800;color:#ff8a3c">${c.score.toLocaleString()}</div>
     <div class="dim" style="margin:4px 0 14px">${chalWon(c) ? 'Beaten with ' + best.toLocaleString() : best ? (mine ? esc(name) + '\'s' : 'Your') + ' best try: ' + best.toLocaleString() : mine ? 'No finished try yet' : 'You have not finished a try yet'}</div>
-    ${mine ? `<div style="margin:-4px 0 14px;font-size:18px;font-weight:800;color:${chalShut(c) ? CHAL_HUE[state] : '#ff8a3c'}">${chalShut(c) ? CHAL_SAID[state] : 'Waiting'}</div>` : ''}${mine ? '' : state ? '<div class="dim" style="margin:0 0 4px">Retry as often as you like, but once you start, leaving counts as giving up.</div><button id="chGo">Play</button><button class="line" id="chQuit" style="color:#ff6b6b">Give up</button>' : '<div class="dim" style="margin:0 0 4px">Retry as often as you like, but once you start, leaving counts as giving up.</div><button id="chGo">Accept challenge</button><button class="line" id="chDeny" style="color:#ff6b6b">Deny challenge</button>'}<button class="line" id="chNo">${mine || state ? 'Close' : 'Decide later'}</button>${mine && !chalShut(c) ? '<button class="line" id="chDrop" style="color:#ff6b6b">Take it back</button>' : ''}</div>`;
+    ${mine ? `<div style="margin:-4px 0 14px;font-size:18px;font-weight:800;color:${chalShut(c) ? CHAL_HUE[state] : '#ff8a3c'}">${chalShut(c) ? CHAL_SAID[state] : 'Waiting'}</div>` : ''}${mine ? '' : state ? '<div class="dim" style="margin:0 0 4px">Retry as often as you like, but once you start, leaving counts as giving up.</div><button id="chAuto"></button><button id="chGo">Play</button><button class="line" id="chQuit" style="color:#ff6b6b">Give up</button>' : '<div class="dim" style="margin:0 0 4px">Retry as often as you like, but once you start, leaving counts as giving up.</div><button id="chAuto"></button><button id="chGo">Accept challenge</button><button class="line" id="chDeny" style="color:#ff6b6b">Deny challenge</button>'}<button class="line" id="chNo">${mine || state ? 'Close' : 'Decide later'}</button>${mine && !chalShut(c) ? '<button class="line" id="chDrop" style="color:#ff6b6b">Take it back</button>' : ''}</div>`;
   // The outcome of one that was sent is read once: Close takes it off the list. A tap beside the card leaves it there.
   box.classList.add('on'); $('chNo').onclick = () => { close(); if (mine && chalShut(c)) chalDrop(c.dir); }; box.onclick = ev => { if (ev.target === box) close(); }; if ($('chDrop')) $('chDrop').onclick = () => { close(); chalDrop(c.dir); };
+  const auto = $('chAuto'); if (auto) { const draw = () => autoShow(true, auto, /@climb/.test(c.key) ? 'Starts over when you die' : 'Starts over once the score is out of reach'); draw(); auto.onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; draw(); }; }
   if ($('chGo')) $('chGo').onclick = () => { soundOn(); close(); if (!state) chalAnswer(c, 'accepted'); chalPlay(c); };
   if ($('chDeny')) $('chDeny').onclick = () => { close(); chalAnswer(c, 'denied'); }; if ($('chQuit')) $('chQuit').onclick = () => { close(); chalGiveUp(c); };
 }
@@ -7729,7 +7739,7 @@ for (const k of ['full', 'fastNo']) localStorage.removeItem(k);      // left by 
 // browser alone, every element with a bright background or border gets a canvas behind its words, painted with the very colors its style asks for (cx: a canvas; px,
 // pxb, pxt, pxn: what is hidden of the element itself). It follows by itself: whatever changes on the page is looked at again before the next picture of the screen.
 const skin = { on: /SamsungBrowser/.test(navigator.userAgent), of: new WeakMap(), live: new Set(), ro: null, mo: null, timer: 0, pics: new Map(), drawn: new Map(), icons: new WeakMap(), flames: new Set(), again: () => {} };
-const skinNot = 'canvas, svg, svg *, video, input, select, option, textarea, script, style, link, br, #autoReset, #autoReset *';
+const skinNot = 'canvas, svg, svg *, video, input, select, option, textarea, script, style, link, br, #autoReset, #autoReset *, #chAuto, #chAuto *';
 const skinRgb = s => { const m = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(s || ''); return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : null; };
 const skinLit = (s, least) => { const c = skinRgb(s); return !!c && Math.max(c[0], c[1], c[2]) * c[3] >= least; };
 /** Splits at the commas (or spaces) that stand outside every bracket. */
@@ -7856,7 +7866,7 @@ function skinLook(roots) {
   }
   const size = todo.map(el => [el.offsetWidth, el.offsetHeight, el.offsetLeft, el.offsetTop]), words = todo.map((el, i) => { const { v } = skin.of.get(el); return size[i][0] && !v.ring && !v.dim ? skinRows(el, !!v.words) : null; });      // everything is measured before anything is painted
   todo.forEach((el, i) => skinPaint(el, false, size[i], words[i]));
-  const icons = new Set(); for (const r of roots) if (r.isConnected && r.querySelectorAll) { if (r.closest('svg')) icons.add(r.closest('svg')); for (const e of r.querySelectorAll('svg')) icons.add(e); } for (const e of icons) if (!e.closest('#autoReset') && !e.querySelector('symbol')) skinIcon(e);
+  const icons = new Set(); for (const r of roots) if (r.isConnected && r.querySelectorAll) { if (r.closest('svg')) icons.add(r.closest('svg')); for (const e of r.querySelectorAll('svg')) icons.add(e); } for (const e of icons) if (!e.closest('#autoReset, #chAuto') && !e.querySelector('symbol')) skinIcon(e);
   if ((skin.live.size || skin.flames.size) && !skin.timer) skin.timer = setInterval(() => { for (const el of [...skin.live]) { if (!el.isConnected) skin.live.delete(el); else if (!document.hidden) skinPaint(el, true); } for (const el of [...skin.flames]) { if (!el.isConnected) skin.flames.delete(el); else if (!document.hidden && !(play && !play.over)) skinIcon(el); } skin.mo.takeRecords(); if (!skin.live.size && !skin.flames.size) { clearInterval(skin.timer); skin.timer = 0; } }, 33);
 }
 function skinPaint(el, again, size, words) {
