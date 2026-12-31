@@ -318,10 +318,10 @@
   #modList .who2 { width: 100%; height: auto; margin: 0; padding: 8px 6px; background: none; border: 0; color: #2ee66b; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #askBox input { width: 100%; box-sizing: border-box; margin-bottom: 12px; text-align: center; }
   .badge .medal.nth { font-size: 17px; font-weight: 800; letter-spacing: -.5px; }
-  #askBox { display: none; position: fixed; inset: 0; z-index: 61; background: rgba(5,8,6,.82); align-items: center; justify-content: center; padding: 22px; box-sizing: border-box; }
-  #askBox.on { display: flex; }
-  #askBox .card { width: 100%; max-width: 340px; background: #131c17; border: 1px solid #f5d547; border-radius: 18px; padding: 18px 18px 14px; box-sizing: border-box; text-align: center; box-shadow: 0 0 26px rgba(245,213,71,.3); }
-  #askBox h3 { margin: 0 0 6px; font-size: 19px; line-height: 1.25; }
+  #payStuck { z-index: 62 !important; } :is(#askBox, #payStuck) { display: none; position: fixed; inset: 0; z-index: 61; background: rgba(5,8,6,.82); align-items: center; justify-content: center; padding: 22px; box-sizing: border-box; }
+  :is(#askBox, #payStuck).on { display: flex; }
+  :is(#askBox, #payStuck) .card { width: 100%; max-width: 340px; background: #131c17; border: 1px solid #f5d547; border-radius: 18px; padding: 18px 18px 14px; box-sizing: border-box; text-align: center; box-shadow: 0 0 26px rgba(245,213,71,.3); }
+  :is(#askBox, #payStuck) h3 { margin: 0 0 6px; font-size: 19px; line-height: 1.25; }
   .badge b { display: block; color: #fff6be; font-size: 16px; } .badge .sub { color: #e6cf7a; font-size: 13px; }
   .badge .pts { margin-left: auto; flex: none; font-size: 22px; font-weight: 800; color: #f5d547; font-variant-numeric: tabular-nums; }
   @keyframes badgeGlow { 0%, 100% { box-shadow: 0 0 10px rgba(245,213,71,.25); } 50% { box-shadow: 0 0 28px rgba(245,213,71,.7); } }
@@ -360,7 +360,7 @@
   #payHead { width: 100%; box-sizing: border-box; margin: 0 0 14px; padding: 11px 14px; min-height: 46px; display: flex; align-items: center; gap: 10px; border-radius: 13px; background: #131c17; border: 1px solid #2c4034; color: #e8f2ec; font-size: 15px; text-align: left; } #payHead em { margin-left: auto; font-style: normal; font-weight: 600; font-size: 13px; color: #8fa39a; } #payHead svg { transition: transform .2s; flex: none; } #payHead.on { margin-bottom: 0; border-radius: 13px 13px 0 0; } #payHead.on svg { transform: rotate(180deg); }
   #payMenu { display: none; grid-template-columns: repeat(4, 1fr); gap: 9px; padding: 12px; margin: 0 0 16px; background: #131c17; border: 1px solid #2c4034; border-top: 0; border-radius: 0 0 13px 13px; } #payHead.on + #payMenu { display: grid; }
   .payBtn { position: relative; min-width: 0; margin: 0; padding: 10px 2px 8px; border-radius: 13px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap; } .payBtn > svg:not(.tick), .payBtn > b { transition: none; } .payBtn.linked > :not(.tick):not(canvas) { opacity: .5; } .payBtn .tick { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.55)); }
-  #askBox .card.wide { max-height: calc(100vh - 44px); overflow-y: auto; } #askBox ol { margin: 0 0 14px; padding: 0; list-style: none; text-align: left; font-size: 15px; line-height: 1.35; } #askBox ol li { display: flex; gap: 11px; align-items: center; margin: 0 0 11px; } #askBox ol li > i { flex: none; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-style: normal; font-weight: 800; font-size: 15px; background: #1f2d25; color: #2ee66b; } #askBox a.btn { display: block; margin: 0 0 12px; padding: 12px; border-radius: 13px; border: 1px solid #2ee66b; color: #2ee66b; font-weight: 700; text-decoration: none; }
+  #askBox .card.wide { max-height: calc(100vh - 44px); overflow-y: auto; } #askBox ol { margin: 0 0 14px; padding: 0; list-style: none; text-align: left; font-size: 15px; line-height: 1.35; } #askBox ol li { display: flex; gap: 11px; align-items: center; margin: 0 0 11px; } #askBox ol li > i { flex: none; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-style: normal; font-weight: 800; font-size: 15px; background: #1f2d25; color: #2ee66b; } #askBox a.btn, #payStuck a.btn { display: block; margin: 0 0 12px; padding: 12px; border-radius: 13px; border: 1px solid #2ee66b; color: #2ee66b; font-weight: 700; text-decoration: none; }
   .payLogo { width: 54px; height: 54px; margin: 0 auto 8px; border-radius: 14px; display: flex; align-items: center; justify-content: center; } .payTo { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 16px; } .payTo a, .payTo span { display: flex; align-items: center; gap: 7px; padding: 9px 12px; border-radius: 11px; color: #fff; font-weight: 700; font-size: 14px; text-decoration: none; }
   .breaking .chains { visibility: hidden; }
   .bArt { position: relative; flex: none; width: 52px; height: 52px; border-radius: 12px; overflow: hidden; } .bArt img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -760,6 +760,7 @@
 
 <div id="duelPop"></div>
 <div id="askBox"></div>
+<div id="payStuck"></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -964,7 +965,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 322;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 323;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2891,24 +2892,30 @@ const bountyArt = song => { const th = (song.levels || {}).theme || [141, 150]; 
 const PAY = {
   cashapp: { name: 'Cash App', color: '#00c244', sign: '$', what: 'Your $Cashtag', pack: 'com.squareup.cash', apps: ['cashme://cash.app/launch/activity', 'cashme://'], app: 'https://cash.app/launch/activity', open: 'https://cash.app/account', page: n => 'https://cash.app/$' + n, pay: (n, d) => 'https://cash.app/$' + n + '/' + d, ok: /^(?=.*[a-z])[a-z0-9]{1,20}$/i, steps: ['Open Cash App and tap your profile picture.', 'Find your $Cashtag. It has a $ in front.', 'Type it here.'], art: 'M23.59 3.475a5.1 5.1 0 00-3.05-3.05c-1.31-.42-2.5-.42-4.92-.42H8.36c-2.4 0-3.61 0-4.9.4a5.1 5.1 0 00-3.05 3.06C0 4.765 0 5.965 0 8.365v7.27c0 2.41 0 3.6.4 4.9a5.1 5.1 0 003.05 3.05c1.3.41 2.5.41 4.9.41h7.28c2.41 0 3.61 0 4.9-.4a5.1 5.1 0 003.06-3.06c.41-1.3.41-2.5.41-4.9v-7.25c0-2.41 0-3.61-.41-4.91zm-6.17 4.63l-.93.93a.5.5 0 01-.67.01 5 5 0 00-3.22-1.18c-.97 0-1.94.32-1.94 1.21 0 .9 1.04 1.2 2.24 1.65 2.1.7 3.84 1.58 3.84 3.64 0 2.24-1.74 3.78-4.58 3.95l-.26 1.2a.49.49 0 01-.48.39H9.63l-.09-.01a.5.5 0 01-.38-.59l.28-1.27a6.54 6.54 0 01-2.88-1.57v-.01a.48.48 0 010-.68l1-.97a.49.49 0 01.67 0c.91.86 2.13 1.34 3.39 1.32 1.3 0 2.17-.55 2.17-1.42 0-.87-.88-1.1-2.54-1.72-1.76-.63-3.43-1.52-3.43-3.6 0-2.42 2.01-3.6 4.39-3.71l.25-1.23a.48.48 0 01.48-.38h1.78l.1.01c.26.06.43.31.37.57l-.27 1.37c.9.3 1.75.77 2.48 1.39l.02.02c.19.2.19.5 0 .68z' },
   venmo: { name: 'Venmo', color: '#008cff', sign: '@', what: 'Your Venmo username', pack: 'com.venmo', apps: ['venmo://paycharge?txn=pay'], app: 'venmo://', open: 'https://venmo.com/', page: n => 'https://venmo.com/u/' + n, pay: (n, d) => 'https://venmo.com/' + n + '?txn=pay&amount=' + d + '&note=Bounty', ok: /^[a-z0-9_-]{5,30}$/i, steps: ['Open Venmo and tap the Me tab.', 'Find your username. It has an @ in front.', 'Type it here.'], art: 'M21.772 13.119c-.267 0-.381-.251-.38-.655 0-.533.121-1.575.712-1.575.267 0 .357.243.357.598 0 .533-.13 1.632-.689 1.632Zm.502-3.377c-1.677 0-2.405 1.285-2.405 2.658 0 1.042.421 1.874 1.693 1.874 1.717 0 2.438-1.406 2.438-2.763 0-1.025-.462-1.769-1.726-1.769Zm-3.833 0c-.558 0-.964.17-1.393.477-.154-.275-.462-.477-.932-.477-.542 0-.947.219-1.247.437l-.04-.364H13.54l-.688 4.354h1.506l.479-3.053c.129-.065.323-.154.518-.154.145 0 .267.049.267.267 0 .056-.016.145-.024.218l-.429 2.722h1.498l.478-3.053c.138-.073.324-.154.51-.154.146 0 .268.049.268.267 0 .056-.017.145-.025.218l-.429 2.722h1.499l.461-2.908c.025-.153.049-.388.049-.549 0-.582-.267-.97-1.037-.97Zm-6.871 0c-.575 0-.98.219-1.287.421l-.017-.348H8.962l-.689 4.354H9.78l.478-3.053c.13-.065.324-.154.518-.154.147 0 .268.049.268.242 0 .081-.024.227-.032.299l-.422 2.666h1.499l.462-2.908c.024-.153.049-.388.049-.549 0-.582-.268-.97-1.03-.97Zm-5.631 1.834c.041-.485.413-.824.697-.824.162 0 .299.097.299.291 0 .404-.713.533-.996.533Zm.843-1.834c-1.604 0-2.382 1.39-2.382 2.698 0 1.01.478 1.817 1.814 1.817.527 0 1.07-.113 1.418-.282l.186-1.26c-.494.25-.874.347-1.271.347-.365 0-.64-.194-.64-.687.826-.008 2.252-.347 2.252-1.453 0-.687-.494-1.18-1.377-1.18Zm-4.239.267c.089.186.146.412.146.743 0 .606-.429 1.494-.777 2.06l-.373-2.989L0 9.969l.705 4.2h1.757c.77-1.01 1.718-2.448 1.718-3.554 0-.347-.073-.622-.235-.889l-1.402.283Z' },
-  paypal: { name: 'PayPal', color: '#0a3a9e', sign: '', what: 'The name in your PayPal.Me link', pack: 'com.paypal.android.p2pmobile', apps: ['https://www.paypal.com/myaccount/summary', 'https://www.paypal.com/mobile-app/dashboard', 'paypal://home', 'market://details?id=com.paypal.android.p2pmobile&launch=true'], app: 'https://www.paypal.com/myaccount/summary', open: 'https://www.paypal.com/paypalme/', page: n => 'https://www.paypal.com/paypalme/' + n, pay: (n, d) => 'https://www.paypal.com/paypalme/' + n + '/' + d, ok: /^[a-z0-9]{1,20}$/i, steps: ['Open PayPal and go to your profile.', 'Find your PayPal.Me link, or make one there.', 'Type the name at the end of it here.'], art: 'M15.607 4.653H8.941L6.645 19.251H1.82L4.862 0h7.995c3.754 0 6.375 2.294 6.473 5.513-.648-.478-2.105-.86-3.722-.86m6.57 5.546c0 3.41-3.01 6.853-6.958 6.853h-2.493L11.595 24H6.74l1.845-11.538h3.592c4.208 0 7.346-3.634 7.153-6.949a5.24 5.24 0 0 1 2.848 4.686M9.653 5.546h6.408c.907 0 1.942.222 2.363.541-.195 2.741-2.655 5.483-6.441 5.483H8.714Z' },
+  paypal: { name: 'PayPal', color: '#0a3a9e', sign: '', what: 'The name in your PayPal.Me link', pack: 'com.paypal.android.p2pmobile', apps: ['https://www.paypal.com/myaccount/summary', 'https://www.paypal.com/mobile-app/dashboard', 'paypal://home'], app: 'https://www.paypal.com/myaccount/summary', open: 'https://www.paypal.com/paypalme/', page: n => 'https://www.paypal.com/paypalme/' + n, pay: (n, d) => 'https://www.paypal.com/paypalme/' + n + '/' + d, ok: /^[a-z0-9]{1,20}$/i, steps: ['Open PayPal and go to your profile.', 'Find your PayPal.Me link, or make one there.', 'Type the name at the end of it here.'], art: 'M15.607 4.653H8.941L6.645 19.251H1.82L4.862 0h7.995c3.754 0 6.375 2.294 6.473 5.513-.648-.478-2.105-.86-3.722-.86m6.57 5.546c0 3.41-3.01 6.853-6.958 6.853h-2.493L11.595 24H6.74l1.845-11.538h3.592c4.208 0 7.346-3.634 7.153-6.949a5.24 5.24 0 0 1 2.848 4.686M9.653 5.546h6.408c.907 0 1.942.222 2.363.541-.195 2.741-2.655 5.483-6.441 5.483H8.714Z' },
   cash: { name: 'Cash', color: '#1f7a43', art: 'M2 5.500h20a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM5.500 7.500a2.500 2.500 0 0 1-2.500 2.500v4a2.500 2.500 0 0 1 2.500 2.500h13a2.500 2.500 0 0 1 2.500-2.500v-4a2.500 2.500 0 0 1-2.500-2.500zM12 8.600a3.400 3.400 0 1 0 0 6.800 3.400 3.400 0 0 0 0-6.800z' },
 };
-/** Opening the app of one of them. On Android a link has to name the app, as a browser would otherwise open the website, and an app says nowhere which links it takes: [ways] are tried one after another
-    until the phone leaves the game (market: is the app's page in the Play Store, which has an Open button), and then comes the website. Samsung's browser says nothing when an app does not take one, others come back here with #app-<which> (without that page they would show the
-    Play Store). An iPhone gives such links to the app by itself, and a computer gets the website. */
-const onDroid = () => /Android/.test(navigator.userAgent), onApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent), PAY_WAIT = 700;
-let payTry = null;      // { k, ways, n: the one tried now, web, timer }
+/** Opening the app of one of them. On Android a link has to name the app, as a browser would otherwise open the website, and an app says nowhere which links it takes. A browser only lets a page leave for an app, or open
+    another page, right after a tap, and a tap is good for one try: so each tap tries one of [ways], and when the phone does not leave the game, payStuck asks what to do, with buttons that are taps of their own. Samsung's
+    browser says nothing when an app does not take a link, others come back here with #app-<which>. The way that worked is remembered. An iPhone gives such links to the app by itself, and a computer gets the website. */
+const onDroid = () => /Android/.test(navigator.userAgent), onApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent), PAY_WAIT = 1500;
+let payTry = null;      // { k, ways, n: the one tried now, left: how many are untried, web, own, timer }
 function payStop() { if (payTry) clearTimeout(payTry.timer); payTry = null; }
-function payGo(k, ways, web, own) { payStop(); const from = own ? (stored('payWays', {})[k] || 0) % ways.length : 0; payTry = { k, web, own, ways: ways.map((w, i) => ways[(from + i) % ways.length]), n: -1 }; payNext(); }
-function payNext() {
-  const t = payTry; if (!t) return; clearTimeout(t.timer); if (t.n >= 0) diag('pay', t.k + ' did not take ' + t.ways[t.n].replace(/\?.*/, '').replace(/(cash\.app\/|venmo\.com\/|paypalme\/)(u\/)?[$\w-]+.*/, (all, a) => /launch/.test(all) ? all : a + '...'));      // (no names in the log)
-  if (++t.n >= t.ways.length) { payStop(); diag('pay', t.k + ' website'); if (!open(t.web, '_blank')) location.href = t.web; return; }
-  const m = /^([a-z]+):\/\/(.*)$/.exec(t.ways[t.n]); t.timer = setTimeout(payNext, PAY_WAIT);
-  location.href = `intent://${m[2]}#Intent;scheme=${m[1]};package=${m[1] === 'market' ? 'com.android.vending' : PAY[t.k].pack};S.browser_fallback_url=${encodeURIComponent(location.origin + location.pathname + location.search + '#app-' + t.k)};end`;
+function payGo(k, ways, web, own) { payStop(); payShut(); payOne({ k, web, own, ways, n: own ? (stored('payWays', {})[k] || 0) % ways.length : 0, left: ways.length }); }
+const payIntent = (link, pack, k) => { const m = /^([a-z]+):\/\/(.*)$/.exec(link); return `intent://${m[2]}#Intent;scheme=${m[1]};package=${pack};S.browser_fallback_url=${encodeURIComponent(location.origin + location.pathname + location.search + '#app-' + k)};end`; };
+function payOne(t) { payTry = t; t.left--; t.timer = setTimeout(payMissed, PAY_WAIT); location.href = payIntent(t.ways[t.n], PAY[t.k].pack, t.k); }
+function payMissed() {
+  const t = payTry; if (!t) return; payStop(); if (t.store) diag('pay', t.k + ' did not take the Play Store');
+  else { diag('pay', t.k + ' did not take ' + t.ways[t.n].replace(/\?.*/, '').replace(/(cash\.app\/|venmo\.com\/|paypalme\/)(u\/)?[$\w-]+.*/, (all, a) => /launch/.test(all) ? all : a + '...')); t.n = (t.n + 1) % t.ways.length; }      // (no names in the log)
+  const el = $('payStuck'), name = PAY[t.k].name;
+  el.innerHTML = `<div class="card"><h3>${name} did not open</h3><div class="dim" style="margin-bottom:14px;line-height:1.4">${t.left > 0 ? 'There is another way to try. If that does not work either, open ' + name + ' from the Play Store.' : 'Open it from the Play Store: tap the button here, then tap Open there.'}</div>${t.left > 0 ? '<button id="payMore">Try another way</button>' : ''}<button${t.left > 0 ? ' class="line" style="margin-top:10px"' : ''} id="payStore">Open from the Play Store</button><a class="btn line" id="payWeb" style="margin-top:10px" href="${esc(t.web)}" target="_blank" rel="noopener noreferrer">Use the website</a><button class="line" id="payShut" style="margin-top:10px">Close</button></div>`; el.classList.add('on');
+  if (t.left > 0) $('payMore').onclick = () => { payShut(); payOne(t); };
+  $('payStore').onclick = () => { payShut(); payTry = { ...t, store: true, timer: setTimeout(payMissed, PAY_WAIT) }; location.href = payIntent('market://details?id=' + PAY[t.k].pack, 'com.android.vending', t.k); };
+  $('payWeb').onclick = () => { diag('pay', t.k + ' website'); setTimeout(payShut, 0); }; $('payShut').onclick = payShut;
 }
+function payShut() { const el = $('payStuck'); el.classList.remove('on'); el.innerHTML = ''; }
 /** The phone left the game, or asks something over it: the app took the link. */
-function payTook() { const t = payTry; if (!t) return; if (t.own && t.n >= 0) keep('payWays', { ...stored('payWays', {}), [t.k]: PAY[t.k].apps.indexOf(t.ways[t.n]) }); diag('pay', t.k + ' opened'); payStop(); }
+function payTook() { const t = payTry; if (!t) return; if (t.own && !t.store) keep('payWays', { ...stored('payWays', {}), [t.k]: t.n }); diag('pay', t.k + (t.store ? ' Play Store opened' : ' opened with way ' + t.n)); payStop(); }
 addEventListener('blur', payTook); document.addEventListener('visibilitychange', () => { if (document.hidden) payTook(); });
 document.addEventListener('click', ev => { const a = onDroid() && ev.target.closest && ev.target.closest('a[data-go]'); if (!a) return; ev.preventDefault(); const k = a.dataset.go; payGo(k, a.dataset.own ? PAY[k].apps : [a.href], a.href, !!a.dataset.own); });
 const payHref = (k, url) => `href="${esc(url)}" target="_blank" rel="noopener noreferrer" data-go="${k}"`;
@@ -7896,14 +7903,15 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
   const missed = () => { const h = location.hash; if (!/^#app-/.test(h)) return ''; history.replaceState({ ck: high }, '', location.pathname + location.search); return h; };      // not a press: a payment app that did not open sent the phone back here
   missed();
   addEventListener('popstate', () => {
-    const app = missed(); if (app) { if (payTry && app === '#app-' + payTry.k) payNext(); return; }
+    const app = missed(); if (app) { if (payTry && app === '#app-' + payTry.k) payMissed(); return; }
     const at = now(); if (want !== null) { const mine = at === want; want = null; if (mine) return; }
     const on = (document.querySelector('.screen.on') || {}).id; diag('phoneback', { on, at });
     if (asking()) { if (at < 1) return ask(1); walk(1); return ask(2); }
-    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || $('loot').classList.contains('on') || $('askBox').classList.contains('on') || !!$('tokenPop') || $('duelPop').classList.contains('on') || open('adder') || open('sorter') || !!picking || !['home', 'signin', 'addHome'].includes(on);
+    const inside = $('zoom').classList.contains('on') || $('cheer').classList.contains('on') || $('loot').classList.contains('on') || $('askBox').classList.contains('on') || $('payStuck').classList.contains('on') || !!$('tokenPop') || $('duelPop').classList.contains('on') || open('adder') || open('sorter') || !!picking || !['home', 'signin', 'addHome'].includes(on);
     if (!inside) { ask(at < 1 ? 1 : 2); if (at > 1) walk(1); return; }      // the main page: one step is left, so the second press from here on leaves the app
     walk(high);                                    // stay inside the app
     if ($('zoom').classList.contains('on')) { $('zoom').className = ''; $('zoom').innerHTML = ''; return; }
+    if ($('payStuck').classList.contains('on')) { payShut(); return; }
     if ($('tokenPop')) { $('tokenPop').click(); return; }
     if ($('cheer').classList.contains('on')) { $('cheerOk').click(); return; }
     if ($('loot').classList.contains('on')) { const b = $('lootOk') || $('lootSave'); if (b) b.click(); return; }
