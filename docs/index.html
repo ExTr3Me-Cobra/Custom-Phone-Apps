@@ -942,7 +942,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 305;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 306;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2379,7 +2379,8 @@ function ghostStep(p, now) { const G = p.ghost, r = G.run; while (G.at + 2 <= r.
 const goldShut = (p, k, at) => { const ms = Math.max(k.t - at, at - k.t - k.hold), tall = 89.5; return ms < PAD_REST * (p.rate || 1) || ms * 560 / p.approach < tall * (p.keySize + KEY_SIZE.EXPERT) / 2 + 2; };
 /** Where the gold bar passes, the same for everyone whichever way they catch it: on a beat or halfway between two, as near the very middle of the song as it can. A single tap may be there already: for those who press both ends the bar takes its place (goldStands), for those who jerk it stays. A hold, a slide or two taps at once may not. */
 function goldSpot(p) {
-  const ts = p.engine.tiles, lo = ts[0].t + 500, hi = ts[ts.length - 1].t, len = p.song && p.song.lesson == null && !p.climb ? p.song.durationMs : 0, mid = len ? len / 2 : (ts[0].t + hi) / 2, B = p.beats, on = [];
+  // How long the song is comes from its beats, which run to its end and are in the file everyone has. Never from song.durationMs: the phone that added a song measured it, all others were told a rounded length, and their bars stood in different places.
+  const ts = p.engine.tiles, lo = ts[0].t + 500, hi = ts[ts.length - 1].t, B = p.beats, len = p.song && p.song.lesson == null && !p.climb && B.length ? Math.max(B[B.length - 1], hi) : 0, mid = len ? len / 2 : (ts[0].t + hi) / 2, on = [];
   B.forEach((b, i) => { on.push(b); if (i + 1 < B.length) on.push((b + B[i + 1]) / 2); });
   let best = null, least = 1e12;
   for (const t of on) {
@@ -2760,7 +2761,7 @@ function scoreTop(song, key) {
     man.onmessage = m => { man.terminate(); ok(m.data); }; man.onerror = () => { man.terminate(); here(); }; man.postMessage(o); }).then(n => { const all = stored('tops', {}), old = Object.keys(all); if (old.length > 60) delete all[old[0]]; all[id] = n; keep('tops', all); return n; }).finally(() => topBusy.delete(id));
   topBusy.set(id, job); return job;
 }
-const TOP_V = 2;      // one more whenever the scoring, or the sum above, changes
+const TOP_V = 3;      // one more whenever the scoring, or the sum above, changes
 /** Has the sum done beside the game, so that no picture is ever late because of it. Where that cannot be, it is done here. The answer lands in p.autoMost. */
 const sumWorker = () => new Worker(URL.createObjectURL(new Blob([bestLeft.toString() + '\nonmessage = m => postMessage(bestLeft(m.data, m.data.enough));'], { type: 'text/javascript' })));
 const SUM_ROOM = 150;      // the sum can be this little too low (it looks at some moments, not at every one): a run is only given up when it is out of reach by more
