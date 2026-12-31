@@ -966,7 +966,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 326;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 327;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1086,6 +1086,7 @@ async function saveAll(list) {
 /**
  * One list of games (a month of one player's log) boiled down. Failed runs are only counted; games without their
  * details (a best from before the log began) are left out.
+ *   brief: the games on short songs, by song and difficulty, as [when, 1 for five stars, its whole key]: how many of those count is worked out last, see tally. n, fives and keys have the others.
  *   sure / by: for the games leaderboard (see people). n: finished games. songs: { id: [games, title] }. keys: { difficulty: games }.
  */
 function sumPlays(list) {
@@ -1096,11 +1097,11 @@ function sumPlays(list) {
     if (e.duel) { S.duels = (S.duels || 0) + 1; if (e.won === true) S.duelWon = (S.duelWon || 0) + 1; else if (e.won === false) S.duelLost = (S.duelLost || 0) + 1; continue; }      // a 1v1's outcome, apart from the game itself
     if (e.failed) { S.failed++; continue; }
     if (e.ms != null) S.sure += e.ms >= LONG_MS ? 1 : 0; else S.by[e.song] = (S.by[e.song] || 0) + 1;
-    if (e.ms != null && e.ms < COIN_SHORT) { const [diff, ...more] = String(e.key || '').slice(0, 30).split('@'), k = String(e.song).slice(0, 80) + '|' + diff + (more.includes('climb') ? '|climb' : ''); (S.brief[k] = S.brief[k] || []).push(e.at); } else S.n++;
+    if (e.ms != null && e.ms < COIN_SHORT) { const [diff, ...more] = String(e.key || '').slice(0, 30).split('@'), k = String(e.song).slice(0, 80) + '|' + diff + (more.includes('climb') ? '|climb' : ''); (S.brief[k] = S.brief[k] || []).push([e.at, e.stars >= 5 ? 1 : 0, String(e.key || '').slice(0, 20)]); }
+    else { S.n++; if (e.stars >= 5) S.fives++; if (e.key) { const k = String(e.key).slice(0, 20); S.keys[k] = (S.keys[k] || 0) + 1; } }
     S.perfect += +e.perfect || 0; S.great += +e.great || 0; S.good += +e.good || 0; S.missed += +e.missed || 0; S.wrong += +e.wrong || 0;
-    S.streak = Math.max(S.streak, +e.streak || 0); S.ms += +e.ms || 0; if (e.stars >= 5) S.fives++;
+    S.streak = Math.max(S.streak, +e.streak || 0); S.ms += +e.ms || 0;
     const id = String(e.song).slice(0, 80), at = S.songs[id] = S.songs[id] || [0, String(e.title || '').slice(0, 120)]; at[0]++;
-    if (e.key) { const k = String(e.key).slice(0, 20); S.keys[k] = (S.keys[k] || 0) + 1; }
   }
   return S;
 }
@@ -1115,12 +1116,14 @@ function addSums(a, b) {
   for (const k in b.keys || {}) a.keys[k] = (a.keys[k] || 0) + b.keys[k];
   return a;
 }
-/** The finished games that count. On a short song only ten in any seven days do for each difficulty, whatever the mode or the speed, the same as with coins (see COIN_TIMES). [n] has the others, [brief] when each short
+/** The finished games that count, how many of them had five stars, and how many there were of each difficulty. On a short song only ten in any seven days do for each difficulty, whatever the mode or the speed, the same as with coins (see COIN_TIMES). [n] has the others, [brief] when each short
  *  one was played. A Speed Climb is written down with how far it got, so one that ended early only counts as short when its song is. */
-function gamesIn(S) {
-  const by = {}; let n = S.n; for (const k in S.brief || {}) { const [id, diff, climb] = k.split('|'); if (climb && !shortSongs[id]) { n += S.brief[k].length; continue; } const at = id + '|' + diff; by[at] = (by[at] || []).concat(S.brief[k]); }
-  for (const k in by) { const took = []; for (const at of by[k].sort((a, b) => a - b)) if (took.length < COIN_TIMES || at - took[took.length - COIN_TIMES] >= COIN_WEEK) took.push(at); n += took.length; } return n;
+function tally(S) {
+  const by = {}, T = { n: S.n, fives: S.fives, keys: { ...S.keys } }, add = ([, five, key]) => { T.n++; T.fives += five; if (key) T.keys[key] = (T.keys[key] || 0) + 1; };
+  for (const k in S.brief || {}) { const [id, diff, climb] = k.split('|'), list = S.brief[k].map(x => Array.isArray(x) ? x : [x, 0, '']); if (climb && !shortSongs[id]) { list.forEach(add); continue; } const at = id + '|' + diff; by[at] = (by[at] || []).concat(list); }      // (a bare time: boiled down by an older version, until the next sync)
+  for (const k in by) { const took = []; for (const x of by[k].sort((a, b) => a[0] - b[0])) if (took.length < COIN_TIMES || x[0] - took[took.length - COIN_TIMES][0] >= COIN_WEEK) { took.push(x); add(x); } } return T;
 }
+const gamesIn = S => tally(S).n;
 function logPlay(entry) { if (isAcc(entry.song || '') || (play && play.duel && play.duel.bot)) return;      // a match against a bot is never written down;
            // an experiment's plays stay out of everyone's numbers
   plays.push(entry); if (plays.length > 2000) plays = plays.slice(-2000); keep('plays', plays); }
@@ -1132,7 +1135,7 @@ async function flushPlays(t, all) {
     const path = 'plays/' + me() + '/' + month + '.json';
     const had = !t[path] ? [] : playsHad.sha === t[path] ? playsHad.list : await (await gh('/contents/' + path, { raw: true })).json();
     const known = new Set(had.map(e => e.at + '|' + e.score + '|' + (e.earlier ? 1 : 0) + (e.duel ? 'd' : ''))), add = months[month].filter(e => !known.has(e.at + '|' + e.score + '|' + (e.earlier ? 1 : 0) + (e.duel ? 'd' : '')));
-    const sent = new Set(months[month]), list = had.concat(add), done = sha => { if (sha) { t[path] = sha; playsHad = { sha, list }; keep('playSums2', { ...stored('playSums2', {}), [sha]: sumPlays(list) }); } plays = plays.filter(e => !sent.has(e)); keep('plays', plays); };      // not taken this time: tried again at the next sync
+    const sent = new Set(months[month]), list = had.concat(add), done = sha => { if (sha) { t[path] = sha; playsHad = { sha, list }; keep('playSums3', { ...stored('playSums3', {}), [sha]: sumPlays(list) }); } plays = plays.filter(e => !sent.has(e)); keep('plays', plays); };      // not taken this time: tried again at the next sync
     if (add.length) all.push({ path, bytes: textBytes(JSON.stringify(list)), was: t[path], done }); else done();
   } catch (e) {}
 }
@@ -1279,7 +1282,7 @@ async function people(t, pack) {
   scoreDocs = docs; keep('scoreDocs', docs);
   // Finished games, counted from everyone's game logs (plays/<player>/<month>.json), for the leaderboards.
   // Every finished game counts, but for too many of the same short song (see gamesIn); failed runs do not.
-  { const had = stored('playSums2', {}), now = {}, games = {}, long = {}, stats = {}, brief = {};
+  { const had = stored('playSums3', {}), now = {}, games = {}, long = {}, stats = {}, brief = {};
     for (const x of await allSongs()) { long[x.id] = songMs(x) >= LONG_MS; if (songMs(x) < COIN_SHORT) brief[x.id] = 1; } shortSongs = brief; keep('shortSongs', brief);
     for (const path in t) {
       const m = /^plays\/([a-z0-9-]{1,24})\/\d{4}-\d{2}\.json$/.exec(path); if (!m) continue;
@@ -1288,7 +1291,7 @@ async function people(t, pack) {
       now[t[path]] = sum;
       stats[m[1]] = addSums(stats[m[1]], sum);
     }
-    for (const who in stats) games[who] = gamesIn(stats[who]); keep('playSums2', now); localStorage.removeItem('playSums'); gamesBy = games; keep('gamesBy', games); longSongs = long; statsBy = stats; keep('statsBy', stats); }
+    for (const who in stats) games[who] = gamesIn(stats[who]); keep('playSums3', now); localStorage.removeItem('playSums2'); gamesBy = games; keep('gamesBy', games); longSongs = long; statsBy = stats; keep('statsBy', stats); }
   // Best scores on songs that have since been deleted (plays/<player>/deleted-<song>.json): they still count for their player.
   { const had = stored('goneDocs', {}), now = {}, by = {}; let whole = true;
     for (const path in t) {
@@ -1661,7 +1664,7 @@ async function wipeOld() {
   if (!localStorage.beforeWipe && localStorage.who && (Object.keys(best).length || plays.length || Object.keys(runs).length)) keep('beforeWipe', { who: localStorage.who, at: Date.now(), best, plays, ghosts: runs, prouds: proudPicks() });
   for (const id in best) await patchSong(id, cur => ({ ...cur, best: {} }));
   plays = []; board = {}; leaders = {}; statsBy = {}; gamesBy = {}; goneBy = {}; cards = {}; scoreDocs = {}; ghostOut = {}; touchSent = {}; wonRuns = {};
-  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'touchSent', 'wonRuns', 'playSums2', 'goneDocs', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
+  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'touchSent', 'wonRuns', 'playSums3', 'goneDocs', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
   localStorage.wipedExpert = localStorage.liftedFast = localStorage.wiped = '1';
 }
 /** Sends what this device had before the wipe to be kept with the rest. */
@@ -7414,14 +7417,14 @@ async function showProfile(who) {
   // Games, from their game log (and, for this player, the games this device has yet to send).
   const S = addSums(addSums(null, statsBy[who] || sumPlays([])), mine ? sumPlays(plays) : sumPlays([]));
   for (const id in S.by) { const x = songs.find(x => x.id === id); if (x) S.ms += S.by[id] * songMs(x); }      // games logged before lengths were noted: the song's length as this device knows it
-  const hits = S.perfect + S.great + S.good, most = Object.entries(S.songs).sort((a, b) => b[1][0] - a[1][0])[0], fav = Object.entries(S.keys).sort((a, b) => b[1] - a[1])[0];
+  const hits = S.perfect + S.great + S.good, most = Object.entries(S.songs).sort((a, b) => b[1][0] - a[1][0])[0], T = tally(S), fav = Object.entries(T.keys).sort((a, b) => b[1] - a[1])[0];
   const mostSong = most && (songs.find(x => x.id === most[0]) || { title: most[1][1] });
   const stat = (label, value) => `<div class="stat"><span>${label}</span><b>${value}</b></div>`, ranked = (n, p) => N(n) + (n > 0 && p ? ' · ' + placeWord(p) : '');
   const offers = songs.flatMap(song => bountiesOf(song).map(b => ({ b, song })));
   $('profileBody').innerHTML = `<div class="hero">${faceDot(who)}<h1>${esc(at[0].name)}</h1></div>${walletHtml(who)}${who === BOSS && offers.length ? `<h3 style="margin-top:0">Bounties</h3>${offers.map(({ b }, i) => `<button class="bCard${b.win ? ' paid' : ''}" data-offer="${i}"><div><b>${esc(b.title)}</b><span class="dim">${esc(keyName(b.key))} · ${b.score.toLocaleString()}</span></div><span class="price">${moneyOf(b.dollars)}</span>${bills(5, '110px')}${b.win ? stampHtml(b) : ''}</button>`).join('')}<div style="height:16px"></div>` : ''}
     <h3 style="margin-top:0">Profile Highlight${badges.length > 1 ? 's' : ''}</h3>${badge}
     <h3>Scores</h3><div>${stat('Total score', ranked(at[0].n, place[0]))}${stat('Crowns held', ranked(at[2].n, place[2]))}${stat('Songs with a score', N(played))}${stat('Highest score', top ? N(top.score) : '0')}${top ? stat('Scored on', esc((topSong ? topSong.title : 'A deleted song') + ' · ' + keyName(top.k))) : ''}</div>
-    <h3>Games</h3><div>${stat('Games finished', ranked(gamesIn(S), place[1]))}${stat('Runs failed', N(S.failed))}${stat('Time played', spanOf(S.ms))}${stat('Longest streak', N(S.streak))}${stat('Five star games', N(S.fives))}${mostSong ? stat('Most played song', esc(mostSong.title) + ' · ' + N(most[1][0])) : ''}${fav ? stat('Favorite difficulty', esc(keyName(fav[0]))) : ''}</div>
+    <h3>Games</h3><div>${stat('Games finished', ranked(T.n, place[1]))}${stat('Runs failed', N(S.failed))}${stat('Time played', spanOf(S.ms))}${stat('Longest streak', N(S.streak))}${stat('Five star games', N(T.fives))}${mostSong ? stat('Most played song', esc(mostSong.title) + ' · ' + N(most[1][0])) : ''}${fav ? stat('Favorite difficulty', esc(keyName(fav[0]))) : ''}</div>
     <h3>1v1</h3><div>${stat('Matches played', N(S.duels))}${stat('Won', ranked(S.duelWon || 0, place[3]))}${stat('Lost', N(S.duelLost))}</div>
     <h3>Tiles</h3><div>${stat('Tiles hit', N(hits))}${stat('Perfect', N(S.perfect) + (hits ? ' · ' + Math.round(100 * S.perfect / hits) + '%' : ''))}${stat('Great', N(S.great))}${stat('Good', N(S.good))}${stat('Tiles missed', N(S.missed))}${stat('Wrong taps', N(S.wrong))}${stat('Hit rate', hits + S.missed ? Math.round(1000 * hits / (hits + S.missed)) / 10 + '%' : '0%')}</div>
     <div class="dim" style="margin-top:12px">Failed runs are counted on their own line and add to nothing else.</div>`;
