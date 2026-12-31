@@ -944,7 +944,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 314;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 315;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3485,11 +3485,17 @@ function lagStep(p) {
 /** The sound clock, in seconds, made smooth. Many phones only move it on in steps of several thousandths of a
  *  second, which at 120 pictures a second would show the same moment twice and then jump. So the phone's own
  *  fine clock is used for the moments in between, kept in step with the sound clock (on average exactly where it
- *  was), and set straight at once if the sound ever stalls or skips. */
-const tick = { gap: null, at: 0 };
+ *  was), and set straight at once if the sound ever stalls or skips. Some phones move it on in steps of 80 thousandths:
+ *  there a step is no skip (it made the tiles jump from place to place), and the average is taken over a longer time. */
+const tick = { gap: null, at: 0, from: 0, step: 0, last: 0, of: null, skips: 0 };
 function soundClock() {
   const fine = performance.now(), gap = ctx.currentTime * 1000 - fine;
-  if (tick.gap == null || Math.abs(gap - tick.gap) > 40 || fine - tick.at > 500) tick.gap = gap;
+  const own = ctx.currentTime * 1000, base = (ctx.baseLatency || 0) * 1000;
+  if (tick.of !== ctx) { tick.of = ctx; tick.step = base > 20 ? Math.min(250, base) : 0; }
+  else if (tick.step && own > tick.last && fine - tick.at < 40) tick.step = Math.max(tick.step, Math.min(250, own - tick.last));
+  tick.last = own;
+  if (tick.gap == null || Math.abs(gap - tick.gap) > Math.max(40, tick.step * 1.5) || fine - tick.at > 500) { if (tick.gap != null && fine - tick.at <= 500) tick.skips++; tick.gap = gap; tick.from = fine; }
+  else if (tick.step) tick.gap += (gap - tick.gap) * (1 - Math.exp(-(fine - tick.at) / Math.max(20, Math.min(tick.step * 12, fine - tick.from))));
   else tick.gap += (gap - tick.gap) * (1 - Math.exp(-(fine - tick.at) / 400));
   tick.at = fine;
   return (fine + tick.gap) / 1000;
@@ -4422,7 +4428,7 @@ function diagDone() {
   try {
     const L = diagOf(p), s = duelStats(p), d = p.duel, ran = Math.max(1, L.last - L.from);
     diagRuns.push({ at: Date.now(), v: VERSION, song: p.song.id, title: p.song.title, key: p.mode ? p.scoreKey : p.diff, rate: p.rate, how: p.show ? 'watching a bounty run' : p.eye ? 'watching' : p.song.lesson != null ? 'lesson' : d ? (d.party ? '1v1v1' : d.battle ? 'battle' : '1v1') + (d.bot ? ' with a bot' : '') : p.challenge ? 'challenge' : 'solo', live: d ? !!d.live : undefined, result: d && d.me ? d.me.state + '/' + (d.them ? d.them.state : '') : p.engine.life <= 0 ? 'died' : p.engine.finished ? 'finished' : 'left',
-      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), drawn: [SHARP[sharp], plainly ? 1 : 0, phone.hzMax || 0], side: side.on, w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost, w2: L.w, shakes: p.engine.wiggles || 0 });
+      ...s, delay: Math.round(p.delay || 0), offset: Math.round(p.offset || 0), out: ctx ? [Math.round((ctx.baseLatency || 0) * 1000), Math.round((ctx.outputLatency || 0) * 1000), ctx.sampleRate] : 0, fps: Math.round(L.frames * 1000 / ran), drawn: [SHARP[sharp], plainly ? 1 : 0, phone.hzMax || 0], clock: [Math.round(tick.step), tick.skips], side: side.on, w: W, h: H, line: p.line, fixed: stamps.fixed - L.fixed0, downs: L.downs, t: L.t, m: L.m, gaps: L.gaps, hex: L.hex, lost: L.lost, w2: L.w, shakes: p.engine.wiggles || 0 });
     diagNew = true; localStorage.diagOwed = ++diagOwed; diagRuns = diagRuns.slice(-DIAG_RUNS); while (diagRuns.length > 1 && JSON.stringify(diagRuns).length > 600000) diagRuns.shift();
     diag('song', p.song.title + ' ' + (p.mode ? p.scoreKey : p.diff) + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches');
   } catch (e) { diag('error', 'the log of a song: ' + e); }
