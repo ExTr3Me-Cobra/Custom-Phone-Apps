@@ -941,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 295;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 296;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2441,6 +2441,7 @@ function newSound() { const old = ctx; ctx = new (window.AudioContext || window.
 /** Gets the sound going, and only comes back once its clock moves: by waking it, by stopping and starting it, by making it anew, and at last
  *  by asking for a tap. [gone]: says that it is no longer needed. Gives false then. */
 async function soundReady(gone) {
+  while (document.hidden) { if (gone()) return false; await new Promise(ok => setTimeout(ok, 150)); }      // nothing is woken while the app is away
   const wake = ms => Promise.race([Promise.resolve(ctx.resume()).catch(() => {}), new Promise(ok => setTimeout(ok, ms))]);
   if (!ctx) newSound();
   await wake(1500); if (await clockMoves(500)) return !gone();
@@ -2456,6 +2457,15 @@ async function soundReady(gone) {
   if (gone()) return false;
   shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true); return true;
 }
+/** Away from the app there is never any sound: whatever is still running stands still until the player is back, also a song that only just began or that nothing knows of any more. */
+let soundLeft = null;
+function soundAway() {
+  if (!ctx) return;
+  if (document.hidden) { if (soundLeft == null) soundLeft = ctx.currentTime; if (ctx.state === 'running') Promise.resolve(ctx.suspend()).catch(() => {}); return; }
+  if (soundLeft != null) { const ran = ctx.currentTime - soundLeft; soundLeft = null; if (ran > 1.5) diag('sound', 'went on for ' + ran.toFixed(1) + ' s while the app was away', true); }
+  if (ctx.state !== 'running' && !(play && play.paused)) Promise.resolve(ctx.resume()).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => setTimeout(soundAway, 0)); addEventListener('pagehide', soundAway); setInterval(() => { if (document.hidden) soundAway(); }, 500);
 /** The sound clock stopped in the middle of a game: it is set right, and the song goes on from where it stood. */
 async function soundMend(p) {
   const at = songNow(); p.paused = true; p.engine.letGo(at); stopSound(); p.source = null;
@@ -3097,15 +3107,16 @@ function raisedShow(p) {
 }
 /** Coins: a run of bright little bells. */
 function lootSound() { try { for (let k = 0; k < 14; k++) { const t = ctx.currentTime + 0.05 + k * 0.085 + (k > 11 ? 0.15 : 0), o = ctx.createOscillator(), v = ctx.createGain(); o.type = 'triangle'; o.frequency.value = [1318, 1568, 1976, 2637][k % 4] * (k > 11 ? 1.5 : 1); v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(0.09, t + 0.008); v.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(v); v.connect(ctx.destination); o.start(t); o.stop(t + 0.4); } } catch (e) {} }
+let playTurn = 0, sounding = [];      // playTurn: goes up with every start, so that a start overtaken by a newer one gives up; sounding: what begin() set going last
 async function startPlay(song, diff, plain, watch) {
-  hush(); if (!queue.length) queueNotes = [];
+  const turn = ++playTurn, late = () => !duel && turn !== playTurn; hush(); if (!queue.length) queueNotes = [];
   const duel = song.lesson == null ? duelNext : null; duelNext = null;      // a 1v1 has the speed its invite says
   const chal = song.lesson == null && !duel ? chalNext : null; chalNext = null;      // a Player Challenge: against the run that was sent, at its speed
   const from = watch ? watch.b.id : song.lesson == null && !duel && !chal ? bountyNext : null; bountyNext = null;      // started from the page of a bounty: that is where it ends, too
   matchLoads = !!duel; show('game'); shade('<h2>Loading</h2><div class="dim">Getting the song ready</div>', true);
   $('sources').innerHTML = '';      // stops a source that is being listened to
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-  if (!(await soundReady(() => duel && duel.off))) return;
+  if (!(await soundReady(() => late() || duel && duel.off))) return;
   if (duel && duel.off) return;
   let buffer, away = false, left = false;
   try {
@@ -3160,6 +3171,7 @@ async function startPlay(song, diff, plain, watch) {
   if (duel && duel.battle) await callReady();
   if (duel && duel.off) return;
   if (duel && !(await soundReady(() => duel.off))) return;      // once more, right before this phone says it is ready
+  if (!duel) { const gone = () => late() || !$('game').classList.contains('on'); if (gone() || document.hidden && !(await soundReady(gone))) return; }      // left while it was loading: it starts once the player is back
   const doc = song.levels;
   const notes = climb ? climb.notes : ((doc && doc.levels || {})[diff] || []).filter(n => n[0] >= FIRST_TILE_MS);
   if (duel && (duel.party || !duel.bot) && !notes.length) return duelOff(duel, true, 'That song no longer has this difficulty on this phone.');
@@ -3342,10 +3354,11 @@ function begin(fromMs, join) {
   vol.gain.value = p.song.vol || 1; src.connect(dull); dull.connect(vol); const hush = ctx.createGain(); vol.connect(hush); hush.connect(ctx.destination); p.vol = vol; p.dull = dull; p.hush = hush; if (ringing && ringing.p === p) hush.gain.value = 0;
   p.counting = fromMs <= 0 && join == null;            // a fresh start gets the count; carrying on after a pause only a short run-up
   const at = join != null ? Math.max(join, ctx.currentTime + 0.05) : ctx.currentTime + (p.counting ? COUNT_MS : LEAD_MS) / 1000, from = join != null ? at - join : Math.max(0, fromMs) / 1000 / p.rate;
+  for (const o of sounding) try { o.onended = null; o.stop(); } catch (e) {}      // never two songs at once
   src.start(at, from);
   p.source = src; p.startAt = at - from; p.soundAt = at; p.readFrom = performance.now() + 500; p.movedAt = 0;
   // A hum too quiet to hear keeps the sound output awake through the count and the song, so what it says of its delay is current.
-  const hum = ctx.createOscillator(), low = ctx.createGain(); hum.frequency.value = 80; low.gain.value = 0.002; hum.connect(low); low.connect(ctx.destination); hum.start(); p.hum = hum;
+  const hum = ctx.createOscillator(), low = ctx.createGain(); hum.frequency.value = 80; low.gain.value = 0.002; hum.connect(low); low.connect(ctx.destination); hum.start(); p.hum = hum; sounding = [src, hum];
   // A call or another app can take the sound away while the game is in view.
   ctx.onstatechange = () => { if (play !== p || p.paused || p.over || document.hidden || ctx.state === 'running') return; if (p.duel) Promise.resolve(ctx.resume()).catch(() => {}); else pause(); };
 }
@@ -6934,7 +6947,7 @@ function eyeOpen(p, d, i, fire) {
   const v = w.v = { watch: true, duel, tiles: new Map(), hex: null }; for (const k of ['song', 'diff', 'rate', 'climb', 'keySize', 'beats', 'bar', 'theme', 'approach', 'line', 'totalMs']) v[k] = p[k];
   v.engine = new Engine([], p.keySize, p.rate, p.diff === 'EXTREME'); v.engine.goldStands = false; v.bursts = []; v.seen = 0; v.stock = [];
   partySend(d, { eye: 2, sd: 1 }, i); clearInterval(p.eyeBeat);
-  p.eyeBeat = setInterval(() => { if (play !== p || p.eye !== w || d.ended) return eyeShut(p, d); if (ctx.state !== 'running') Promise.resolve(ctx.resume()).catch(() => {});
+  p.eyeBeat = setInterval(() => { if (play !== p || p.eye !== w || d.ended) return eyeShut(p, d); if (ctx.state !== 'running' && !document.hidden) Promise.resolve(ctx.resume()).catch(() => {});
     if (s.state !== 'playing') { const o = d.seats.find(o => o !== d.me && o !== s && o.state === 'playing'); return o ? eyeOpen(p, d, o.i) : back(); }
     eyeAim(p, d); if (performance.now() - w.heard > 6000) { if (slots && !w.on) (p.bet.blind = p.bet.blind || {})[i] = true; return back(w.on ? 'The view of ' + s.name + ' was lost.' : s.name + ' could not be shown. They may need the newest version of the game.'); }
     partySend(d, { eye: 1, sd: 1 }, i); }, 1000);
@@ -7814,7 +7827,7 @@ function skinLook(roots) {
     if (!o) {
       if (v.still && !v.ring) { if (!el.classList.contains('pxp') && [...el.querySelectorAll('*')].some(k => k.offsetParent && !el.contains(k.offsetParent) && getComputedStyle(k).position === 'absolute')) return; el.classList.add('pxp'); }
       o = { c: document.createElement('canvas'), said: [] }; o.c.className = 'cx'; o.c.setAttribute('aria-hidden', 'true'); skin.of.set(el, o); skin.ro.observe(el);
-    }
+    } else if (v.still && !v.ring) el.classList.add('pxp');      // its classes were written anew (className = ...): without this one its picture would lie over the whole screen
     if (v.ring) { let to = el; if (v.pic) while (to.previousElementSibling && !to.previousElementSibling.matches('canvas') && getComputedStyle(to.previousElementSibling).position === 'absolute') to = to.previousElementSibling; if (v.pic ? o.c.nextSibling !== to && !(o.c.parentNode === el.parentNode && o.c.compareDocumentPosition(el) & 4) : o.c.previousSibling !== el) { if (v.pic) to.before(o.c); else el.after(o.c); } o.c.classList.add('ring'); el.classList.toggle('pxg', !!v.pic); } else if (o.c.parentNode !== el) el.appendChild(o.c); o.v = v; el.classList.toggle('px', v.back); el.classList.toggle('pxi', !!v.ink); el.classList.toggle('pxb', v.rim); el.classList.toggle('pxo', v.rim && (v.shut || v.rolls)); el.classList.toggle('pxw', !!v.words);
     if (v.moves || v.pulse) skin.live.add(el); else skin.live.delete(el); todo.push(el);
   }
