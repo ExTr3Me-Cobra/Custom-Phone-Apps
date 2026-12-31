@@ -120,6 +120,7 @@
   .versus .heads img { display: block; width: 60px; height: 60px; margin: 0 auto 6px; border-radius: 50%; object-fit: cover; border: 3px solid #3a4a41; background: #0a0f0c; }
   .versus .heads .win img { border-color: #f5d547; box-shadow: 0 0 18px rgba(245,213,71,.6); } .versus .heads em { display: block; font-style: normal; font-size: 11px; letter-spacing: .08em; color: #f5d547; height: 14px; }
   .versus .line { display: flex; align-items: center; padding: 6px 6px; border-top: 1px solid #1f2a24; font-variant-numeric: tabular-nums; }
+  .versus .line.most b { width: auto; color: #f5d547; margin-left: 6px; }
   .versus .line b { width: 30%; text-align: center; font-size: 17px; color: #cfd8d3; } .versus .line b.up { color: #2ee66b; } .versus .line span { flex: 1; text-align: center; font-size: 12px; color: #8a9a91; }
   #profileBody .hero { display: flex; flex-direction: column; align-items: center; margin: 6px 0 18px; animation: rankIn .35s ease-out both; }
   #profileBody .hero img { width: 120px; height: 120px; border-radius: 50%; object-fit: cover; border: 3px solid #2ee66b; background: #0a0f0c; }
@@ -942,7 +943,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 307;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 308;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3685,9 +3686,11 @@ async function highlightAsk(p) {
     const say = $('endHi'); if (say) say.innerHTML = '<b aria-hidden="true">✓</b>Highlighted'; };
 }
 function ghostResult(p, isBest) {
-  const G = p.ghost, a = duelStats(p), b = G.final, won = a.score === b.score ? 'draw' : a.score > b.score;
+  const G = p.ghost, a = duelStats(p), b = G.final, won = a.score === b.score ? 'draw' : a.score > b.score, top = !!p.challenge && !p.mode;
+  // On a challenge: the highest score there can be, like on a bounty.
+  if (top) setTimeout(() => { const line = $('mostLine'), at = $('mostNow'); if (line) scoreTop(p.song, p.scoreKey).then(n => { if (n) at.textContent = Math.max(n, a.score, b.score).toLocaleString(); else line.remove(); }).catch(() => line.remove()); }, 0);
   return `<h2 style="margin:0;color:${won === true ? '#f5d547' : won === false ? '#ff6b6b' : '#d7e2dc'}">${p.challenge ? (won === true && p.short ? 'Not beaten yet' : won === true ? 'Challenge beaten' : won === false ? 'Not beaten yet' : 'Draw') : p.prize && a.score > p.prize.score ? 'You beat the bounty' : won === true ? G.own ? 'You beat your best' : 'You beat the ghost' : won === false ? G.own ? 'Your best still stands' : 'The ghost wins' : 'Draw'}</h2>${isBest ? '<div class="gold">New best score</div>' : ''}
-    ${versus(a, b, won, G)}`;
+    ${versus(a, b, won, G, top)}`;
 }
 const NTH = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 /** The celebration over the results: for moving up the leaderboard (place and who was passed), or for a new best of one's own. */
@@ -6334,12 +6337,12 @@ function duelAsk() {
 }
 /** The match is over: both sides, side by side. */
 /** The two results side by side, the winner crowned in gold. */
-function versus(a, b, won, d) {
+function versus(a, b, won, d, top) {
   const rows = [['Score', 'score'], ['Accuracy', 'accuracy', '%'], ['Stars', 'stars'], ['Longest streak', 'streak'], ['Perfect', 'perfect'], ['Great', 'great'], ['Good', 'good'], ['Missed', 'missed', '', true], ['Wrong taps', 'wrong', '', true], ['Life left', 'life', '%'], ['Song played', 'far', '%']];
   const N = (v, unit) => v == null || !Number.isFinite(+v) ? '·' : (+v).toLocaleString() + (unit || '');
   return `<div class="versus"><div class="heads"><div class="${won === true ? 'win' : ''}"><em>${won === true ? 'WINNER' : ''}</em><img src="${faceOf(me())}" alt="">${esc(myName())}</div><div class="${won === false ? 'win' : ''}"><em>${won === false ? 'WINNER' : ''}</em><img src="${faceOf(d.opp)}" alt="">${esc(d.oppName)}</div></div>
     ${rows.map(([label, k, unit, low]) => { const x = a[k], y = b[k], better = x == null || y == null || x === y ? 0 : (x > y) !== !!low ? 1 : 2;
-      return `<div class="line"><b class="${better === 1 ? 'up' : ''}">${N(x, unit)}</b><span>${label}</span><b class="${better === 2 ? 'up' : ''}">${N(y, unit)}</b></div>`; }).join('')}</div>`;
+      return `<div class="line"><b class="${better === 1 ? 'up' : ''}">${N(x, unit)}</b><span>${label}</span><b class="${better === 2 ? 'up' : ''}">${N(y, unit)}</b></div>` + (top && k === 'score' ? '<div class="line most" id="mostLine"><span>Highest score possible <b id="mostNow">…</b></span></div>' : ''); }).join('')}</div>`;
 }
 function duelEnd() {
   const p = play, d = p && p.duel; if (!d || d.ended) return; d.ended = true; clearTimeout(d.wait); clearInterval(d.beat); p.over = true; stopSound();
