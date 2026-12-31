@@ -942,7 +942,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 304;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 305;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2774,12 +2774,12 @@ function autoAsk(p, now, goal) {
 function autoStep(p, now) {
   const goal = autoGoal(p); if (!goal || p.mode === 'climb' || !autoReset() || p.autoOff) return false;      // (a Speed Climb ends by dying, and its score always counts, so it is never cut off: see finish)
   const e = p.engine, slips = e.great + e.good + e.misses + ' ' + e.goldState;
-  if (p.autoMost != null) { const most = p.autoMost; p.autoMost = null;
+  if (p.autoMost != null) { const most = p.autoMost; p.autoMost = null; p.autoCan = most - SUM_ROOM;
     if (!p.autoOnce) { p.autoOnce = true; if (most <= goal.score) { p.autoOff = true; return false; } }      // out of reach before the first tile (say, no gold bar on this phone): starting over would never end
     p.autoLost = most <= goal.score; }
   if (!p.autoLost && sumFor !== p && performance.now() >= (p.autoRest || 0) && (p.autoSlips !== slips || now >= (p.autoAt || 0))) { p.autoSlips = slips; p.autoAt = now + 3000 * p.rate; autoAsk(p, now, goal.score); }
   if (!p.autoLost || !e.resolved || e.finished) return false;
-  p.over = true; stopSound(); diag('run', 'auto reset at ' + e.score + ' of ' + goal.score);
+  p.over = true; stopSound(); diag('run', 'auto reset at ' + e.score + ' of ' + goal.score + ', at most ' + p.autoCan + ' was left, tile ' + e.resolved + ' of ' + e.real + ', ' + e.great + ' great ' + e.good + ' good ' + e.misses + ' missed, gold ' + e.goldState); setTimeout(diagTail, 60);
   shade(`<h2>${p.challenge ? 'Challenge' : 'Bounty'} out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return true;
 }
 /** The second row of the main page: the way to the bounties. */
@@ -3585,7 +3585,7 @@ function runFailed() {
     <g transform="rotate(-7 50 88) translate(-3 0)"><path d="M50 88C20 64 4 46 4 28 4 13 15 4 27 4c9 0 17 5 23 14l-8 14 12 12-10 14 9 12z" fill="#ff4d4d"/></g>
     <g transform="rotate(7 50 88) translate(3 0)"><path d="M50 18c6-9 14-14 23-14 12 0 23 9 23 24 0 18-16 36-46 60l3-18-9-12 10-14-12-12z" fill="#d93636"/></g></svg>`;
   // With Auto reset on it goes again by itself, unless nobody was playing: a phone left lying there would go on for ever.
-  if (autoGoal(p) && autoReset() && e.perfect + e.great + e.good + e.wrongTaps > 0) { diag('run', 'auto reset, died at ' + e.score); shade(`${broken}<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return; }
+  if (autoGoal(p) && autoReset() && e.perfect + e.great + e.good + e.wrongTaps > 0) { diag('run', 'auto reset, died at ' + e.score); setTimeout(diagTail, 60); shade(`${broken}<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p); }, 1100); return; }
   shade(`${broken}<h2 style="color:#ff6b6b">Run failed</h2><div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>
     <div class="big">${far}%</div><div class="dim">of the song before your life ran out${p.ghost ? (p.challenge ? '. ' + esc(p.ghost.oppName) + '\'s challenge still stands' : p.ghost.own ? '. Your best run still stands' : '. The ghost of ' + esc(p.ghost.oppName) + ' wins') : ''}</div>
     ${p.challenge ? `<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">Retry</button>${chalEnd(p)}</div>` : '<button id="again">Try again</button><button class="line" id="other">' + (p.from ? 'All bounties' : 'Change difficulty') + '</button>'}<button class="line" id="quit"${chalHides(p)}>${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>`);
@@ -4330,8 +4330,10 @@ function diagDone() {
     diag('song', p.song.title + ' ' + (p.mode ? p.scoreKey : p.diff) + ': score ' + s.score + ', missed ' + s.missed + ', wrong ' + s.wrong + ', ' + L.gaps.length + ' stutters, ' + L.lost.length + ' lost touches');
   } catch (e) { diag('error', 'the log of a song: ' + e); }
 }
+/** Nothing is sent while a song is played, nor in a match. The page of results, and the moment before a run starts over, are fine: with Auto reset on there may be no other for an hour. */
+const diagHold = () => play && (!play.over || play.duel);
 async function diagSend() {
-  if (diagSending || !diagFresh || play || room || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() < savesFrom + 6000 || Date.now() < quietTill || Math.abs(Date.now() - diagSent) < (diagOwed >= DIAG_RUNS - 1 ? 30000 : diagUrgent ? boss() ? 45000 : DIAG_SOON : DIAG_REST) + diagMore) return;
+  if (diagSending || !diagFresh || diagHold() || room || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() < savesFrom + 6000 || Date.now() < quietTill || Math.abs(Date.now() - diagSent) < (diagOwed >= DIAG_RUNS - 1 ? 30000 : diagUrgent ? boss() ? 45000 : DIAG_SOON : boss() ? DIAG_REST / 2 : DIAG_REST) + diagMore) return;
   diagSending = true; localStorage.diagSent = diagSent = Date.now(); const owed = diagOwed; diagMore = Math.random() * 15000; const hurry = diagUrgent; diagFresh = diagUrgent = false;
   try {
     if (!localStorage.diagPhone) localStorage.diagPhone = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -4348,11 +4350,11 @@ const startAt = Date.now(), startWas = stored('starting', null);
 function startMark(fine) { try { if (fine) localStorage.removeItem('starting'); else localStorage.starting = JSON.stringify({ at: startAt, ms: Date.now() - startAt, on: (document.querySelector('.screen.on') || {}).id || 'nothing yet', v: VERSION }); } catch (e) {} }
 startMark(); { const t = setInterval(() => { if (document.hidden || Date.now() - startAt > 15000) { clearInterval(t); startMark(true); } else startMark(); }, 250); addEventListener('pagehide', () => { clearInterval(t); startMark(true); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInterval(t); startMark(true); } }); }
 /** Between two whole logs only the newest lines go, a few KB in a file of their own beside it (….tail.json), so that what just happened can be read soon without the library growing by it. Not during a song. */
-const TAIL_REST = 5 * 60000; let tailSent = +localStorage.tailSent || 0, tailLast = 0, tailOn = false, tailMore = Math.random() * 20000;
+const TAIL_REST = () => boss() ? 60000 : 3 * 60000; let tailSent = +localStorage.tailSent || 0, tailLast = 0, tailOn = false, tailMore = Math.random() * 8000;
 async function diagTail() {
   const last = diagLines[diagLines.length - 1], new1 = last ? last[4] || last[0] : 0, bad = diagLines.some(l => l[0] > tailSent && ['error', 'crash', 'sound'].includes(l[1]));
-  if (tailOn || diagSending || !localStorage.diagPhone || !(new1 > Math.max(tailLast, diagSent)) || play || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() < savesFrom + 6000 || Date.now() < quietTill || Math.abs(Date.now() - Math.max(tailSent, diagSent)) < (bad ? 60000 : TAIL_REST) + tailMore) return;
-  tailOn = true; localStorage.tailSent = tailSent = Date.now(); tailLast = new1; tailMore = Math.random() * 20000;
+  if (tailOn || diagSending || !localStorage.diagPhone || !(new1 > Math.max(tailLast, diagSent)) || diagHold() || duelLoading || duelNext || busy || document.hidden || !signedIn() || !localStorage.who || navigator.onLine === false || Date.now() < savesFrom + 6000 || Date.now() < quietTill || Math.abs(Date.now() - Math.max(tailSent, diagSent)) < (bad ? 60000 : TAIL_REST()) + tailMore) return;
+  tailOn = true; localStorage.tailSent = tailSent = Date.now(); tailLast = new1; tailMore = Math.random() * 8000;
   try {
     const zip = !!window.CompressionStream; let bytes = textBytes(JSON.stringify({ who: localStorage.who, v: VERSION, at: Date.now(), lines: diagLines.slice(-250) })); if (zip) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
     const path = 'logs/' + me() + '/' + localStorage.diagPhone + '.tail.json' + (zip ? '.gz' : ''), had = stored('tailSha', {}); let sha = await putFile(path, bytes, had.path === path ? had.sha : undefined);
