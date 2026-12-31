@@ -964,7 +964,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 317;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 318;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3866,7 +3866,7 @@ function boostColor(clock, tileT, deep) {
 // ---- Up to 120 pictures a second on Android. The browsers there hold a page to 60 on a 120 Hz screen, but not a canvas that is shown from beside the page, in
 // a worker. So a worker keeps the time: at each picture of the screen it asks the page for one, the page draws it as ever (on a canvas out of sight, side.back)
 // and hands it over, and the worker puts it on the canvas that lies over the game's own (sideC). Nothing else changes: touches, sound and judging go by the
-// clock, not by pictures. On a phone that is no faster for it the game goes back to its own canvas, and it is tried again after three days.
+// clock, not by pictures. On a phone that is no faster for it the game goes back to its own canvas for a while (sideRest).
 // Only a moving song asks for pictures (nextFrame): in the menus, while paused and after the end, the worker stops by itself within a moment.
 const pageG = g; let paper = canvas;      // paper: the canvas that g draws on
 const side = { on: false, dead: false, work: null, back: null, g: null, next: null, timer: 0, late: 0, slow: 0, drew: false, busy: false, shown: false };
@@ -3874,7 +3874,23 @@ const sideCode = `let c,x,want=false,late=false,idle=0,runs=false;
 const loop=()=>{if(want){want=false;late=false;idle=0;postMessage(0)}else{late=true;idle++}if(idle<40)requestAnimationFrame(loop);else runs=false};
 onmessage=e=>{const d=e.data;if(d.c){c=d.c;x=c.getContext('bitmaprenderer');return}if(d.b!==undefined)x.transferFromImageBitmap(d.b);if(!d.want)return;idle=0;
 if(late&&runs){late=false;want=false;postMessage(0)}else want=true;if(!runs){runs=true;late=false;requestAnimationFrame(loop)}};`;
-const sideCan = () => !side.dead && !pace.light && /Android/.test(navigator.userAgent) && !!window.OffscreenCanvas && !!HTMLCanvasElement.prototype.transferControlToOffscreen && Date.now() >= +(localStorage.sideNo || 0);
+// Only for a screen that is able to: one that was seen at 100 or more, in a song or by screenLook().
+const sideAble = () => !!window.OffscreenCanvas && !!HTMLCanvasElement.prototype.transferControlToOffscreen && /Android/.test(navigator.userAgent), screenFast = () => Math.max(phone.hzMax || 0, +localStorage.screenHz || 0) >= 100;
+let screenAt = 0;
+/** Measures how fast the screen itself is, for about a second, with an empty see-through canvas that a worker redraws (the page's own rate says nothing: it is held to 60).
+ *  A screen may be resting or saving power, so a slow answer is not kept: it is asked again later, right after a touch. Never during a song. */
+function screenLook() {
+  if (!sideAble() || screenFast() || pace.light || play || document.hidden || Date.now() - screenAt < 120000) return; screenAt = Date.now();
+  const c = document.createElement('canvas'); c.width = 36; c.height = 64; c.setAttribute('aria-hidden', 'true'); c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:98;pointer-events:none;background:none'; document.body.appendChild(c);
+  let w = null, url = ''; const end = () => { clearTimeout(timer); if (w) w.terminate(); w = null; URL.revokeObjectURL(url); c.remove(); }, timer = setTimeout(end, 4000);
+  try {
+    url = URL.createObjectURL(new Blob([`onmessage=e=>{const x=e.data.getContext('2d'),g=[];let last=0,n=0;const f=t=>{if(last)g.push(t-last);last=t;x.clearRect(0,0,36,64);x.fillStyle='rgba(0,0,0,'+(n++%2?.004:.008)+')';x.fillRect(0,0,36,64);if(g.length<130)requestAnimationFrame(f);else{const s=g.slice(30).sort((a,b)=>a-b);postMessage(1000/s[s.length>>1])}};requestAnimationFrame(f)}`], { type: 'text/javascript' }));
+    w = new Worker(url); w.onerror = end; w.onmessage = ev => { end(); const hz = RATES.reduce((best, r) => Math.abs(r - ev.data) < Math.abs(best - ev.data) ? r : best, RATES[0]); diag('run', 'the screen itself: ' + hz + ' a second');
+      const keepIt = () => { if (play) return setTimeout(keepIt, 1000); localStorage.screenHz = hz; localStorage.removeItem('sideNo'); }; if (hz >= 100) keepIt(); };      // (a song that has begun meanwhile goes on as it is)
+    const off = c.transferControlToOffscreen(); w.postMessage(off, [off]);
+  } catch (e) { end(); }
+}
+const sideCan = () => !side.dead && screenFast() && !pace.light && /Android/.test(navigator.userAgent) && !!window.OffscreenCanvas && !!HTMLCanvasElement.prototype.transferControlToOffscreen && Date.now() >= +(localStorage.sideNo || 0);
 /** The canvas over the game's own keeps the size it had first: Samsung's browser shows a picture of any other size unstretched, in a corner over the old one. So a new size gets a new canvas and a new worker. */
 function sideFresh() {
   if (!side.work) return; const old = $('sideC'), c = old.cloneNode(false), f = side.next; clearTimeout(side.timer); side.work.onmessage = side.work.onerror = null; side.work.terminate(); c.removeAttribute('width'); c.removeAttribute('height'); c.style.display = 'none'; old.replaceWith(c);
@@ -4786,7 +4802,7 @@ async function listSongs() {
 }
 function showSheet(s) {
   if (picking && picking.proud) return proudSong(s);       // for a 1v1 this same page picks the difficulty, without the buttons that have no use there
-  current = s; show('sheet'); if (!s.decoded && !s.audio) soundSoon(s.id); const inviting = !!picking;      // settled now: a quick second tap on a difficulty must not start a game
+  current = s; show('sheet'); screenLook(); if (!s.decoded && !s.audio) soundSoon(s.id); const inviting = !!picking;      // settled now: a quick second tap on a difficulty must not start a game
   $('sheetTitle').textContent = s.title; $('sheetArtist').textContent = s.artist;
   if (canDelete(s) && !picking) {       // the genre: Cobra may change any song's, everyone else only a song they added
     // The same list window as Sort: it opens at its top, with this song's genre marked.
