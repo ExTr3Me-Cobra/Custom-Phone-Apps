@@ -944,7 +944,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 312;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 313;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1630,8 +1630,8 @@ async function wipeOld() {
   const best = {}, runs = stored('ghostOut', {}); for (const x of await allSongs()) if (Object.keys(x.best || {}).length) best[x.id] = { levels: x.levelsHash || '', best: x.best };
   if (!localStorage.beforeWipe && localStorage.who && (Object.keys(best).length || plays.length || Object.keys(runs).length)) keep('beforeWipe', { who: localStorage.who, at: Date.now(), best, plays, ghosts: runs, prouds: proudPicks() });
   for (const id in best) await patchSong(id, cur => ({ ...cur, best: {} }));
-  plays = []; board = {}; leaders = {}; statsBy = {}; gamesBy = {}; goneBy = {}; cards = {}; scoreDocs = {}; ghostOut = {}; wonRuns = {};
-  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'wonRuns', 'playSums', 'goneDocs', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
+  plays = []; board = {}; leaders = {}; statsBy = {}; gamesBy = {}; goneBy = {}; cards = {}; scoreDocs = {}; ghostOut = {}; touchSent = {}; wonRuns = {};
+  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'touchSent', 'wonRuns', 'playSums', 'goneDocs', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
   localStorage.wipedExpert = localStorage.liftedFast = localStorage.wiped = '1';
 }
 /** Sends what this device had before the wipe to be kept with the rest. */
@@ -2349,6 +2349,15 @@ function ghostStamp(id, old, now) {
   for (const path in ghostOut) if (path.split('/')[1] === id && ghostOut[path].levels === old) ghostOut[path] = { ...ghostOut[path], levels: now };
   keep('ghostOut', ghostOut);
 }
+// Every run is played with its touches written down, but the library keeps them only for the run in 1st place on a song and difficulty, and always for Cobra's own best ones. (The run that won a bounty
+// has them in the bounty's folder as well, for Bounty Spectate.) Whoever takes 1st place takes them out of the run that was there. touchSent: this player's runs that went out with them, path -> key;
+// each is looked at again at every sync, so a run that lost its place while nobody could take them out still loses them.
+let touchSent = stored('touchSent', {});
+const noTouches = doc => { const { fingers, ...rest } = doc; return rest; }, rivals = (id, key) => ((board[id] || {})[key] || []).filter(o => o.who !== me());
+async function touchDrop(t, path, all, done) {
+  const at = t[path], run = at && await ghostRead(at, path); if (!run || !run.fingers) return done && done();
+  const doc = await (await gh('/contents/' + path, { raw: true })).json(); all.push({ path, bytes: textBytes(JSON.stringify(noTouches(doc))), was: at, done: sha => { t[path] = sha; if (done) done(); } });
+}
 /** Sends the runs in line, each only when it beats the run that is there. */
 async function ghostFlush(t, all) {
   if (!mySave()) return;
@@ -2356,7 +2365,13 @@ async function ghostFlush(t, all) {
     const doc = ghostOut[path], [, id, who] = path.split('/'), now = t['songs/' + id + '/levels.json'], done = () => { if (ghostOut[path] === doc) delete ghostOut[path]; keep('ghostOut', ghostOut); };
     if (who !== me() || now !== doc.levels) { done(); continue; }      // the song is gone, or its levels were made afresh
     if (t[path]) { const old = await ghostRead(t[path], path); if (old && old.levels === doc.levels && old.score >= doc.score) { done(); continue; } }
-    all.push({ path, bytes: textBytes(JSON.stringify(doc)), was: t[path], done: sha => { t[path] = sha; done(); } });
+    const others = rivals(id, doc.key), first = !others.some(o => o.score >= doc.score), full = (first || boss()) && !!doc.fingers;
+    all.push({ path, bytes: textBytes(JSON.stringify(full ? doc : noTouches(doc))), was: t[path], done: sha => { t[path] = sha; if (full && !boss()) touchSent[path] = doc.key; else delete touchSent[path]; keep('touchSent', touchSent); done(); } });
+    if (first) for (const o of others) if (o.who !== BOSS) try { await touchDrop(t, ghostPath(id, o.who, doc.key), all); } catch (e) {}
+  } catch (e) {}
+  for (const path in touchSent) try {
+    const [, id, who] = path.split('/'); if (who !== me() || ghostOut[path]) continue; const own = ((board[id] || {})[touchSent[path]] || []).find(o => o.who === who); if (!own || !rivals(id, touchSent[path]).some(o => o.score > own.score)) continue;
+    await touchDrop(t, path, all, () => { delete touchSent[path]; keep('touchSent', touchSent); });
   } catch (e) {}
 }
 async function ghostRead(sha, path) {
@@ -3238,7 +3253,7 @@ async function startPlay(song, diff, plain, watch) {
   };
   if (boss() && song.lesson == null && !duel && !chal && !watch && !mode) {      // Cobra on his own bounty: nothing to win, only a higher score for the others to beat
     const own = bountyFor(song, play.scoreKey); if (own && !own.win) play.goal = { b: own, score: Math.max(own.score, ((song.best || {})[play.scoreKey] || {}).score || 0) }; }
-  if (from) play.from = from; if (chal) play.challenge = chal; if (prize) play.prize = prize; if (watch) play.show = { b: watch.b, run: watch.run, who: watch.who }; else if (song.lesson == null && !climb && !mode && !(duel && duel.battle) && (boss() || prize || (bountyFor(song, play.scoreKey) || { win: 1 }).win === null)) play.tape = { at: new Map(), touch: [], most: 20000 };
+  if (from) play.from = from; if (chal) play.challenge = chal; if (prize) play.prize = prize; if (watch) play.show = { b: watch.b, run: watch.run, who: watch.who }; else if (song.lesson == null && !(duel && (duel.battle || climb))) play.tape = { at: new Map(), touch: [], most: 20000 };
   if (climb) play.engine.heal = 0.5;
   // The gold bar passes halfway through the tiles, on phones whose motion sensor can be read (in the tutorial, only in its own lesson).
   resize();      // where the bars fit is worked out on the screen as it is
@@ -5084,7 +5099,7 @@ function chalTo(song, key, docOf, score, sent, tell) {
         back(); const path = 'challenges/full/' + me() + '.' + who + '.json'; putFile(path, textBytes(JSON.stringify({ fromName: myName, title: song.title, at: Date.now() })), t[path]).catch(() => {});
         return askBox(to.name + '\'s challenge inbox is full', to.name + ' has too many challenges waiting. Your challenge was not sent. ' + to.name + ' is being told that you tried, so try again once they have beaten or turned down some.', 'OK');
       }
-      const run = docOf(), dir = 'challenges/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const run = noTouches(docOf()), dir = 'challenges/' + me() + '.' + who + '.' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       if (!(await putFile(dir + '/run.json', textBytes(JSON.stringify(run))))) throw new Error('the library did not take it');      // first the run, so that a challenge is whole once it is seen
       if (!(await putFile(dir + '/challenge.json', textBytes(JSON.stringify({ fromName: myName, toName: to.name, song: song.id, title: song.title, key, levels: run.levels, score: run.score, at: Date.now() }))))) throw new Error('the library did not take it');
       tell('sent', to); duelsLook();
