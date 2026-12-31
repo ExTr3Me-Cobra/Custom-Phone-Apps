@@ -1,7 +1,7 @@
 // Signing in, and links between phones. The name and the key are the ones Cobra Keys uses, kept under the same names in the browser:
-// this page lives on the same site, so whoever is signed in there is signed in here. The key is never on the page itself.
-// Phones find each other through small files in the private library, on a branch of its own (Cobra Keys never sees it), and then talk directly.
-const REPO = 'ExTr3Me-Cobra/cobra-keys-library', BRANCH = 'cannons', ROOM_AGE = 45 * 60000;
+// both games are on the same github.io address, so whoever is signed in there is signed in here. The key is never on the page itself.
+// Phones find each other through small files in the game's own private library, on a branch of its own, and then talk directly.
+const REPO = 'ExTr3Me-Cobra/cobra-cannons-library', BRANCH = 'rooms', ROOM_AGE = 45 * 60000;
 export const VERSION = 1;
 const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] };
 const wait = ms => new Promise(ok => setTimeout(ok, ms)), box = (() => { try { localStorage.x_ = '1'; localStorage.removeItem('x_'); return localStorage; } catch (e) { return {}; } })();
@@ -13,21 +13,20 @@ export const device = () => box.cannonDev || (box.cannonDev = Math.random().toSt
 
 async function gh(path, opt = {}) {
   let r; const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 20000);
-  try { r = await fetch('https://api.github.com/repos/' + (opt.repo || box.repo || REPO) + path, { method: opt.method, body: opt.body && JSON.stringify(opt.body), cache: 'no-store', keepalive: !!opt.keepalive, signal: opt.keepalive ? undefined : stop.signal,
+  try { r = await fetch('https://api.github.com/repos/' + REPO + path, { method: opt.method, body: opt.body && JSON.stringify(opt.body), cache: 'no-store', keepalive: !!opt.keepalive, signal: opt.keepalive ? undefined : stop.signal,
     headers: { Authorization: 'Bearer ' + (opt.key || box.libKey), Accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', ...(opt.tag ? { 'If-None-Match': opt.tag } : {}) } }); }
   catch (e) { throw new Error('there is no connection'); } finally { clearTimeout(timer); }
-  if (!r.ok && !(opt.ok || []).includes(r.status)) { const e = new Error(r.status === 401 ? 'the key is wrong or was cancelled' : r.status === 404 ? 'the key does not open the library' : r.status === 403 || r.status === 429 ? 'the library is busy, try again in a few minutes' : 'the library said no (' + r.status + ')'); e.status = r.status; throw e; }
+  if (!r.ok && !(opt.ok || []).includes(r.status)) { const e = new Error(r.status === 401 ? 'the key is wrong or was cancelled' : r.status === 404 ? 'the key has not been given access to the Cobra Cannons library' : r.status === 403 || r.status === 429 ? 'the library is busy, try again in a few minutes' : 'the library said no (' + r.status + ')'); e.status = r.status; throw e; }
   return r;
 }
-export async function signIn(name, key, repo) {
+export async function signIn(name, key) {
   key = (key || '').trim(); name = (name || '').trim().slice(0, 9).trim();
-  if (/[#&]key=/.test(key)) { const q = new URLSearchParams(key.slice(key.indexOf('#') + 1)); key = q.get('key') || ''; repo = q.get('repo') || repo; name = name || (q.get('name') || '').slice(0, 9); }
+  if (/[#&]key=/.test(key)) { const q = new URLSearchParams(key.slice(key.indexOf('#') + 1)); key = q.get('key') || ''; name = name || (q.get('name') || '').slice(0, 9); }
   if (!name) throw new Error('choose a name'); if (!key) throw new Error('fill in the key');
-  repo = (repo || '').trim(); await gh('', { key, repo: repo || REPO });
-  if (repo) box.repo = repo; else delete box.repo; box.libKey = key; box.who = name; box.outSeen = 'new';
+  await gh('', { key }); box.libKey = key; box.who = name; box.outSeen = 'new';
 }
 /** An invite link, the same kind Cobra Keys makes: #name=...&key=... It is taken out of the address at once. */
-export function invite() { const q = new URLSearchParams(location.hash.slice(1)); if (!q.get('key')) return null; history.replaceState(null, '', location.pathname + location.search); return { name: q.get('name') || '', key: q.get('key'), repo: q.get('repo') || '' }; }
+export function invite() { const q = new URLSearchParams(location.hash.slice(1)); if (!q.get('key')) return null; history.replaceState(null, '', location.pathname + location.search); return { name: q.get('name') || '', key: q.get('key') }; }
 
 // ---------------------------------------------------------------- the files two phones meet through
 const enc = o => btoa(unescape(encodeURIComponent(JSON.stringify(o))));

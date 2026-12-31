@@ -17,8 +17,9 @@ can play each other. The name is a working title. Inspired by an old pirate arti
 ## How online play works
 
 The host's device works out every shot and sends the others the list of what happened, then the exact state, so screens cannot drift
-apart. Devices talk directly (WebRTC). They find each other through small files in the private library that Cobra Keys uses, on a branch
-of its own called `cannons`, which are deleted when the room closes. The sign-in is the one of Cobra Keys, stored under the same names,
-so on the same site whoever is signed in there is signed in here. There is no relay server: two devices on strict networks may not connect.
+apart. Devices talk directly (WebRTC). They find each other through small
+files in the private repository `cobra-cannons-library`, on its `rooms` branch, which are deleted when the room closes. The sign-in is the one of
+Cobra Keys, stored under the same names: both games are on the same github.io address, so whoever is signed in there is signed in here. The key
+needs "Contents: Read and write" on that repository. There is no relay server: two devices on strict networks may not connect.
 
 Raise `VERSION` in `net.js` when a change makes old and new copies unable to play together.

@@ -20,7 +20,7 @@ for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => menu
 $('mHow').onclick = () => show('how');
 $('mSolo').onclick = () => { leave(); room = { host: true, solo: true, map: had('cannonMap') || 'cove', lives: 2, skill: 1, seats: [{ id: 'p0', name: who() }, { id: 'p1', name: 'Barnacle', bot: true }], me: 'p0' }; lobby(); };
 $('mOnline').onclick = () => { if (!canOnline) return menu('Matches with friends work on the game\'s own site, not in this preview. You can play the computer here.'); if (signedIn()) online(); else { $('signNote').textContent = ''; show('sign'); } };
-$('signGo').onclick = async () => { $('signGo').disabled = true; $('signNote').textContent = 'Checking'; try { await signIn($('nameIn').value, $('keyIn').value, $('keyIn').dataset.repo); $('keyIn').value = ''; online(); } catch (e) { $('signNote').textContent = 'Could not sign in: ' + e.message + '.'; } $('signGo').disabled = false; };
+$('signGo').onclick = async () => { $('signGo').disabled = true; $('signNote').textContent = 'Checking'; try { await signIn($('nameIn').value, $('keyIn').value); $('keyIn').value = ''; online(); } catch (e) { $('signNote').textContent = 'Could not sign in: ' + e.message + '.'; } $('signGo').disabled = false; };
 let roomLook = 0;
 function online() {
   $('hello').textContent = 'Ahoy, ' + who(); $('onNote').textContent = ''; $('rooms').replaceChildren(); show('online'); const turn = ++roomLook;
@@ -165,5 +165,5 @@ addEventListener('pagehide', () => { if (room && room.net) room.net.close(); });
 document.fonts && document.fonts.load('30px "Lilita One"').then(() => { if (G) G.w.players.forEach(p => view.tag(p)); }).catch(() => {});
 
 shownMap = 'cove'; view.open(newMatch(7, 'cove', [])); requestAnimationFrame(frame);
-const inv = canOnline && invite(); if (inv && !signedIn()) { $('nameIn').value = inv.name; $('keyIn').value = inv.key; $('keyIn').dataset.repo = inv.repo; show('sign'); } else if (canOnline && new URLSearchParams(location.search).get('room')) { if (signedIn()) online(); else show('sign'); } else menu();
+const inv = canOnline && invite(); if (inv && !signedIn()) { $('nameIn').value = inv.name; $('keyIn').value = inv.key; show('sign'); } else if (canOnline && new URLSearchParams(location.search).get('room')) { if (signedIn()) online(); else show('sign'); } else menu();
 if (/^(localhost|127\.)/.test(location.hostname)) window.game = { view, get G() { return G; }, get room() { return room; } };      // for the tests

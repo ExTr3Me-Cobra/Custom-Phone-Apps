@@ -4,11 +4,11 @@ const { chromium } = createRequire(import.meta.url)('playwright'), which = proce
 const srv = http.createServer((q, r) => { const f = path.join(dir, q.url.split('?')[0].replace(/\/$/, '/index.html')); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': types[f.split('.').pop()] || '' }); r.end(fs.readFileSync(f)); }).listen(0), url = 'http://127.0.0.1:' + srv.address().port + '/';
 const files = new Map(), writes = []; let branch = false, n = 0;
 async function library(route) {
-  const q = route.request(), u = new URL(q.url()), p = decodeURIComponent(u.pathname.replace('/repos/ExTr3Me-Cobra/cobra-keys-library', '')), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'etag' }, say = (status, body = {}, more = {}) => route.fulfill({ status, headers: { ...cors, ...more }, body: status === 304 ? '' : JSON.stringify(body) });
+  const q = route.request(), u = new URL(q.url()), p = decodeURIComponent(u.pathname.replace('/repos/ExTr3Me-Cobra/cobra-cannons-library', '')), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'etag' }, say = (status, body = {}, more = {}) => route.fulfill({ status, headers: { ...cors, ...more }, body: status === 304 ? '' : JSON.stringify(body) });
   if (q.method() === 'OPTIONS') return say(200); if (q.headers().authorization !== 'Bearer good') return say(401); if (p === '') return say(200, {});
   const body = q.postData() ? JSON.parse(q.postData()) : {}; if (q.method() !== 'GET') writes.push(p);
   if (p === '/git/trees' || p === '/git/commits') return say(201, { sha: 'x' }); if (p === '/git/refs') { branch = true; return say(201); }
-  const f = p.replace('/contents/', ''); assert.equal(body.branch || u.searchParams.get('ref'), 'cannons', 'never the main branch');
+  const f = p.replace('/contents/', ''); assert.equal(body.branch || u.searchParams.get('ref'), 'rooms', 'never the main branch');
   if (q.method() === 'PUT') { if (!branch) return say(404); if (Math.random() < 0.2) return say(409); files.set(f, { sha: 's' + ++n, text: Buffer.from(body.content, 'base64').toString() }); return say(201); }
   if (q.method() === 'DELETE') { files.delete(f); return say(200); }
   if (files.has(f)) return route.fulfill({ status: 200, headers: cors, body: files.get(f).text });
