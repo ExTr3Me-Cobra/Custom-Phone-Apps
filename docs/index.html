@@ -964,7 +964,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 316;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 317;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3828,6 +3828,7 @@ let W = 0, H = 0, DPR = 1;
 // fewer sparks and no glow. What a phone turned out to need is remembered for three days, then it is tried again.
 const SHARP = [1, 0.8, 0.65, 0.5, 0.4];
 if (localStorage.paceV !== '2') { localStorage.paceV = '2'; localStorage.removeItem('paceKept'); }      // (what 251 to 253 kept was too low)
+if (!localStorage.keptFix) { localStorage.keptFix = '1'; localStorage.removeItem('paceKept'); sessionStorage.removeItem('sharp'); }      // (made less sharp for being held at 60: looked at afresh once)
 const paceKept = (() => { const k = stored('paceKept', null); return k && Date.now() - k.at < 3 * 864e5 && Date.now() >= k.at ? k : null; })();
 let sharp = Math.min(SHARP.length - 1, +sessionStorage.sharp || (paceKept && +paceKept.sharp) || 0), plainly = !!(paceKept && paceKept.plain), pace = { tried: null, stuck: false, full: false };
 // A phone that is far too slow (under 50 pictures a second) is not helped by one small step: screens only show 90, 45, 30... or 60, 30, 20... so a step that saves a little shows nothing. It goes straight
@@ -3951,7 +3952,7 @@ function keepPace(p, clock) {
   if (f.skip > 0) { f.skip--; return; }      // the first seconds of a song, and the ones after a change, are not judged
   // An iPhone in Low Power Mode draws 30 a second whatever is on the screen: nothing taken away would help, so it stays (or goes back to) its best.
   if (iPhone() && fps > 24 && fps < 34) { if (pace.light || sharp || plainly) { pace.tried = null; pace.light = pace.light || {}; localStorage.removeItem('paceKept'); paceRung(f, 0, Math.round(fps) + ' a second, held by the iPhone itself: back to full'); pace.light = null; paceSave(); } return; }
-  if (paceLadder(f, fps)) return; rateSeen(fps); const top = phone.hzMax || 60;
+  if (paceLadder(f, fps)) return; rateSeen(fps); const top = !side.on && /Android/.test(navigator.userAgent) ? Math.min(60, phone.hzMax || 60) : phone.hzMax || 60;      // (without the pictures beside the page an Android browser draws 60 at most: being held there is no reason to draw less sharp)
   const note = () => { if (sharp || plainly) keep('paceKept', { sharp, plain: plainly, at: paceKept ? paceKept.at : Date.now() }); else localStorage.removeItem('paceKept'); };
   const set = to => { sharp = to; sessionStorage.sharp = to; resize(); f.skip = 1; }, bare = to => { plainly = to; f.skip = 1; };
   if (pace.tried) { const t = pace.tried; pace.tried = null; if (fps < top * 0.93 && fps < t.fps * (t.plain ? 1.04 : 1.08)) { if (t.plain) { pace.full = true; bare(false); } else { pace.stuck = true; set(t.was); } note(); return; } note(); }
