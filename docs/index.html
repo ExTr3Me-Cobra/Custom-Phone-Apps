@@ -941,7 +941,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 296;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 297;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -3458,7 +3458,7 @@ let jackpots = Math.max(0, Math.floor(+localStorage.jackpots) || 0), cheerLast =
 let slotEl = null; const slotBox = () => slotEl || (slotEl = $('slots'));      // kept at hand: a screen that is taken down takes it out of the page
 const slotMachine = nth => {
   let CELL = 70, mode = null, el = null, N = 0, laps = 0, at = [0, 0, 0], spinning = false, spins = nth, turn = 0;
-  const box = () => el || (el = slotBox().children[nth]), away = () => slotBox().hidden, said = t => { box().querySelector('.said').textContent = t; }, place = (k, turns) => `translateY(${-(turns * N + at[k]) * CELL}px)`;
+  const box = () => el || (el = slotBox().children[nth]), away = () => slotBox().hidden, said = t => { const e = box().querySelector('.said'); e.textContent = t; e.style.fontSize = ''; const w = e.clientWidth; for (let n = 13.5; w && n >= 8 && e.scrollWidth > w; n -= 0.5) e.style.fontSize = n + 'px'; }, place = (k, turns) => `translateY(${-(turns * N + at[k]) * CELL}px)`;
   /** [m]: the signs on the reels, how likely three of a kind is, how many of them (from the first) can come up three times, and what then happens. */
   function build(m, cell) {
     CELL = cell; mode = m; N = m.kinds.length; laps = Math.ceil(50 / N); at = [0, 1, 2].map(k => k % N); const c = document.createElement('canvas'), x = c.getContext('2d'), Z = CELL < 60 ? 3 : 2; c.width = CELL * Z; c.height = CELL * N * Z;
