@@ -642,7 +642,7 @@
   </div>
   <div class="set">
   <label>Notifications</label>
-  <div class="dim">This phone is told when someone invites you to a 1v1, and when the other player is ready and waiting for you.</div>
+  <div class="dim">This phone is told when someone invites you to a 1v1, and when the other player is ready and waiting for you. If you play on more than one phone or browser, only the one you used last is told.</div>
   <button class="line" id="pushSet" style="margin-top:8px">Turn on notifications</button>
   <div class="dim" id="pushNote" style="margin-top:6px;color:#ffb37a"></div>
   </div>
@@ -966,7 +966,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 329;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 330;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -5495,7 +5495,7 @@ async function pushOn() {
   if (!signedIn() || !localStorage.who) return pushShow('Sign in first.');
   if (!pushCan()) return pushShow(iPhone() ? 'On an iPhone this only works from the Home Screen: in Safari tap Share, then Add to Home Screen, open Cobra Keys from there and try again.' : 'This browser cannot show notifications.');
   if (!navigator.serviceWorker.controller && !(await navigator.serviceWorker.getRegistration())) return pushShow('Notifications are not ready yet. Close Cobra Keys, open it again and try once more.');
-  localStorage.removeItem('pushOff'); pushShow('Asking...');
+  localStorage.removeItem('pushOff'); pushFront = true; pushShow('Asking...');
   let t;
   try { t = await tree(); } catch (e) { return pushShow('Could not turn on notifications: ' + e.message + '.'); }
   if (!t['push/key.json']) return pushShow('The PC helper has to be updated first. Notifications are sent by it.');
@@ -5513,16 +5513,26 @@ async function pushOff(quiet) {
 // Looked at whenever the library is: the address is put back if it went missing, moved if the name on this
 // phone changed, and renewed if the helper has a new key. Once an hour the phone itself is asked too: it can drop an address
 // without a word. An address the helper took out of the library was refused by the phone's maker, so a new one is made.
-let pushSeen = 0;
+// Only the phone or browser a player used last is told. Coming to the front makes it this one: once its own address is sure to be good, the player's
+// others are taken out of the library. One that finds itself taken out that way leaves it so until it is in front again, or two open ones would go on forever.
+let pushSeen = 0, pushFront = true; document.addEventListener('visibilitychange', () => { if (!document.hidden) pushFront = true; });
 async function pushKeep(t) {
   if (!pushIsOn() || !localStorage.who) return;
+  const others = () => Object.keys(t).filter(p => p.startsWith('push/subs/' + me() + '/') && p !== localStorage.pushOn), rest = others().length, front = pushFront && !document.hidden, was = localStorage.pushOn;
+  if (rest && !front && !t[localStorage.pushOn]) return;
+  if (rest && front) pushSeen = 0;
+  await pushMine(t, rest);
+  if (!front || !t['push/key.json'] || !localStorage.pushOn || localStorage.pushBad) return;
+  pushFront = false; for (const p of others()) if (p !== was) await dropFile(p, t[p]);
+}
+async function pushMine(t, rest) {
   const key = t['push/key.json'], want = localStorage.pushOn;
   if (!key) return;
   if (want && t[want] && want.startsWith('push/subs/' + me() + '/') && localStorage.pushKeySha === key) {
     if (Date.now() - pushSeen < 3600000) return; pushSeen = Date.now();
     const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(); if (!reg || sub && await pushPath(sub) === want) return; return pushSave(t);
   }
-  await pushSave(t, !!want && !t[want] && want.startsWith('push/subs/' + me() + '/') && Date.now() - (+localStorage.pushAt || 0) > 600000);
+  await pushSave(t, !!want && !t[want] && want.startsWith('push/subs/' + me() + '/') && !rest && Date.now() - (+localStorage.pushAt || 0) > 600000);
 }
 $('pushSet').onclick = () => pushIsOn() ? pushOff() : pushOn();
 // ---- What the phone has to allow, asked right at the start. There is no "no": the game waits here until it is allowed.
