@@ -991,7 +991,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 337;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 338;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2480,7 +2480,7 @@ const ghostSvg = (px, on) => `<svg viewBox="0 0 32 34" width="${px}" height="${p
 function ghostShow(song) {
   const on = ghostOn(), b = $('ghostBtn');
   b.style.display = isAcc(song) ? 'none' : ''; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.innerHTML = ghostSvg(30, on) + '<span>' + (on ? 'On' : 'Off') + '</span>';
-  autoShow(on && !isAcc(song), $('ghostAuto'), modeFor(song) === 'climb' ? 'Starts over when you die' : 'Starts over once the ghost is out of reach');
+  autoShow(on && !isAcc(song), $('ghostAuto'), 'Starts over once the ghost is out of reach');
 }
 $('ghostAuto').onclick = () => { localStorage.autoGhost = localStorage.autoGhost === '1' ? '0' : '1'; if (current) ghostShow(current); };
 $('ghostBtn').onclick = () => { localStorage.ghost = ghostOn() ? '0' : '1'; if (current) ghostShow(current); if (ghostOn()) askBox('Ghost mode', 'Ghost mode puts you in a 1v1 against an exact replica of whoever is above you in score on that board.', 'Got it'); };
@@ -3146,14 +3146,15 @@ function autoAsk(p, now, goal) {
 }
 /** In a run at a bounty or a challenge with Auto reset on: looks, after every slip and every second, whether it can still be won. If not: a word about it, and from the start again. */
 function autoStep(p, now) {
-  const goal = autoGoal(p); if (!goal || p.mode === 'climb' || !autoReset(p) || p.autoOff) return false;      // (a Speed Climb ends by dying, and its score always counts, so it is never cut off: see finish)
+  const goal = autoGoal(p); if (!goal || !autoReset(p) || p.autoOff) return false;
   const e = p.engine, slips = e.great + e.good + e.misses + ' ' + e.goldState;
   if (p.autoMost != null) { const most = p.autoMost; p.autoMost = null; p.autoCan = most;
     if (!p.autoOnce) { p.autoOnce = true; if (most <= goal.score && p.autoFirst) { p.autoOff = true; return false; } }      // out of reach before the first tile (say, no gold bar on this phone): starting over would never end
     p.autoLost = most <= goal.score; }
   if (!p.autoLost && sumFor !== p && performance.now() >= (p.autoRest || 0) && (p.autoSlips !== slips || now >= (p.autoAt || 0))) { if (p.autoFirst == null) p.autoFirst = !e.resolved; if (autoAsk(p, now, goal.score)) { p.autoSlips = slips; p.autoAt = now + 1000 * p.rate; } }
   if (!p.autoLost || !e.resolved || e.finished) return false;
-  p.over = true; stopSound(); diag('run', 'auto reset at ' + e.score + ' of ' + goal.score + ', at most ' + p.autoCan + ' was left, tile ' + e.resolved + ' of ' + e.real + ', ' + e.great + ' great ' + e.good + ' good ' + e.misses + ' missed, gold ' + e.goldState); setTimeout(diagTail, 60);
+  p.over = true; stopSound(); const far = Math.max(1, Math.min(99, Math.round(100 * e.resolved / Math.max(1, e.real)))); diag('run', 'auto reset at ' + e.score + ' of ' + goal.score + ', at most ' + p.autoCan + ' was left, tile ' + e.resolved + ' of ' + e.real + ', ' + e.great + ' great ' + e.good + ' good ' + e.misses + ' missed, gold ' + e.goldState); setTimeout(diagTail, 60);
+  if (soloClimb(p) && climbNews(p, far)) { p.diedAt = far; p.short = far < CLIMB_FAR; p.gone = true; finish(); return true; }      // a Speed Climb's score always counts: one that is worth something is kept first
   shade(`<h2>${p.challenge ? 'Challenge' : p.from ? 'Bounty' : 'Ghost'} out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p, true); }, 450); return true;
 }
 /** The second row of the main page: the way to the bounties. */
@@ -3995,11 +3996,13 @@ const CLIMB_FAR = 60, soloClimb = p => p.mode === 'climb' && !p.duel;
 /** What a climb earns is held against the best run that got far enough to earn, not against the best score: a run that died too early for coins uses none of them up.
  *  That score is kept here (player|song|levels -> score) and in the player's score file (got), so every device of theirs knows it. */
 let climbGot = stored('climbGot', {}); const gotKey = (id, levels) => me() + '|' + id + '|' + (levels || '');
+/** Is there anything to keep of a Speed Climb that ends here: a new best, or a better one among those that got far enough? */
+const climbNews = (p, far) => p.engine.score > ((p.song.best || {})[p.scoreKey] || { score: 0 }).score || far >= CLIMB_FAR && p.engine.score > (climbGot[gotKey(p.song.id, p.song.levelsHash)] || 0);
 function gotKeep(id, levels, score) { const k = gotKey(id, levels); if (!(score > (climbGot[k] || 0))) return; climbGot[k] = score; keep('climbGot', climbGot); }
 /** The life ran out: the run ends here. Nothing of it is kept: no score, no best, no entry in the log of games. */
 function runFailed() {
   const p = play, e = p.engine, far = Math.max(0, Math.min(99, Math.round(100 * e.resolved / Math.max(1, e.real))));
-  if (soloClimb(p)) { p.diedAt = far; p.short = far < CLIMB_FAR; try { if (prefs.buzz && navigator.vibrate) navigator.vibrate([80, 60, 160]); } catch (x) {} return finish(); }
+  if (soloClimb(p)) { p.diedAt = Math.max(1, far); p.short = far < CLIMB_FAR; try { if (prefs.buzz && navigator.vibrate) navigator.vibrate([80, 60, 160]); } catch (x) {} return finish(); }
   p.over = true; stopSound();
   // Written down as a failed run, apart from finished games: it adds to no score, no count of games and no other stat.
   logPlay({ song: p.song.id, title: p.song.title, artist: p.song.artist || '', key: p.scoreKey, levels: p.song.levelsHash || '', ms: p.totalMs, failed: true, far,
@@ -4038,11 +4041,14 @@ async function finish() {
   if (p.duel && p.duel.bot) { duelMine('done'); return; }      // practice: no score, no best, no game is kept
   ghostKeep(p);
   if (p.duel) { duelMine('done'); await record(p); return; }      // told first: while it is written down, the match could end and count this run once more
-  if (p.challenge && !p.short) { const c = p.challenge.c; p.chalTry = !chalWon(c); p.beatBoss = c.from === BOSS && !boss() && !chalWon(c) && e.score > c.score; chalTried(c, e.score); }
+  if (p.challenge && !p.short && !p.gone) { const c = p.challenge.c; p.chalTry = !chalWon(c); p.beatBoss = c.from === BOSS && !boss() && !chalWon(c) && e.score > c.score; chalTried(c, e.score); }
+  if (p.diedAt && !p.gone && !p.chalTry && autoGoal(p) && e.score <= autoGoal(p).score && autoReset(p) && e.perfect + e.great + e.good + e.wrongTaps > 0 && !climbNews(p, p.diedAt)) {      // nothing to show for it: again at once, as in the other modes
+    record(p); diag('run', 'auto reset, died at ' + e.score); setTimeout(diagTail, 60); shade('<h2 style="color:#ff6b6b">You died</h2><div class="dim">Starting over</div>', true); setTimeout(() => { if (play === p) replay(p, true); }, 700); return; }
   const beat = !!p.prize && e.score > p.prize.score, isBest = await record(p);
   if (p.challenge) p.challenge.beat = chalBackHtml(p);
+  const diedSay = p.gone ? 'Out of reach at ' + p.diedAt + '%' : 'You died at ' + p.diedAt + '%';
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
-  shade(`${p.ghost ? '<div class="ghostEnd" style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : p.diedAt ? `<h2 style="color:#ff6b6b">You died at ${p.diedAt}%</h2>` : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>${p.diedAt ? `<div class="dim">${p.ghost ? 'You died at ' + p.diedAt + '%. ' : ''}${p.short ? 'Your score counts. Get to ' + CLIMB_FAR + '% to earn coins' + (p.challenge ? ' and to beat a challenge' : '') + '.' : 'You got to at least ' + CLIMB_FAR + '%, so it counts as a full run.'}</div>` : ''}${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
+  shade(`${p.ghost ? '<div class="ghostEnd" style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : p.diedAt ? `<h2 style="color:#ff6b6b">${diedSay}</h2>` : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>${p.diedAt ? `<div class="dim">${p.ghost ? diedSay + '. ' : ''}${p.short ? 'Your score counts. Get to ' + CLIMB_FAR + '% to earn coins' + (p.challenge ? ' and to beat a challenge' : '') + '.' : 'You got to at least ' + CLIMB_FAR + '%, so it counts as a full run.'}</div>` : ''}${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${mostTag(p.song, p.scoreKey, e.score)}${isBest ? '<div class="gold">New best score</div>' : ''}
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>`}
@@ -5554,7 +5560,7 @@ function chalShow(c) {
 }
 /** Makes this button the Auto reset switch of a challenge. */
 function chalAuto(b, c) {
-  const draw = () => autoShow(true, b, /@climb/.test(c.key) ? 'Starts over when you die' : 'Starts over once the score is out of reach'); draw(); b.onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; draw(); };
+  const draw = () => autoShow(true, b, 'Starts over once the score is out of reach'); draw(); b.onclick = () => { localStorage.autoReset = autoReset() ? '0' : '1'; draw(); };
   if (window.ResizeObserver) new ResizeObserver(() => { if (b.isConnected) autoPaint(b); }).observe(b);
 }
 /** The last stop before the first run of a challenge: Auto reset, and Start. Only Start accepts it. */
