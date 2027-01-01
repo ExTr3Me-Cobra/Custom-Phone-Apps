@@ -250,7 +250,7 @@
   #shade .ghostEnd button { margin-top: 2px; margin-bottom: 2px; padding-top: 12px; padding-bottom: 12px; }
   .endTop { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 10px; }
   .endTop button { flex: 0 1 auto; width: auto; margin: 0; padding: 10px 14px; font-size: 15px; min-height: 46px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; background: #131c17; }
-  .endTop .hi { border: 1px solid #f5d547; color: #f5d547; } .endTop .ch { border: 1px solid #ff7a1f; color: #ff8a3c; }
+  .endTop .hi { border: 1px solid #f5d547; color: #f5d547; } .endTop .ch { margin-left: auto; border: 1px solid #ff7a1f; color: #ff8a3c; }
   .fold { display: flex; align-items: center; gap: 10px; width: 100%; margin: 14px 0 0; padding: 13px 14px; border: 1px solid #22332a; border-radius: 14px; background: #131c17; color: #d7e2dc; font-size: 16px; font-weight: 700; text-align: left; }
   .fold span { flex: 1; } .fold em { font-style: normal; font-weight: 600; font-size: 13px; color: #7f9488; } .fold em.some { color: #ff8a3c; }
   .fold svg { flex: none; transition: transform .2s; } .fold.open svg { transform: rotate(180deg); }
@@ -991,7 +991,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 336;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 337;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1222,10 +1222,10 @@ let cards = stored('cards', {});          // player -> their card: { name, proud
 const proudOf = card => (card && !(card.at >= WIPED_AT)) ? [] : [(card || {}).proud, (card || {}).proud2].filter(p => p && p.id && p.key);
 /** This player's Profile Highlights, up to two. One chosen before there could be two is the first. */
 const proudPicks = () => { const old = stored('proud', null); return (stored('prouds', null) || [old]).filter(p => p && p.id && p.key).slice(0, 2); };
-/** A highlight as it is chosen: with who was above that score already (over), so that only someone who passes it later has broken it. Chosen again, it keeps what it had. */
-const proudNew = (id, key, title, score) => { const had = proudPicks().find(p => p.id === id && p.key === key), over = had ? had.over : ((board[id] || {})[key] || []).filter(o => o.who !== me() && o.score > score).map(o => o.who); return { id, key, title, ...(over && over.length ? { over } : {}) }; };
-/** Who broke this highlight: the highest of those who passed [score] since it was chosen. Nobody, and it shines. */
-const brokeBy = (pick, who, score) => ((board[pick.id] || {})[pick.key] || []).filter(o => o.who !== who && o.score > score && !(pick.over || []).includes(o.who)).sort((a, b) => b.score - a.score)[0] || null;
+/** Only a score that holds 1st place can be chosen as a highlight. */
+const proudCan = (id, key, score) => score > 0 && proudPlace(id, key, me(), score) === 1;
+/** Who broke this highlight: whoever is highest above [score], which was 1st when it was chosen. Nobody, and it shines. */
+const brokeBy = (pick, who, score) => ((board[pick.id] || {})[pick.key] || []).filter(o => o.who !== who && o.score > score).sort((a, b) => b.score - a.score)[0] || null;
 const proudKeep = picks => { keep('prouds', picks); localStorage.proudAt = Math.max(Date.now(), (+localStorage.proudAt || 0) + 1); };
 let goneBy = stored('goneBy', {});        // player -> what their best scores on deleted songs come to: { n, songs, top: { score, k, title } }
 let gamesBy = stored('gamesBy', {});      // player -> finished games, as last read from the game logs
@@ -1345,7 +1345,7 @@ async function people(t, pack) {
       if ((card.at || 0) > at || (!at && !picks.length)) { picks = proudOf(card); if (picks.length || card.at) { keep('prouds', picks); if (card.at) localStorage.proudAt = card.at; } }
       else {
         const songs = await allSongs(), title = p => (songs.find(x => x.id === p.id) || p).title || (proudOf(card).find(q => q.id === p.id) || {}).title;
-        const want = picks.map(p => ({ id: p.id, key: p.key, title: title(p), ...(p.over ? { over: p.over } : {}) })).filter(p => p.title);
+        const want = picks.map(p => ({ id: p.id, key: p.key, title: title(p) })).filter(p => p.title);
         if ((want.length || at) && JSON.stringify(proudOf(card)) !== JSON.stringify(want)) {
           const next = { name: localStorage.who, proud: want[0] || null, ...(want[1] ? { proud2: want[1] } : {}), at };
           if (await putFile('people/' + me() + '.json', textBytes(JSON.stringify(next)), t['people/' + me() + '.json'])) by[me()] = next;
@@ -4097,17 +4097,18 @@ async function record(p, cut) {
   return isBest;
 }
 // ---- After a song on your own: the score as a Profile Highlight, and as a challenge for another player.
-const endTop = p => isAcc(p.song) || !(p.engine.score > 0) ? '' : `<div class="endTop"><button class="hi" id="endHi"><b aria-hidden="true">★</b>Profile Highlight</button><button class="ch" id="endCh">${ghostSvg(20, false).replace(/#7f9488/g, '#ff8a3c')}Challenge</button></div>`;
-function endTopOn(p) { if (!$('endHi')) return; $('endHi').onclick = () => highlightAsk(p); $('endCh').onclick = () => chalAsk(p); }
+const endTop = p => isAcc(p.song) || !(p.engine.score > 0) ? '' : `<div class="endTop">${proudCan(p.song.id, p.scoreKey, Math.max(p.engine.score, ((p.song.best || {})[p.scoreKey] || {}).score || 0)) ? '<button class="hi" id="endHi"><b aria-hidden="true">★</b>Profile Highlight</button>' : ''}<button class="ch" id="endCh">${ghostSvg(20, false).replace(/#7f9488/g, '#ff8a3c')}Challenge</button></div>`;
+function endTopOn(p) { if (!$('endCh')) return; if ($('endHi')) $('endHi').onclick = () => highlightAsk(p); $('endCh').onclick = () => chalAsk(p); }
 /** The two places for a Profile Highlight: the one that is tapped gets this song and difficulty. */
 async function highlightAsk(p) {
   const id = p.song.id, key = p.scoreKey, songs = await allSongs(), best = ((songs.find(x => x.id === id) || p.song).best || {})[key], picks = proudPicks(), box = $('askBox'), close = () => { box.classList.remove('on'); box.innerHTML = ''; box.onclick = null; };
   if (!best) return askBox('No score to show yet', 'This run did not leave a best score on this phone.', 'OK');
+  if (!proudCan(id, key, best.score)) return askBox('Not in 1st place', 'Only a score that holds 1st place can be a Profile Highlight.', 'OK');
   const row = i => { const k = picks[i], song = k && songs.find(x => x.id === k.id), had = song && (song.best || {})[k.key], here = k && k.id === id && k.key === key;
     return `<button class="slot" data-slot="${i}"><small>Highlight ${i + 1}${here ? ' · this one' : ''}</small>${k ? `${esc((song || k).title || 'Your pick')}<i>${esc(keyName(k.key))}${had ? ' · ' + had.score.toLocaleString() : ''}</i>` : 'Empty<i>Tap to use this one</i>'}</button>`; };
   box.innerHTML = `<div class="card"><h3>Profile Highlight</h3><div class="dim" style="margin-bottom:14px;line-height:1.4">Where should ${esc(p.song.title)} · ${esc(keyName(key))} go?${best.score > p.engine.score ? ' Your best on it is shown: ' + best.score.toLocaleString() + '.' : ''}</div>${row(0)}${row(1)}<button class="line" id="askNo" style="margin:2px 0 0">Cancel</button></div>`;
   box.classList.add('on'); $('askNo').onclick = close; box.onclick = ev => { if (ev.target === box) return close();
-    const b = ev.target.closest('[data-slot]'); if (!b) return; const i = +b.dataset.slot, one = proudNew(id, key, p.song.title, best.score), now = proudPicks(), at = now.findIndex(k => k.id === id && k.key === key);
+    const b = ev.target.closest('[data-slot]'); if (!b) return; const i = +b.dataset.slot, one = { id, key, title: p.song.title }, now = proudPicks(), at = now.findIndex(k => k.id === id && k.key === key);
     if (at >= 0 && at !== i && now[i]) now[at] = now[i];      // it had the other place: the two change places
     else if (at >= 0 && at !== i) now.splice(at, 1);
     now[Math.min(i, now.length)] = one; proudKeep(now); close(); sync();
@@ -5112,7 +5113,7 @@ async function listSongs() {
   if (!pending && !queue.length && pick === 'Favorites' && !songs.length) $('homeNote').textContent = 'No songs favorited. To favorite a song, hold your finger on it until a heart appears. Hold it again to take the heart off.';
   if (!pending && !queue.length && GENRES.includes(pick) && !songs.length && every.length) $('homeNote').textContent = 'No ' + shown(pick) + ' songs yet.';
   if (!pending && queueNotes.length) $('homeNote').textContent = queueNotes.join('\n');      // what went wrong with a queued song stays in view
-  if (proud) $('homeNote').textContent = songs.length ? '' : every.length ? 'None of your scores are in ' + shown(pick) + '.' : picking.other ? 'You have no other score to pick yet.' : 'Finish a song first, then come back to pick it.';
+  if (proud) $('homeNote').textContent = songs.length ? '' : every.length ? 'None of your scores are in ' + shown(pick) + '.' : !picking.chal && !picking.bounty ? 'Only scores that hold 1st place can go on your profile. You have no ' + (picking.other ? 'other ' : '') + 'one yet.' : picking.other ? 'You have no other score to pick yet.' : 'Finish a song first, then come back to pick it.';
   const rows = [], box = $('songs'), had = new Map(); for (const r of box.children) if (r.made) had.set(r.dataset.song, r);
   if (!proud) for (const p of [...(pending && !pending.key ? [pending] : []), ...queue]) {      // what is being added just now: one row each
     const row = document.createElement('div'); row.className = 'row proc';
@@ -5221,7 +5222,7 @@ async function findNow() {
     return terms.every(t => words.some(w => w.startsWith(t))) || (terms.length > 0 && artist.startsWith(terms.join(' '))); }).sort(byTitle);
   $('findList').innerHTML = '';
   for (const x of found) { const row = songRow(x, favs); row.classList.remove('fresh'); row.onclick = () => { backTo = 'find'; $('findIn').blur(); prefs.fast = false; songMode = null; showSheet(x); }; $('findList').appendChild(row); }
-  $('findNote').textContent = found.length ? '' : terms.length ? (picking && picking.proud ? 'None of your scores match.' : 'No songs found.') : 'No songs yet.';
+  $('findNote').textContent = found.length ? '' : terms.length ? (picking && picking.proud ? 'None of your 1st place scores match.' : 'No songs found.') : 'No songs yet.';
 }
 $('openFind').onclick = () => { show('find'); $('findIn').value = ''; findNow(); $('findIn').focus(); };
 $('findIn').oninput = findNow;
@@ -7619,15 +7620,14 @@ let brokeBusy = false;
 async function brokeTell() {
   const first = me(), el = $('askBox'), free = () => localStorage.who && me() === first && !picking && !play && !test && !busy && !el.classList.contains('on') && $('home').classList.contains('on'); if (brokeBusy || !signedIn() || !free()) return; brokeBusy = true;
   try {
-    const songs = await allSongs(), seen = stored('brokeSeen', {}), picks = proudPicks(); let next = null, moved = false;
+    const songs = await allSongs(), seen = stored('brokeSeen', {}), picks = proudPicks(); let next = null;
     for (const pick of picks) {
       const song = songs.find(x => x.id === pick.id), list = (board[pick.id] || {})[pick.key] || [], own = list.find(o => o.who === first), score = Math.max(song && (song.best || {})[pick.key] ? song.best[pick.key].score : 0, own ? own.score : 0), spot = first + '|' + pick.id + '|' + pick.key; if (!score) continue;
-      if (pick.over) { const still = pick.over.filter(w => !list.some(o => o.who === w && o.score <= score)); if (still.length < pick.over.length) { if (still.length) pick.over = still; else delete pick.over; moved = true; } }      // passed since: if they come back above, that breaks it
       const foe = brokeBy(pick, first, score), key = 'broke-' + pick.id + '-' + pick.key.replace(/[^A-Za-z0-9.]/g, '-') + '-' + score;
       if (!foe) { delete seen[spot]; continue; } if (seen[spot]) { if (seen[spot] !== key) { seen[spot] = key; toldKeep(key, first); } continue; }      // still the same break, their own score only got better
       if (!next) next = { foe, key, spot, score, title: song ? song.title : pick.title, pick };
     }
-    keep('brokeSeen', seen); if (moved) proudKeep(picks); if (!next) return;
+    keep('brokeSeen', seen); if (!next) return;
     const done = () => { keep('brokeSeen', { ...stored('brokeSeen', {}), [next.spot]: next.key }); toldKeep(next.key, first); }; let t; try { t = await tree(60000); } catch (e) { return; }
     if (toldBy(next.key, first) || t[toldAt(next.key, first)]) { done(); setTimeout(brokeTell, 50); return; } if (!free()) return;
     const { foe, score, title, pick } = next, row = (who, name, n, color) => `<div style="display:flex;align-items:center;gap:12px;padding:8px 0;text-align:left"><img src="${faceOf(who)}" alt="" style="width:44px;height:44px;border-color:${color};flex:none"><b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(name)}</b><b style="font-size:20px;color:${color};font-variant-numeric:tabular-nums">${n.toLocaleString()}</b></div>`;
@@ -7829,7 +7829,7 @@ const keyName = k => { if (isClimb(k)) return LABEL[k.split('@')[0]] + ' · Spee
 /** The Profile Highlights: up to two songs and difficulties this player picked, shown in Settings as shining badges. */
 let proudSlot = 0;
 async function showProud() {
-  const picks = proudPicks(), songs = await allSongs(); let html = picks.length ? '' : '<div class="dim">Pick up to two of your best scores to show off. They shine on your profile as your badges.</div>';
+  const picks = proudPicks(), songs = await allSongs(); let html = picks.length ? '' : '<div class="dim">Pick up to two scores that hold 1st place to show off. They shine on your profile as your badges.</div>';
   picks.forEach((pick, i) => {
     const song = songs.find(x => x.id === pick.id), best = song && (song.best || {})[pick.key], tiles = best && (((song.levels || {}).levels || {})[pick.key.split('@')[0]] || []).length;
     html += best ? proudBadge(pick, me(), +best.score, song.title, keyName(pick.key) + (best.accuracy ? ' · ' + best.accuracy + '%' : '') + (tiles ? ' · ' + tiles + ' tiles' : ''), i ? ' style="margin-top:14px"' : '')
@@ -7843,13 +7843,13 @@ $('proud').onclick = ev => { const b = ev.target.closest('button'); if (!b) retu
   if (b.dataset.drop != null) { proudKeep(proudPicks().filter((p, i) => i !== +b.dataset.drop)); showProud(); sync(); } else { proudSlot = +b.dataset.change; proudChoose(); } };
 // Picking one uses the main page, with only the songs this player has a score on.
 /** The scores of a song that can be picked just now: the best ones first by difficulty, without the one already chosen. */
-const proudKeys = x => { const o = picking && picking.other, runs = picking && picking.chal; return isAcc(x) || runs && bountiesOf(x).length ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && (!runs || chalHas(x.id, k)) && !(o && o.id === x.id && o.key === k) && !(picking && picking.bounty && (!PRIZE_KEY(k) || !bossLeads(x.id, k) || bountiesOf(x).some(b => b.key === k)))).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
+const proudKeys = x => { const o = picking && picking.other, runs = picking && picking.chal; return isAcc(x) || runs && bountiesOf(x).length ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && (runs ? chalHas(x.id, k) : picking && picking.bounty || proudCan(x.id, k, x.best[k].score)) && !(o && o.id === x.id && o.key === k) && !(picking && picking.bounty && (!PRIZE_KEY(k) || !bossLeads(x.id, k) || bountiesOf(x).some(b => b.key === k)))).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
 function proudChoose() { picking = { proud: true, slot: proudSlot, other: proudPicks()[1 - proudSlot] }; showHome(); }
 function proudSong(song) {
   const slot = picking.slot, cash = picking.bounty, keys = proudKeys(song); if (!keys.length) return; if (picking.chal) return pickFrom('Which run?', keys.map(k => [k, keyName(k) + ' · ' + song.best[k].score.toLocaleString()]), null, key => chalOld(song, key));
   pickFrom('Which score?', keys.map(k => [k, keyName(k) + ' · ' + song.best[k].score.toLocaleString()]), null, key => {
     if (cash) { $('openSettings').click(); $('bountySet').scrollIntoView({ block: 'center' }); bountyMake(song, key); return; }
-    const picks = proudPicks(); picks[Math.min(slot, picks.length)] = proudNew(song.id, key, song.title, song.best[key].score); proudKeep(picks); $('openSettings').click(); sync();
+    const picks = proudPicks(); picks[Math.min(slot, picks.length)] = { id: song.id, key, title: song.title }; proudKeep(picks); $('openSettings').click(); sync();
   });
 }
 // Settings shows whether the motion sensor can be read (the gold bar needs it), with a live meter to try a jerk on.
