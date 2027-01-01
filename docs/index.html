@@ -978,7 +978,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 333;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 334;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -4006,6 +4006,8 @@ function runFailed() {
 const chalEnd = p => chalShut(p.challenge.c) ? '' : '<button class="line" id="giveUp" style="color:#ff6b6b;flex:1;min-width:0">Give up</button>';
 /** Leaving is giving up, so there is no other way back until the challenge is over. */
 const chalHides = p => p.challenge && !chalShut(p.challenge.c) ? ' hidden' : '';
+/** After a run that beat someone's challenge: that run goes back to them as a challenge, with one tap and a question to be sure. */
+const chalBackHtml = p => { const c = p.challenge.c; return c.to === me() && !p.short && !isAcc(p.song) && p.engine.score > c.score && !bountiesOf(p.song).length ? `<button class="line" id="endBack" style="border-color:#ff7a1f;color:#ff8a3c;max-width:320px">Challenge ${esc(chalName(c))} back</button>` : ''; };
 function chalEndOn(p) { const b = $('giveUp'); if (b) b.onclick = async () => { if (await chalGiveUp(p.challenge.c) && play === p) quit(); }; }
 /** "Change difficulty" after a run: the song's own page, with its difficulties. */
 function otherOn(p) { if ($('other')) $('other').onclick = async () => { const song = (await allSongs()).find(x => x.id === p.song.id) || p.song; if (play !== p) return; p.over = true; stopSound(); play = null; if (p.from) showBounties(); else showSheet(song); }; }
@@ -4018,14 +4020,15 @@ async function finish() {
   if (p.duel) { duelMine('done'); await record(p); return; }      // told first: while it is written down, the match could end and count this run once more
   if (p.challenge && !p.short) { const c = p.challenge.c; p.chalTry = !chalWon(c); p.beatBoss = c.from === BOSS && !boss() && !chalWon(c) && e.score > c.score; chalTried(c, e.score); }
   const beat = !!p.prize && e.score > p.prize.score, isBest = await record(p);
+  if (p.challenge) p.challenge.beat = chalBackHtml(p);
   let stars = ''; for (let k = 1; k <= 5; k++) stars += k <= e.stars ? '<i>★</i>' : '★';
   shade(`${p.ghost ? '<div class="ghostEnd" style="margin:auto 0;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px">' : p.diedAt ? `<h2 style="color:#ff6b6b">You died at ${p.diedAt}%</h2>` : '<h2>Song complete</h2>'}<div class="dim">${esc(p.song.title)} · ${LABEL[p.diff]}${p.rate === 1 ? '' : ' · 1.5x'}${modeTag(p)}</div>${p.diedAt ? `<div class="dim">${p.ghost ? 'You died at ' + p.diedAt + '%. ' : ''}${p.short ? 'Your score counts. Get to ' + CLIMB_FAR + '% to earn coins' + (p.challenge ? ' and to beat a challenge' : '') + '.' : 'You got to at least ' + CLIMB_FAR + '%, so it counts as a full run.'}</div>` : ''}${p.ghost ? ghostResult(p, isBest) : `<div class="stars">${stars}</div>
     <div class="big">${e.score}</div>${mostTag(p.song, p.scoreKey, e.score)}${isBest ? '<div class="gold">New best score</div>' : ''}
     <div class="stats"><div><b>${e.accuracy}%</b>Accuracy</div><div><b>${e.maxCombo}</b>Streak</div><div><b>${e.missedTiles}</b>Missed</div><div><b>${e.wrongTaps}</b>Wrong taps</div></div>
     <div class="stats"><div><b>${e.perfect}</b>Perfect</div><div><b>${e.great}</b>Great</div><div><b>${e.good}</b>Good</div></div>`}
     <div class="dim" id="lean"></div><button class="line" id="fix" hidden></button>
-    ${p.challenge ? '<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">' + (chalWon(p.challenge.c) ? 'Play again' : 'Retry') + '</button>' + chalEnd(p) + '</div>' : '<button id="again">Play again</button>'}${p.challenge ? '' : (p.ghost ? '<div style="display:flex;gap:10px;width:100%;max-width:328px">' : '') + `<button class="line" id="other"${p.ghost ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.from ? 'All bounties' : 'Change difficulty'}</button>`}<button class="line" id="quit"${chalHides(p)}${p.ghost && !p.challenge ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>${p.ghost && !p.challenge ? '</div>' : ''}${p.ghost ? '</div>' : ''}${endTop(p)}`); $('shade').scrollTop = 0; endTopOn(p); if (beat) bountyBeaten(p);
-  if ($('again')) $('again').onclick = () => replay(p); chalEndOn(p);
+    ${p.challenge ? '<div style="display:flex;gap:10px;width:100%;max-width:320px"><button id="again" style="flex:1;min-width:0">' + (chalWon(p.challenge.c) ? 'Play again' : 'Retry') + '</button>' + (p.challenge.beat ? '<button class="line" id="quit" style="flex:1;min-width:0;padding-left:6px;padding-right:6px">Back to 1v1</button>' : chalEnd(p)) + '</div>' + p.challenge.beat : '<button id="again">Play again</button>'}${p.challenge ? '' : (p.ghost ? '<div style="display:flex;gap:10px;width:100%;max-width:328px">' : '') + `<button class="line" id="other"${p.ghost ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.from ? 'All bounties' : 'Change difficulty'}</button>`}${p.challenge && p.challenge.beat ? '' : `<button class="line" id="quit"${chalHides(p)}${p.ghost && !p.challenge ? ' style="flex:1;min-width:0;padding-left:6px;padding-right:6px"' : ''}>${p.challenge ? 'Back to 1v1' : p.from ? 'Back to bounty' : 'Back to songs'}</button>`}${p.ghost && !p.challenge ? '</div>' : ''}${p.ghost ? '</div>' : ''}${endTop(p)}`); $('shade').scrollTop = 0; endTopOn(p); if (beat) bountyBeaten(p);
+  if ($('again')) $('again').onclick = () => replay(p); chalEndOn(p); if ($('endBack')) $('endBack').onclick = () => chalAsk(p, p.challenge.c.from);
   otherOn(p);
   $('quit').onclick = quit;
   if (p.diedAt) { const wait = [...$('shade').querySelectorAll('button')]; for (const b of wait) b.disabled = true; setTimeout(() => { for (const b of wait) b.disabled = false; }, 1000); }      // the taps of a run that ended all at once press nothing
@@ -5460,11 +5463,11 @@ async function chalCount(t, side, who) {
 }
 /** Sending one: who gets it, then once more to be sure. */
 const chalFull = () => askBox('Your sent challenges are full', 'You have too many challenges waiting to be beaten. Take one back on the 1v1 screen, under Invites, then send this one.', 'OK'), chalFullNow = () => chals.filter(c => c.from === me() && !chalShut(c)).length >= DUEL_MOST;
-function chalAsk(p) {
+function chalAsk(p, only) {      // [only]: it goes to this player, without asking who (see chalBackHtml)
   if (!signedIn() || !localStorage.who) return askBox('Sign in first', 'Challenges go through the song library.', 'OK');
   if (!p.song.levelsHash || p.engine.run.length < 4) return askBox('Not yet', 'This song is not in the library yet, so other players do not have it. Try again after your next run.', 'OK');
-  const b = $('endCh'), was = b && b.innerHTML;
-  chalTo(p.song, p.scoreKey, () => ghostDoc(p), p.engine.score, p.sentTo = p.sentTo || new Set(), (state, to) => { if (!b) return; b.disabled = state === 'sending'; if (state === 'sending') b.textContent = 'Sending...'; else if (state === 'sent') { b.innerHTML = '✓ Sent to ' + esc(to.name); setTimeout(() => { if (b.isConnected) b.innerHTML = was; }, 3500); } else b.innerHTML = was; });
+  const top = $('endCh'), back = $('endBack'), b = only ? back : top, was = b && b.innerHTML, done = to => { const text = '✓ Sent to ' + esc(to.name); if (back && to.who === p.challenge.c.from) { back.disabled = true; back.innerHTML = text; } if (b === top && b) { b.innerHTML = text; setTimeout(() => { if (b.isConnected) b.innerHTML = was; }, 3500); } };
+  chalTo(p.song, p.scoreKey, () => ghostDoc(p), p.engine.score, p.sentTo = p.sentTo || new Set(), (state, to) => { if (!b) return; b.disabled = state === 'sending'; if (state === 'sending') b.textContent = 'Sending...'; else if (state === 'sent') done(to); else b.innerHTML = was; }, only);
 }
 /** Whether the run behind this player's best score on a song and difficulty was kept: only those can be sent later on. */
 const chalHas = (id, key) => { const path = ghostPath(id, me(), key); return !!ghostOut[path] || !treeWas || !!treeWas.files[path]; };
@@ -5483,12 +5486,12 @@ $('chalNew').onclick = () => {
   if (!signedIn() || !localStorage.who) return askBox('Sign in first', 'Challenges go through the song library.', 'OK');
   if (chalFullNow()) return chalFull(); picking = { proud: true, chal: true }; showHome();
 };
-/** Who gets it, then once more to be sure. [docOf]: gives the run as it is written; [sent]: who has it already; [tell]: hears 'sending', then 'sent' or ''. */
-function chalTo(song, key, docOf, score, sent, tell) {
+/** Who gets it, then once more to be sure. [docOf]: gives the run as it is written; [sent]: who has it already; [tell]: hears 'sending', then 'sent' or ''; [only]: the one player it is for. */
+function chalTo(song, key, docOf, score, sent, tell, only) {
   if (bountiesOf(song).length) return askBox('Not this song', 'There is a bounty on this song right now.', 'OK');
   if (chalFullNow()) return chalFull();
   const others = rankRows(0).filter(o => o.who !== me()); if (!others.length) return askBox('No one to challenge', 'There are no other players yet.', 'OK');
-  pickFrom('Challenge who?', others.map(o => [o.who, o.name + (sent.has(o.who) ? ' (sent)' : '')]), null, async who => {
+  const send = async who => {
     const to = others.find(o => o.who === who); if (!to || sent.has(who)) return;
     if (!(await askBox('Challenge ' + to.name + '?', to.name + ' gets your ' + score.toLocaleString() + ' on ' + song.title + ' · ' + keyName(key) + ' as a ghost to beat.', 'Send challenge', 'Cancel')) || sent.has(who)) return;
     sent.add(who); tell('sending', to); const back = () => { sent.delete(who); tell('', to); };
@@ -5505,7 +5508,8 @@ function chalTo(song, key, docOf, score, sent, tell) {
       if (!(await putFile(dir + '/challenge.json', textBytes(JSON.stringify({ fromName: myName, toName: to.name, song: song.id, title: song.title, key, levels: run.levels, score: run.score, at: Date.now() }))))) throw new Error('the library did not take it');
       tell('sent', to); duelsLook();
     } catch (e) { back(); askBox('The challenge was not sent', 'Something went wrong: ' + e.message + '.', 'OK'); }
-  });
+  };
+  if (only) return send(only); pickFrom('Challenge who?', others.map(o => [o.who, o.name + (sent.has(o.who) ? ' (sent)' : '')]), null, send);
 }
 /** One challenge, opened from the list or its popup. */
 function chalShow(c) {
