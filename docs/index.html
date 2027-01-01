@@ -352,8 +352,11 @@
   /* Three places of the same size: the bounties, the wallet (empty without a balance) and the coins. */
   #homeBar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; gap: 8px; margin: 8px 0 12px; } #homeBar > * { width: 100% !important; height: 38px !important; min-height: 0 !important; margin: 0 !important; box-sizing: border-box; justify-content: center; padding-left: 6px !important; padding-right: 6px !important; white-space: nowrap; } #openBounty { grid-column: 1; } #walletN { grid-column: 2; } #tokenN { grid-column: 3; } #home.picking #homeBar { display: none !important; }
   #openBounty { width: auto; flex: none; height: 38px; margin: 0; padding: 0 16px 0 11px; border-radius: 12px; gap: 7px; font-size: 16px; font-weight: 900; color: #fff; text-shadow: 0 1px 3px #04250f; } #openBounty svg { flex: none; } #openBounty:active { transform: scale(.95); }
-  #tokenN, #bountiesTok { display: inline-flex; align-items: center; gap: 7px; height: 38px; box-sizing: border-box; padding: 0 14px 0 9px; border-radius: 12px; border: 1.5px solid #d9a520; background: #2a1f06; color: #ffe08a; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; } #tokenN { margin-left: auto; }
+  #tokenN, #bountiesTok, #storeTok { display: inline-flex; align-items: center; gap: 7px; height: 38px; box-sizing: border-box; padding: 0 14px 0 9px; border-radius: 12px; border: 1.5px solid #d9a520; background: #2a1f06; color: #ffe08a; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; } #tokenN { margin-left: auto; }
   #tokenPop, #breakShow { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; } #tokenPop { pointer-events: auto; touch-action: none; } #tokenPop canvas, #breakShow canvas { display: block; width: 100%; height: 100%; } #tokenPop span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #openStore { grid-column: 2; display: inline-flex; align-items: center; gap: 7px; border-radius: 12px; border: 1.5px solid #8b5cf6; background: #1e1338; color: #d9c8ff; font-size: 16px; font-weight: 800; }
+  #storeShow, .stItem canvas { position: static; inset: auto; } #storeTop, #storeBody { flex: none; } #storeTop { position: sticky; top: 0; z-index: 2; background: #0a0f0c; padding: 4px 0 10px; } #storeShow { display: block; width: 100%; height: 230px; border-radius: 14px; } #storeBar { display: flex; align-items: center; gap: 10px; margin-top: 10px; } #storeName { flex: 1; min-width: 0; font-size: 15px; } #storeGo { flex: none; width: auto; margin: 0; padding: 0 18px; height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 16px; } #storeGo:disabled { background: #1b2a22; color: #8fb3a0; opacity: 1; }
+  #storeBody h3 { margin: 16px 0 8px; } .stGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .stItem { width: auto; margin: 0; padding: 6px 6px 8px; display: flex; flex-direction: column; align-items: stretch; gap: 5px; border-radius: 12px; border: 2px solid #2c4034; background: #131c17; color: #e8f5ec; text-align: center; } .stItem canvas { display: block; width: 100%; height: 62px; border-radius: 8px; } .stItem b { font-size: 13px; line-height: 1.2; } .stItem i { display: flex; align-items: center; justify-content: center; gap: 4px; height: 16px; font-size: 13px; font-weight: 700; font-style: normal; color: #9fb8aa; } .stItem.using i { color: #2ee66b; } .stItem.sel { border-color: #2ee66b; }
   .bUnder { display: flex; gap: 8px; margin: 8px 0 20px; } .bUnder button { flex: 1; min-width: 0; margin: 0; padding-left: 6px; padding-right: 6px; gap: 7px; font-size: 13.5px; white-space: nowrap; } .unlock { padding: 9px 10px; min-height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px; background: #3a2b08; color: #ffe08a; border: 1.5px solid #d9a520; }
   /* A bounty that is still locked: two chains across it and a padlock where they meet. */
   .bCard.locked { min-height: 98px; animation: none; cursor: default; } .bCard.locked > :not(.chains):not(canvas) { opacity: .5; } .chains { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; filter: drop-shadow(0 3px 3px rgba(0,0,0,.6)); }
@@ -467,7 +470,7 @@
 
 <div id="home" class="screen on">
   <div class="top" style="gap:8px"><!-- The logo is kept but switched off for now: take out display:none to bring it back. --><h1 style="display:none;flex:1 1 90px;min-width:90px;margin:0;line-height:0"><img src="logo.png" alt="Cobra Keys" draggable="false" style="width:100%;max-width:250px;height:auto;display:block"></h1><button id="plus" title="Add a song" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:50%;font-size:24px;line-height:1">+</button><label id="genreBtn" style="position:relative;flex:none;display:flex;align-items:center;height:34px;box-sizing:border-box;margin:0;border:1px solid #2c4034;background:#131c17;color:#2ee66b;border-radius:10px;padding:8px 7px;font-weight:600;font-size:12px;line-height:1">Sort<select id="genre" title="Genre" style="display:none"></select></label><button id="openFind" title="Search" style="flex:none;width:34px;height:34px;margin:0;padding:0;justify-content:center;border:1px solid #2c4034;background:#131c17;color:#7f9488;border-radius:10px;font-weight:500;font-size:13px;text-align:left;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap"><svg viewBox="0 0 20 20" width="15" height="15" style="flex:none"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="#2ee66b" stroke-width="2"/><path d="M13 13l5 5" stroke="#2ee66b" stroke-width="2" stroke-linecap="round"/></svg></button><button id="openDuel" title="1v1"><svg class="fire" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true"><defs><linearGradient id="fl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3b1f"/><stop offset=".6" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ffd23c"/></linearGradient></defs><path class="f1" d="M25 1c1 8 14 14 14 28 0 9-7 17-15 17S9 38 9 29c0-6 3-11 6-14 0 4 1 7 3 8 0-9 4-15 7-22z" fill="url(#fl)"/><path class="f2" d="M24 20c1 5 7 8 7 15 0 5-3 9-7 9s-7-4-7-9c0-6 5-9 7-15z" fill="#ffe27a"/><path class="f3" d="M12 12c1 3 3 4 3 7s-2 4-3 4-3-1-3-4 2-4 3-7z M37 9c1 2 2 3 2 5s-1 3-2 3-2-1-2-3 1-3 2-5z" fill="#ff8a1f"/></svg><svg class="sw" viewBox="0 0 24 24" width="24" height="24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="sd" d="M2.4 2.4L3.1 5.7 13.6 16.2 16.2 13.6 5.7 3.1z" stroke-width="3.2"/><path class="sd" d="M18.3 12.3L12.3 18.3M16.3 16.3L20.4 20.4" stroke-width="5"/><path class="sb" d="M2.4 2.4L3.1 5.7 13.6 16.2 16.2 13.6 5.7 3.1z"/><path class="sh" d="M18.3 12.3L12.3 18.3M16.3 16.3L20.4 20.4" stroke-width="2.4"/><path class="sd" d="M21.6 2.4L20.9 5.7 10.4 16.2 7.8 13.6 18.3 3.1z" stroke-width="3.2"/><path class="sd" d="M5.7 12.3L11.7 18.3M7.7 16.3L3.6 20.4" stroke-width="5"/><path class="sb" d="M21.6 2.4L20.9 5.7 10.4 16.2 7.8 13.6 18.3 3.1z"/><path class="sh" d="M5.7 12.3L11.7 18.3M7.7 16.3L3.6 20.4" stroke-width="2.4"/></svg><span id="duelBadge"></span></button><button id="openRanks" title="Leaderboards" style="width:34px;height:34px;flex:none;margin:0;padding:0;border-radius:10px;border:1px solid #6b5410;background:#1d1806;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 48 48" width="22" height="22"><path d="M15 9h18v9a9 9 0 0 1-18 0z" fill="#f5d547"/><path d="M15 11h-5v3a6 6 0 0 0 6 6M33 11h5v3a6 6 0 0 1-6 6" fill="none" stroke="#f5d547" stroke-width="2.5"/><path d="M21 27h6v6h-6z M16 34h16v4H16z" fill="#f5d547"/></svg></button><button class="plain" id="openSettings" style="display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 auto;padding:8px 0 8px 4px"><span id="meName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><span class="who" style="width:34px;height:34px;flex:none"><img id="meFace" alt=""></span></button></div>
-  <div id="homeBar" style="display:none"><button id="openBounty" class="bCard"></button><button id="walletN" style="display:none" aria-label="Your wallet"></button><div id="tokenN" title="Your Cobra Coins"></div></div>
+  <div id="homeBar" style="display:none"><button id="openBounty" class="bCard"></button><button id="walletN" style="display:none" aria-label="Your wallet"></button><button id="openStore" style="display:none"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.500V20h16V9.500M2.500 9.500 5 4h14l2.500 5.500a3.200 3.200 0 0 1-6.300 0 3.200 3.200 0 0 1-6.400 0 3.200 3.200 0 0 1-6.300 0M9.500 20v-5.500h5V20"/></svg><span>Store</span></button><div id="tokenN" title="Your Cobra Coins"></div></div>
   <div id="pickBar"><b id="pickSay"></b><button class="line" id="pickStop">Cancel</button></div>
   <div class="dim" id="homeNote"></div>
   <div id="songs"></div>
@@ -569,6 +572,14 @@
   <h1>Bounty</h1>
   <button id="payHead" aria-expanded="false"><span>How you get paid</span><em id="payN"></em><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div id="payMenu"></div>
   <div id="bountiesBody"></div>
+</div>
+
+<div id="store" class="screen">
+  <div class="top"><button class="plain" id="storeBack">Back</button><div id="storeTok" title="Your Cobra Coins"></div></div>
+  <h1>Store</h1>
+  <div class="dim" style="margin:-4px 0 10px;line-height:1.4">An experiment: only you can see this. Looks change nothing about scoring.</div>
+  <div id="storeTop"><canvas id="storeShow"></canvas><div id="storeBar"><b id="storeName"></b><button id="storeGo"></button></div></div>
+  <div id="storeBody"></div>
 </div>
 
 <div id="bounty" class="screen">
@@ -966,7 +977,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 330;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 331;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2707,6 +2718,128 @@ async function bountyUnlock(b, card) {
   unlocking = false; if (sorry) { bountyDraw(); return askBox('Not unlocked', sorry, 'OK'); }
   diag('tokens', 'unlocked ' + b.id); bountyBar(); card = [...document.querySelectorAll('#bountiesBody .bCard.locked')].find(c => c.dataset.id === b.id); if (!card || !$('bounties').classList.contains('on')) return bountyDraw(); for (const u of document.querySelectorAll('#bountiesBody .unlock')) u.disabled = true; card.scrollIntoView({ block: 'nearest' }); chainBreak(card, bountyDraw);
 }
+// ---- The store: looks for the game, for Cobra Coins. An experiment that only Cobra sees for now (storeOn). What is bought is a small file like the one that unlocks a bounty,
+// tokens/<player>/open-shop<look>-<price>.json, so it is counted everywhere the same way; what is worn is kept on the phone. Looks change nothing about the game itself: what
+// tells the player something (gold, the multiplier, holds being held, misses, slides, the dots) keeps its own colours.
+const STORE_KINDS = [['tile', 'Tiles'], ['hit', 'Perfect hits'], ['back', 'Backgrounds']], STORE = [
+  { id: 'candy', kind: 'tile', name: 'Candy', price: 10, deep: '#a82e6c' }, { id: 'ice', kind: 'tile', name: 'Ice', price: 20, deep: '#2b7fa8' }, { id: 'magma', kind: 'tile', name: 'Magma', price: 30, deep: '#8a2a0c' },
+  { id: 'scales', kind: 'tile', name: 'Cobra Scales', price: 40, deep: '#0d6b35' }, { id: 'galaxy', kind: 'tile', name: 'Galaxy', price: 60, deep: '#4a2c94' },
+  { id: 'venom', kind: 'hit', name: 'Venom', price: 15 }, { id: 'bolt', kind: 'hit', name: 'Lightning', price: 25 }, { id: 'coins', kind: 'hit', name: 'Coin Pop', price: 35 }, { id: 'strike', kind: 'hit', name: 'Cobra Strike', price: 60 },
+  { id: 'stars', kind: 'back', name: 'Starfield', price: 20 }, { id: 'den', kind: 'back', name: 'Snake Den', price: 25 }, { id: 'grid', kind: 'back', name: 'Neon Grid', price: 40 }];
+const storeOn = () => boss() && signedIn() && bountiesOn();
+let wear = stored('wear', {}), storeTry = {}, storeAt = 'tile', storeBusy = false;
+const storeOwn = o => !o || tokenBook.who === me() && tokenBook.open.includes('shop' + o.id), lookOf = (kind, id) => STORE.find(o => o.kind === kind && o.id === id) || null;
+/** What is worn while playing: { tile, hit, back }, each a look or null. */
+const wearNow = () => { const w = {}; for (const [kind] of STORE_KINDS) { const o = storeOn() ? lookOf(kind, wear[kind]) : null; w[kind] = o && storeOwn(o) ? o : null; } return w; };
+const dice = n => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
+const artKept = new Map();
+/** A picture that is worked out once: [paint] draws it on a sheet of w by h. */
+function lookPic(name, w, h, paint, fine = Math.min(3, devicePixelRatio || 1)) {
+  const at = name + '|' + w + '|' + h + '|' + fine; let c = artKept.get(at); if (c) return c;
+  if (artKept.size > 40) artKept.clear(); c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * fine)); c.height = Math.max(1, Math.round(h * fine)); const x = c.getContext('2d'); x.scale(c.width / w, c.height / h); paint(x, w, h); artKept.set(at, c); return c;
+}
+const scaleRows = (x, w, h, r, one) => { for (let row = Math.ceil(h / (r * 0.8)) + 1; row >= -1; row--) for (let k = -1; k * r * 2 < w + r * 2; k++) one(k * r * 2 + (row % 2 ? r : 0), row * r * 0.8, row * 31 + k); };
+const TILE_ART = {
+  candy(x, w, h) { x.fillStyle = '#ff5fa8'; x.fillRect(0, 0, w, h); x.fillStyle = '#ffd9ea'; for (let k = -h; k < w + h; k += 22) { x.beginPath(); x.moveTo(k, h); x.lineTo(k + h, 0); x.lineTo(k + h + 9, 0); x.lineTo(k + 9, h); x.fill(); } },
+  ice(x, w, h) { const f = x.createLinearGradient(0, 0, w, h); f.addColorStop(0, '#d8f6ff'); f.addColorStop(0.5, '#6fcdf2'); f.addColorStop(1, '#2f9fd6'); x.fillStyle = f; x.fillRect(0, 0, w, h);
+    for (let k = 0; k < 7; k++) { const a = dice(k) * w, b = dice(k + 20) * h; x.fillStyle = `rgba(255,255,255,${0.1 + 0.16 * dice(k + 40)})`; x.beginPath(); x.moveTo(a, b); x.lineTo(dice(k + 60) * w, dice(k + 80) * h); x.lineTo(dice(k + 100) * w, dice(k + 120) * h); x.fill(); } },
+  magma(x, w, h) { x.fillStyle = '#33120b'; x.fillRect(0, 0, w, h); for (const [wide, col] of [[8, 'rgba(255,70,0,.35)'], [4, '#ff5a12'], [1.6, '#ffe08a']]) { x.lineWidth = wide; x.strokeStyle = col; x.lineJoin = 'round';
+      for (let k = 0; k < 6; k++) { let a = dice(k + 3) * w, b = k % 2 ? 0 : h; x.beginPath(); x.moveTo(a, b); for (let j = 1; j < 5; j++) { a += (dice(k * 9 + j) - 0.5) * w * 0.6; b += (k % 2 ? 1 : -1) * h * 0.3; x.lineTo(a, b); } x.stroke(); } } },
+  scales(x, w, h) { x.fillStyle = '#0b5a2c'; x.fillRect(0, 0, w, h); const r = Math.max(7, w / 9); scaleRows(x, w, h, r, (a, b, n) => { x.beginPath(); x.arc(a, b, r, 0, 7); x.fillStyle = ['#16a34a', '#1fbd59', '#12904a'][((n % 3) + 3) % 3]; x.fill(); x.lineWidth = 1.4; x.strokeStyle = '#d9b23a'; x.stroke(); }); },
+  galaxy(x, w, h) { x.fillStyle = '#2a1763'; x.fillRect(0, 0, w, h); for (const [a, b, r, col] of [[0.2, 0.3, 0.55, '#8b3fe0'], [0.8, 0.7, 0.6, '#2f6df0'], [0.6, 0.15, 0.35, '#e04bb8']]) { const f = x.createRadialGradient(a * w, b * h, 0, a * w, b * h, r * w); f.addColorStop(0, col); f.addColorStop(1, col + '00'); x.fillStyle = f; x.fillRect(0, 0, w, h); }
+    x.fillStyle = '#fff'; for (let k = 0; k < 26; k++) { x.globalAlpha = 0.4 + 0.6 * dice(k + 9); x.beginPath(); x.arc(dice(k) * w, dice(k + 50) * h, 0.5 + dice(k + 70) * 1.1, 0, 7); x.fill(); } x.globalAlpha = 1; } };
+/** One tile in a bought look, on g. Its size is rounded, so a board that changes its width does not make a new picture each time. */
+function tileArt(id, left, top, w, h, r) {
+  const a = Math.max(8, Math.round(w / 4) * 4), b = Math.max(8, Math.round(h / 4) * 4);
+  g.drawImage(lookPic('tile-' + id, a, b, (x, w, h) => { x.beginPath(); x.roundRect(0, 0, w, h, Math.min(r, h / 2)); x.clip(); TILE_ART[id](x, w, h); x.lineWidth = 3; x.strokeStyle = 'rgba(255,255,255,.35)'; x.beginPath(); x.roundRect(0, 0, w, h, Math.min(r, h / 2)); x.stroke(); }), left, top, w, h);
+}
+const cobraPath = new Path2D(COBRA_ART);
+/** A Perfect in a bought look, on g: [q] goes from 0 to 1, [cx, y] is where it was hit, [s] the size of a tile. */
+function hitArt(id, q, cx, y, s, seed) {
+  const out = 1 - (1 - q) * (1 - q), gone = 1 - q;
+  if (id === 'venom') {
+    g.fillStyle = `rgba(190,255,90,${0.8 * gone})`; circle(cx, y, s * (0.34 + 0.2 * out)); g.strokeStyle = `rgba(70,230,60,${gone})`; g.lineWidth = 6 * gone + 1; circle(cx, y, s * (0.35 + 0.75 * out), true);
+    for (let k = 0; k < fewer(13, 6); k++) { const a = -Math.PI * (0.08 + 0.84 * dice(seed + k)), v = s * (1 + 1.3 * dice(seed + k + 30)); g.fillStyle = k % 3 ? `rgba(80,240,70,${gone})` : `rgba(215,255,120,${gone})`; circle(cx + Math.cos(a) * v * out, y + Math.sin(a) * v * out + s * 1.5 * q * q, s * (0.06 + 0.07 * dice(seed + k + 60)) * (1 - 0.5 * q)); }
+  } else if (id === 'bolt') {
+    g.fillStyle = `rgba(230,245,255,${0.9 * gone})`; circle(cx, y, s * 0.3 * (1 - q * 0.5)); g.lineJoin = 'round';
+    for (let b = 0; b < 3; b++) { const turn = Math.floor(q * 5), tall = s * (b ? 1.5 : 3.2), lean = b ? (b === 1 ? -1 : 1) * s * 1.1 : 0; g.beginPath(); g.moveTo(cx, y); for (let j = 1; j <= 6; j++) g.lineTo(cx + lean * j / 6 + (j === 6 ? 0 : (dice(seed + b * 17 + j + turn * 5) - 0.5) * s * 0.55), y - tall * j / 6);
+      g.strokeStyle = `rgba(90,170,255,${0.45 * gone})`; g.lineWidth = b ? 7 : 11; g.stroke(); g.strokeStyle = `rgba(240,250,255,${gone})`; g.lineWidth = b ? 1.8 : 3; g.stroke(); }
+    g.strokeStyle = `rgba(140,205,255,${gone})`; g.lineWidth = 4 * gone + 1; circle(cx, y, s * (0.35 + 0.9 * out), true);
+  } else if (id === 'coins') {
+    g.strokeStyle = GOLD(gone); g.lineWidth = 5 * gone + 1; circle(cx, y, s * (0.4 + 0.8 * out), true);
+    for (let k = 0; k < fewer(8, 4); k++) { const a = -Math.PI * (0.14 + 0.72 * (k + dice(seed + k)) / 8), v = s * (1.3 + 1.1 * dice(seed + k + 30)), r = s * 0.17, turn = Math.abs(Math.cos(q * 9 + k)); g.globalAlpha = Math.min(1, gone * 1.8); const a1 = cx + Math.cos(a) * v * out, b1 = y + Math.sin(a) * v * out + s * 1.3 * q * q;
+      g.fillStyle = '#8a5a00'; g.beginPath(); g.ellipse(a1, b1, r * (0.25 + 0.75 * turn), r, 0, 0, 7); g.fill(); g.fillStyle = '#ffd23c'; g.beginPath(); g.ellipse(a1, b1, r * (0.15 + 0.68 * turn), r * 0.82, 0, 0, 7); g.fill(); g.fillStyle = '#fff3b8'; g.beginPath(); g.ellipse(a1 - r * 0.2 * turn, b1 - r * 0.25, r * 0.2 * turn, r * 0.25, 0, 0, 7); g.fill(); }
+    g.globalAlpha = 1;
+  } else {
+    const size = s * (1.1 + 1.1 * out) / 100; g.strokeStyle = `rgba(60,235,110,${gone})`; g.lineWidth = 5 * gone + 1; circle(cx, y, s * (0.4 + 0.95 * out), true);
+    g.save(); g.translate(cx, y - s * 0.55 * out); g.scale(size, size); g.translate(-50, -50); g.globalAlpha = Math.min(1, gone * 1.6); g.lineWidth = 7; g.lineJoin = 'round'; g.strokeStyle = '#04250f'; g.stroke(cobraPath); g.fillStyle = q < 0.25 ? '#fffbe0' : '#ffd23c'; g.fill(cobraPath, 'evenodd'); g.restore(); g.globalAlpha = 1;
+  }
+}
+/** The board behind the tiles in a bought look, on g. Kept dark, so the tiles stand out as they always do. */
+function backArt(id, w, h, clock) {
+  if (id === 'stars') {
+    g.drawImage(lookPic('stars', w, h, (x, w, h) => { x.fillStyle = '#04060f'; x.fillRect(0, 0, w, h); for (const [a, b, col] of [[0.25, 0.3, '#2b1c66'], [0.8, 0.7, '#123a66']]) { const f = x.createRadialGradient(a * w, b * h, 0, a * w, b * h, w * 0.8); f.addColorStop(0, col); f.addColorStop(1, col + '00'); x.fillStyle = f; x.fillRect(0, 0, w, h); }
+      x.fillStyle = '#dfe8ff'; for (let k = 0; k < 70; k++) { x.globalAlpha = 0.25 + 0.45 * dice(k); x.beginPath(); x.arc(dice(k + 31) * w, dice(k + 257) * h, 0.7, 0, 7); x.fill(); } }, 1.5), 0, 0, w, h);
+    for (let far = 1; far < 3; far++) { g.fillStyle = far === 1 ? 'rgba(223,232,255,.45)' : 'rgba(240,245,255,.7)'; g.beginPath(); for (let k = 0, all = far === 1 ? fewer(30, 12) : fewer(12, 5); k < all; k++) { const a = dice(k + far * 31) * w, b = (dice(k + far * 157) * h + clock * 0.02 * far * far) % h, r = 0.6 + far * 0.5; g.moveTo(a + r, b); g.arc(a, b, r, 0, 7); } g.fill(); }      // the nearer ones drift by
+  } else if (id === 'den') {
+    const r = w / 11, tall = Math.ceil(h / (r * 1.6)) * r * 1.6, c = lookPic('den', w, tall, (x, w, h) => { x.fillStyle = '#04110a'; x.fillRect(0, 0, w, h); for (let row = Math.round(h / (r * 0.8)) + 1; row >= -1; row--) for (let k = -1; k < 7; k++) { x.beginPath(); x.arc(k * r * 2 + (row % 2 ? r : 0), row * r * 0.8, r, 0, 7); x.fillStyle = (((row % 6) + 6) % 6 + k) % 3 ? '#07200f' : '#0b2c17'; x.fill(); x.lineWidth = 1.2; x.strokeStyle = '#12512a'; x.stroke(); } }, 1.5);
+    const y = clock * 0.012 % tall; g.drawImage(c, 0, y, w, tall); g.drawImage(c, 0, y - tall, w, tall);
+    const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, 'rgba(0,0,0,0)'); f.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = f; g.fillRect(0, 0, w, h);
+  } else {
+    const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, '#1c0638'); f.addColorStop(0.5, '#12042a'); f.addColorStop(1, '#07010f'); g.fillStyle = f; g.fillRect(0, 0, w, h);
+    const top = h * 0.16, glow = g.createLinearGradient(0, 0, 0, top * 2); glow.addColorStop(0, 'rgba(255,60,170,0)'); glow.addColorStop(0.5, 'rgba(255,60,170,.28)'); glow.addColorStop(1, 'rgba(255,60,170,0)'); g.fillStyle = glow; g.fillRect(0, 0, w, top * 2);
+    g.strokeStyle = 'rgba(190,60,255,.26)'; g.lineWidth = 1.2; g.beginPath(); for (let k = -9; k <= 9; k++) { g.moveTo(w / 2 + k * w * 0.06, top); g.lineTo(w / 2 + k * w * 0.34, h); } for (let k = 0; k < 11; k++) { const z = (k + clock * 0.0011 % 1) / 11, y = top + (h - top) * z * z; g.moveTo(0, y); g.lineTo(w, y); } g.stroke();
+    g.fillStyle = 'rgba(255,110,200,.5)'; g.fillRect(0, top - 1, w, 2);
+  }
+}
+/** The small board at the top of the store: tiles fall to the line and are hit, in the looks that are being tried on. */
+function storePaint(c, look, clock) {
+  const w = c.clientWidth, h = c.clientHeight; if (!w || !h) return; const k = Math.min(3, devicePixelRatio || 1); if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
+  const was = g; g = c.getContext('2d');
+  try { g.setTransform(k, 0, 0, k, 0, 0); g.globalAlpha = 1; const lane = w / 4, th = 42, hitY = h - 54, speed = 0.15, GAP = 520, LOOP = 8;
+    if (look.back) backArt(look.back.id, w, h, clock); else { const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, hsv(200, 0.6, 0.2)); f.addColorStop(1, hsv(200, 0.65, 0.05)); g.fillStyle = f; g.fillRect(0, 0, w, h); }
+    g.fillStyle = 'rgba(0,0,0,.14)'; for (const l of [1, 3]) g.fillRect(l * lane, 0, lane, h); g.fillStyle = 'rgba(255,255,255,.19)'; for (const l of [1, 2, 3]) g.fillRect(l * lane - 0.5, 0, 1, h); g.fillStyle = hsv(145, 0.78, 0.92, 0.55); g.fillRect(0, hitY - 2, w, 4);
+    const first = Math.floor(clock / GAP) - 1; for (let n = first; n < first + 9; n++) { const l = [0, 2, 1, 3, 2, 0, 3, 1][((n % LOOP) + LOOP) % LOOP], age = clock - n * GAP, left = l * lane + 4, y = hitY + age * speed, wide = lane - 8; if (age >= 0) continue; if (y < -th) break;
+      if (look.tile) tileArt(look.tile.id, left, y - th / 2, wide, th, 10); else { g.fillStyle = hsv(145, 0.78, 0.92); rr(left, y - th / 2, wide, th, 10); } g.fillStyle = WHITE(0.22); rr(left + 5, y - th / 2 + 5, wide - 10, 4, 2); hitStripe(left, y, wide, th); g.fillStyle = 'rgba(6,20,12,.55)'; circle(left + wide / 2, y, th * 0.3); g.fillStyle = WHITE(0.95); circle(left + wide / 2, y, th * 0.16); }
+    const age = clock - Math.floor(clock / GAP) * GAP, n = Math.floor(clock / GAP), l = [0, 2, 1, 3, 2, 0, 3, 1][((n % LOOP) + LOOP) % LOOP]; if (age < 430) { const q = age / 430, cx = (l + 0.5) * lane; if (look.hit) hitArt(look.hit.id, q, cx, hitY, 62, n % 1000); else hitPlain(q, cx, hitY, 62, l * lane, lane, h); }
+  } finally { g = was; }
+}
+function storeThumb(c, kind, o) {
+  const w = c.clientWidth, h = c.clientHeight, k = Math.min(3, devicePixelRatio || 1), was = g; if (!w || !h) return; c.width = Math.round(w * k); c.height = Math.round(h * k); g = c.getContext('2d');
+  try { g.scale(k, k); g.fillStyle = '#0b1611'; g.fillRect(0, 0, w, h);
+    if (kind === 'back') { if (o) backArt(o.id, w, h, 900); else { const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, hsv(200, 0.6, 0.3)); f.addColorStop(1, hsv(200, 0.65, 0.07)); g.fillStyle = f; g.fillRect(0, 0, w, h); } }
+    else if (kind === 'tile') { const a = w * 0.12, b = h * 0.2; if (o) tileArt(o.id, a, b, w - 2 * a, h - 2 * b, 9); else { g.fillStyle = hsv(145, 0.78, 0.92); rr(a, b, w - 2 * a, h - 2 * b, 9); } }
+    else if (o) hitArt(o.id, 0.34, w / 2, h * 0.64, h * 0.42, 7); else hitPlain(0.34, w / 2, h * 0.55, h * 0.4, 0, 0, 0);
+  } finally { g = was; }
+}
+const storeLook = () => { const w = {}; for (const [kind] of STORE_KINDS) w[kind] = lookOf(kind, kind in storeTry ? storeTry[kind] : wear[kind]); return w; };
+function showStore() { if (!storeOn()) return; storeTry = {}; storeAt = 'tile'; show('store'); $('store').scrollTop = 0; storeDraw(); storeRun(); }
+function storeRun() { if (storeRun.on) return; storeRun.on = true; const step = () => { if (!$('store').classList.contains('on')) { storeRun.on = false; artKept.clear(); return; } if (!document.hidden) storePaint($('storeShow'), storeLook(), performance.now()); requestAnimationFrame(step); }; requestAnimationFrame(step); }
+function storeDraw() {
+  bountyBar(); const look = storeLook(), now = wearNow();
+  if (!$('storeBody').firstChild) { $('storeBody').innerHTML = STORE_KINDS.map(([kind, name]) => `<h3>${name}</h3><div class="stGrid">` + [null, ...STORE.filter(o => o.kind === kind)].map(o => `<button class="stItem" data-kind="${kind}" data-id="${o ? o.id : ''}"><canvas></canvas><b>${o ? o.name : 'Classic'}</b><i></i></button>`).join('') + '</div>').join('');
+    for (const b of $('storeBody').querySelectorAll('.stItem')) { b.onclick = () => { storeAt = b.dataset.kind; storeTry[storeAt] = b.dataset.id; storeDraw(); }; storeThumb(b.querySelector('canvas'), b.dataset.kind, lookOf(b.dataset.kind, b.dataset.id)); } }
+  for (const b of $('storeBody').querySelectorAll('.stItem')) { const o = lookOf(b.dataset.kind, b.dataset.id), on = now[b.dataset.kind] === o, say = on ? 'Using' : storeOwn(o) ? 'Owned' : TOKEN(15) + o.price; b.classList.toggle('sel', b.dataset.kind === storeAt && look[storeAt] === o); b.classList.toggle('using', on); const i = b.querySelector('i'); if (i.dataset.say !== say) { i.dataset.say = say; i.innerHTML = say; } }
+  const o = look[storeAt], go = $('storeGo'), using = now[storeAt] === o; $('storeName').textContent = (o ? o.name : 'Classic') + ' · ' + STORE_KINDS.find(k => k[0] === storeAt)[1];
+  go.innerHTML = using ? 'Using it' : storeOwn(o) ? 'Use it' : 'Buy for ' + TOKEN(20) + o.price; go.disabled = storeBusy || using; go.onclick = () => storeOwn(o) ? storeWear(storeAt, o) : storeBuy(o);
+}
+function storeWear(kind, o) { wear[kind] = o ? o.id : ''; keep('wear', wear); delete storeTry[kind]; diag('store', kind + ' ' + (o ? o.id : 'classic')); storeDraw(); }
+/** Pays for a look. As with a bounty, what the player has is read from the library right before, so nothing is ever spent twice. */
+async function storeBuy(o) {
+  if (storeBusy || !storeOn() || storeOwn(o)) return;
+  if (tokensNow() < o.price) return askBox('Not enough Cobra Coins', o.name + ' costs ' + tokenWord(o.price) + ' and you have ' + tokensNow().toLocaleString() + '.', 'OK');
+  if (!(await askBox('Buy ' + o.name + '?', 'It costs ' + tokenWord(o.price) + ' of your ' + tokensNow().toLocaleString() + '. It is yours to keep, and there are no refunds.', 'Buy', 'Cancel')) || storeBusy) return;
+  storeBusy = true; storeDraw(); let sorry = '';
+  try { let t = await tree(); for (const c of [...tokenOut]) if (c.who === me()) { const path = tokenPath(c); if (t[path] || await putFile(path, tokenDoc(c))) tokenDone(c); }
+    t = await tree(); const has = tokenRead(t), id = 'shop' + o.id; if (!has.open.includes(id)) { if (has.n < o.price) { tokenBook = has; keep('tokenBook', has); throw new Error('few'); }
+      if (!(await putFile('tokens/' + me() + '/open-' + id + '-' + o.price + '.json', textBytes(JSON.stringify({ look: o.id, n: o.price, at: Date.now() }))))) throw new Error('no'); has.n -= o.price; has.open.push(id); }
+    tokenBook = has; keep('tokenBook', has);
+  } catch (e) { sorry = e.message === 'few' ? 'You do not have enough Cobra Coins for this one any more.' : 'The library could not be reached. Check your connection and try again.'; }
+  storeBusy = false; if (sorry) { storeDraw(); return askBox('Not bought', sorry, 'OK'); }
+  diag('store', 'bought ' + o.id); clink(1240, 0, 0.1, 0.3); clink(1870, 0.08, 0.08, 0.4); storeWear(o.kind, o);
+}
+$('openStore').onclick = showStore; $('storeBack').onclick = showHome;
+
 /** Two chains from corner to corner over a card of this size, link by link, and the padlock. */
 function chainsHtml(w, h) {
   const len = Math.hypot(w, h), n = Math.max(6, Math.round(len / 17)), step = len / n, one = up => { const a = Math.atan2(up ? -h : h, w) * 180 / Math.PI; let out = ''; for (let k = 0; k <= n; k++) out += k % 2 ? `<rect x="${(k * step - 12).toFixed(1)}" y="-2.600" width="24" height="5.200" rx="2.600" fill="#dfe6ea" stroke="#3b444a" stroke-width="1.200"/>` : `<rect x="${(k * step - 12).toFixed(1)}" y="-7" width="24" height="14" rx="7" fill="none" stroke="#3b444a" stroke-width="6.400"/><rect x="${(k * step - 12).toFixed(1)}" y="-7" width="24" height="14" rx="7" fill="none" stroke="#b4c0c7" stroke-width="4"/>`; return `<g><g transform="translate(0 ${up ? h : 0}) rotate(${a.toFixed(2)})">${out}</g></g>`; };
@@ -2728,7 +2861,7 @@ async function bountiesRead(t) {
   if (news) bountyDraw();
 }
 /** Draws again whatever is on the screen that shows bounties. */
-function bountyDraw() { if (picking || play) return; bountyBar(); if ($('home').classList.contains('on') && !busy) listSongs(); else if ($('bounties').classList.contains('on')) showBounties(); else if ($('bounty').classList.contains('on')) showBounty(bountyAt, true); if ($('settings').classList.contains('on')) bountyShow(); }
+function bountyDraw() { if (picking || play) return; bountyBar(); if ($('home').classList.contains('on') && !busy) listSongs(); else if ($('bounties').classList.contains('on')) showBounties(); else if ($('store').classList.contains('on')) storeDraw(); else if ($('bounty').classList.contains('on')) showBounty(bountyAt, true); if ($('settings').classList.contains('on')) bountyShow(); }
 /** The bounties to be seen on a song. One whose song got new tiles since cannot be won any more, and only shows if somebody had won it. */
 const bountiesOf = song => !bountiesOn() ? [] : bounties.filter(b => !b.off && b.song === song.id && (b.win || b.levels === song.levelsHash || sameScores(song.levels || {}, b.levels)));
 const bountyFor = (song, key) => bountiesOf(song).filter(b => b.key === key).sort((a, b) => !!a.win - !!b.win)[0] || null;
@@ -2928,7 +3061,7 @@ function autoStep(p, now) {
   shade(`<h2>${p.challenge ? 'Challenge' : p.from ? 'Bounty' : 'Ghost'} out of reach</h2><div class="dim">Starting over</div>`, true); setTimeout(() => { if (play === p) replay(p, true); }, 450); return true;
 }
 /** The second row of the main page: the way to the bounties. */
-function bountyBar() { const b = $('openBounty'), n = TOKEN(22) + `<span>${tokensNow().toLocaleString()}</span>`; for (const id of ['tokenN', 'bountiesTok']) if ($(id).dataset.n !== String(tokensNow())) { $(id).dataset.n = tokensNow(); $(id).innerHTML = n; } $('homeBar').style.display = bountiesOn() ? '' : 'none'; const cash = me() && me() !== BOSS ? walletOf(me()) : 0, w = $('walletN'); w.style.display = cash > 0 ? '' : 'none'; if (w.dataset.n !== String(cash)) { w.dataset.n = cash; w.innerHTML = WALLET(23) + `<span>${moneyOf(cash)}</span>`; } if (bountiesOn() && !b.querySelector('span')) b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10.500" fill="#ffd23c" stroke="#a87608" stroke-width="1.500"/><path d="M15.500 8.500c-.6-1.200-1.800-1.800-3.500-1.800-2 0-3.300.9-3.300 2.500 0 3.600 6.900 1.700 6.900 5.300 0 1.700-1.400 2.700-3.600 2.700-1.900 0-3.200-.7-3.800-2.100M12 4.800v14.400" fill="none" stroke="#6b4700" stroke-width="1.900" stroke-linecap="round"/></svg><span>Bounty</span>' + bills(7, '90px'); }
+function bountyBar() { const b = $('openBounty'), n = TOKEN(22) + `<span>${tokensNow().toLocaleString()}</span>`; $('openStore').style.display = storeOn() ? '' : 'none'; for (const id of ['tokenN', 'bountiesTok', 'storeTok']) if ($(id).dataset.n !== String(tokensNow())) { $(id).dataset.n = tokensNow(); $(id).innerHTML = n; } $('homeBar').style.display = bountiesOn() ? '' : 'none'; const cash = me() && me() !== BOSS ? walletOf(me()) : 0, w = $('walletN'); w.style.display = cash > 0 ? '' : 'none'; if (w.dataset.n !== String(cash)) { w.dataset.n = cash; w.innerHTML = WALLET(23) + `<span>${moneyOf(cash)}</span>`; } if (bountiesOn() && !b.querySelector('span')) b.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10.500" fill="#ffd23c" stroke="#a87608" stroke-width="1.500"/><path d="M15.500 8.500c-.6-1.200-1.800-1.800-3.500-1.800-2 0-3.300.9-3.300 2.500 0 3.600 6.900 1.700 6.900 5.300 0 1.700-1.400 2.700-3.600 2.700-1.900 0-3.200-.7-3.800-2.100M12 4.800v14.400" fill="none" stroke="#6b4700" stroke-width="1.900" stroke-linecap="round"/></svg><span>Bounty</span>' + bills(7, '90px'); }
 const bountyOffers = async () => (await allSongs()).flatMap(song => bountiesOf(song).map(b => ({ b, song }))).sort((x, y) => !!x.b.win - !!y.b.win || y.b.dollars - x.b.dollars || x.b.at - y.b.at);
 const bountyArt = song => { const th = (song.levels || {}).theme || [141, 150]; return `<span class="bArt" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(song)}</span>`; };
 /** Every bounty, a card for each. */
@@ -3951,7 +4084,7 @@ addEventListener('resize', resize);
  *  hold the most first. All of it is made again when it is needed: the pictures at every start of a song, the sound from what is stored on the phone. */
 function lightly() {
   if (!document.hidden) { if (canvas.width < 2) resize(); return; }
-  if (play || room || duelLoading || duelNext || lining || test || busy || !['home', 'sheet', 'find', 'settings', 'duels', 'bounties', 'profile', 'ranks'].includes((document.querySelector('.screen.on') || {}).id)) return;
+  if (play || room || duelLoading || duelNext || lining || test || busy || !['home', 'sheet', 'find', 'settings', 'duels', 'bounties', 'store', 'profile', 'ranks'].includes((document.querySelector('.screen.on') || {}).id)) return;
   if (current) { delete current.decoded; delete current.fast; } climbSound = null; side.shown = false; if (side.work) sideFresh(); canvas.width = canvas.height = 1;
 }
 document.addEventListener('visibilitychange', () => setTimeout(lightly, document.hidden ? 1500 : 0));
@@ -4117,6 +4250,20 @@ function laneAt(x, m) {
   const lanes = m > 0 ? FIVE : FOUR, l = lanes.find(l => x < laneX(l, m) + laneWide(l, m)), lane = l == null ? 3 : l;
   return [lane, Math.max(0, Math.min(0.999, (x - laneX(lane, m)) / laneWide(lane, m))), lanes];
 }
+/** A Perfect as it always looked, on g: a gold burst with a beam up the lane [bx, bw] and sparks. [q] goes from 0 to 1, [s] is the size of a tile, [h] the height of the board. */
+function hitPlain(q, cx, y, s, bx, bw, h) {
+  const out = 1 - (1 - q) * (1 - q);
+  for (let k = 0; k < 8; k++) { g.fillStyle = GOLD(0.26 * (1 - q) * (8 - k) / 8); g.fillRect(bx, y - (k + 1) * h * 0.055, bw, h * 0.055); }
+  g.fillStyle = WHITE(0.85 * (1 - q)); circle(cx, y, s * 0.34 * (1 - q * 0.6));
+  g.strokeStyle = GOLD(1 - q); g.lineWidth = 5 * (1 - q) + 1; circle(cx, y, s * (0.4 + 0.95 * out), true);
+  g.strokeStyle = WHITE(0.8 * (1 - q)); g.lineWidth = 2; circle(cx, y, s * (0.3 + 0.6 * out), true);
+  g.lineWidth = 3;
+  for (let k = 0; k < 10; k += fewer(1, 3)) {
+    const a = (k * 36 + 12) * Math.PI / 180, r0 = s * (0.5 + 1.05 * out), r1 = r0 + s * 0.3 * (1 - q);
+    g.strokeStyle = k % 2 ? WHITE(1 - q) : GOLD(1 - q);
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, y + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, y + Math.sin(a) * r1); g.stroke();
+  }
+}
 function draw(p, now) {
   side.drew = true;
   const e = p.engine, clock = performance.now();
@@ -4130,12 +4277,12 @@ function draw(p, now) {
   const keyHue = p.theme[0], bgHue = p.theme[1];
   // Colours and the background that stay the same for the whole song are worked out once (and again if the screen changes).
   let k = p.look; if (!k || k.h !== H || k.dpr !== DPR) { const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, hsv(bgHue, 0.6, 0.2)); bg.addColorStop(1, hsv(bgHue, 0.65, 0.05));
-    k = p.look = { h: H, dpr: DPR, bg, key: hsv(keyHue, 0.78, 0.92), keyDeep: hsv(keyHue, 0.82, 0.68), line: hsv(keyHue, 0.78, 0.92, 0.55), thick: p.look0 ? p.look0.thick : prefs.thick,
+    k = p.look = { h: H, dpr: DPR, bg, wear: p === play && p.song.lesson == null ? wearNow() : {}, key: hsv(keyHue, 0.78, 0.92), keyDeep: hsv(keyHue, 0.82, 0.68), line: hsv(keyHue, 0.78, 0.92, 0.55), thick: p.look0 ? p.look0.thick : prefs.thick,
       slideHue: [165, 120, 210, 90, 250].map(d => (keyHue + d) % 360).find(h => h >= 95 && h <= 335) }; }
   const key = k.key, keyDeep = k.keyDeep, slideHue = k.slideHue;
-  const boost = e.boosted(now);
+  const boost = e.boosted(now), worn = k.wear;
 
-  g.fillStyle = k.bg; g.fillRect(0, 0, W, H);
+  if (worn.back) backArt(worn.back.id, W, H, clock); else { g.fillStyle = k.bg; g.fillRect(0, 0, W, H); }
   if (boost && e.mult >= 4) {       // x4: the background becomes a rainbow that keeps rolling down the screen (gold, when it runs too, is laid over it)
     const rb = g.createLinearGradient(0, 0, 0, H), roll = clock * 0.09;
     for (let k = 0; k <= 6; k++) rb.addColorStop(k / 6, hsv(((roll - k * 60) % 360 + 360) % 360, 0.85, 0.42));
@@ -4213,7 +4360,8 @@ function draw(p, now) {
     if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, tH, pxPerMs, slideHue, boost, clock, fade, trail); return; }
     const wide = laneWide(tile.lane, open) - pad * 2, left = laneX(tile.lane, open) + pad; if (wide <= 0) return;
     let bottom = headY + tH / 2; const top = headY - tH / 2 - tile.hold * pxPerMs;
-    let color = tile.dead ? ASH : boost ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
+    const art = worn.tile && tile.state === PENDING && !tile.dead && !boost && !morph && !trail ? worn.tile : null;      // a look from the store
+    let color = art ? art.deep : tile.dead ? ASH : boost ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
     if (tile.state === HIT) { const age = now - tile.at; if (age > 160) return; alpha = 1 - age / 160; color = GOLD(alpha); }
     else if (tile.state === HOLDING) { color = GOLD(); bottom = Math.min(bottom, hitY + tH / 2); }
     else if (tile.state === HELD) { const age = now - (tile.t + tile.held); if (age > 200) return; alpha = 1 - Math.max(0, age) / 200; color = GOLD(alpha); bottom = Math.min(bottom, hitY + tH / 2); }
@@ -4240,14 +4388,14 @@ function draw(p, now) {
       const tall = Math.max(tH, wide * 0.62); g.fillStyle = color;
       if (tile.hold > 0) { const inset = wide * 0.2 * morph; rr(left + inset, top, wide - 2 * inset, Math.max(4, (tile.state === PENDING ? headY : bottom) - top), corner); if (tile.state === PENDING) { g.fillStyle = tile.dead ? ASH : boost ? boostColor(clock, tile.t, false) : key; across = shape(p, tile, morph, left + wide / 2, headY, wide / 2, tall / 2); } }
       else across = shape(p, tile, morph, left + wide / 2, headY, wide / 2, tall / 2);
-    } else { g.fillStyle = color; rr(left, top, wide, bottom - top, corner); }
+    } else if (art && !(tile.hold > 0)) tileArt(art.id, left, top, wide, bottom - top, corner); else { g.fillStyle = color; rr(left, top, wide, bottom - top, corner); }
     if (trail) { g.globalAlpha = 1; return; }      // only the colour of it: the stripe and the dot are the real tile's
     if (!morph && (tile.state === PENDING || tile.state === HOLDING)) {
       g.fillStyle = WHITE(0.22); rr(left + 5, top + 5, wide - 10, 4, 2);
       if (tile.hold > 0) {
         const mid = left + wide / 2;
         if (bottom - tH * 0.5 > top + 14) { g.fillStyle = WHITE(0.16); rr(mid - 3, top + 14, 6, bottom - tH * 0.5 - top - 14, 3); }
-        if (tile.state === PENDING) { g.fillStyle = tile.dead ? ASH : boost ? boostColor(clock, tile.t, false) : key; rr(left, bottom - tH, wide, tH, corner); }
+        if (art) tileArt(art.id, left, bottom - tH, wide, tH, corner); else if (tile.state === PENDING) { g.fillStyle = tile.dead ? ASH : boost ? boostColor(clock, tile.t, false) : key; rr(left, bottom - tH, wide, tH, corner); }
       }
     }
     if (tile.dead) { if (tile.state === PENDING) cracks(left, headY, wide, tH, tile.lane); }
@@ -4287,18 +4435,8 @@ function draw(p, now) {
   while (p.bursts.length && clock - p.bursts[0].at >= 430) p.bursts.shift();
   for (const b of p.bursts) { if (clock - b.at >= (b.judge === 1 ? 430 : 280)) continue;
     const perfect = b.judge === 1, q = (clock - b.at) / (perfect ? 430 : 280), bx = laneX(b.lane, open), bw = laneWide(b.lane, open), cx = bx + bw / 2, out = 1 - (1 - q) * (1 - q);
-    if (perfect) {
-      for (let k = 0; k < 8; k++) { g.fillStyle = GOLD(0.26 * (1 - q) * (8 - k) / 8); g.fillRect(bx, hitY - (k + 1) * H * 0.055, bw, H * 0.055); }
-      g.fillStyle = WHITE(0.85 * (1 - q)); circle(cx, hitY, bigH * 0.34 * (1 - q * 0.6));
-      g.strokeStyle = GOLD(1 - q); g.lineWidth = 5 * (1 - q) + 1; circle(cx, hitY, bigH * (0.4 + 0.95 * out), true);
-      g.strokeStyle = WHITE(0.8 * (1 - q)); g.lineWidth = 2; circle(cx, hitY, bigH * (0.3 + 0.6 * out), true);
-      g.lineWidth = 3;
-      for (let k = 0; k < 10; k += fewer(1, 3)) {
-        const a = (k * 36 + 12) * Math.PI / 180, r0 = bigH * (0.5 + 1.05 * out), r1 = r0 + bigH * 0.3 * (1 - q);
-        g.strokeStyle = k % 2 ? WHITE(1 - q) : GOLD(1 - q);
-        g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, hitY + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, hitY + Math.sin(a) * r1); g.stroke();
-      }
-    } else {
+    if (perfect) { if (worn.hit) hitArt(worn.hit.id, q, cx, hitY, bigH, b.at); else hitPlain(q, cx, hitY, bigH, bx, bw, H); }
+    else {
       g.fillStyle = hsv(keyHue, 0.78, 0.92, 0.3 * (1 - q)); circle(cx, hitY, bigH * 0.3);
       g.strokeStyle = b.judge === 2 ? hsv(keyHue, 0.78, 0.92, 0.95 * (1 - q)) : `rgba(184,216,198,${0.95 * (1 - q)})`;
       g.lineWidth = 4 * (1 - q) + 1; circle(cx, hitY, bigH * (0.35 + 0.6 * out), true);
@@ -8009,6 +8147,7 @@ setTimeout(edges, 400); setTimeout(edges, 1500);
     if (on === 'sheet') { $('sheetBack').click(); return; }
     if (on === 'bounty') { $('bountyBack').click(); return; }
     if (on === 'bounties') { $('bountiesBack').click(); return; }
+    if (on === 'store') { $('storeBack').click(); return; }
     if (on === 'settings') { $('settingsBack').click(); return; }
     if (on === 'find') { $('findBack').click(); return; }
     if (on === 'profile') { $('profileBack').click(); return; }
