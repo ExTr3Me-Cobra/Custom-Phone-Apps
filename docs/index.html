@@ -991,7 +991,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 339;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 340;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1751,7 +1751,7 @@ async function sync(old = 0) {
     try { await wipeSend(); } catch (e) {}
     const all = [];      // what this phone has to save of its own goes out together, further down
     try { await people(t, all); } catch (e) {}
-    try { await bountiesRead(await tree()); await bountyCheck(); if (Object.keys(bountyOut).length) { await bountyFlush(); if (['home', 'bounty', 'bounties'].some(id => $(id).classList.contains('on'))) lootShow(); } } catch (e) {}
+    try { await bountiesRead(await tree()); bountyCheck(); if (Object.keys(bountyOut).length) { await bountyFlush(); if (['home', 'bounty', 'bounties'].some(id => $(id).classList.contains('on'))) lootShow(); } } catch (e) {}
     try { await wonSend(await tree()); } catch (e) {}
     try { await duelsRead(t); } catch (e) {}
     pushKeep(t).catch(() => {});
@@ -2642,8 +2642,8 @@ function tokenSettle(p) { if (p.coinDone || !p.coin || p.coinWon === undefined) 
 // said so: until then the run's own reward is kept here, bounty -> { who, n, why, song, key }, and is paid only if somebody else was faster (see bountyCoins).
 let coinHold = stored('coinHold', {}); const coinTold = {};      // coinTold: what the library said about a bounty since the app was opened
 const bountyPay = dollars => dollars >= 100 ? 100 : dollars >= 50 ? 50 : 25;
-/** The open bounty that a finished run beats, or null. */
-const bountyHit = (p, best) => { const e = p.engine; if (!bountiesOn() || boss()) return null; if (p.prize && e.score > p.prize.score) return p.prize; return best && bountiesOf(p.song).find(b => b.key === p.scoreKey && !b.win && bountyIsOpen(b) && e.score > b.score) || null; };
+/** The bounty that a finished run wins, or null. Only a run started from the bounty's own page can. */
+const bountyHit = p => bountiesOn() && !boss() && p.prize && p.engine.score > p.prize.score ? p.prize : null;
 function bountyCoins(id, how) {
   if (coinTold[id]) return; coinTold[id] = how; const b = bounties.find(x => x.id === id), h = coinHold[id]; delete coinHold[id]; keep('coinHold', coinHold);
   if (how === 'won') tokenGive(bountyPay(b ? b.dollars : 0), 'You beat a bounty', b ? b.song : '', b ? b.key : '', id); else if (h && h.who === me()) tokenGive(h.n, h.why, h.song, h.key, '', h.mark);
@@ -3470,17 +3470,14 @@ async function bountyClaim(id, c) {
   }
   throw new Error('the library is busy');
 }
-/** A score that beats an open bounty wins it, however it was played: in a 1v1, for a challenge, or without a connection. So nobody but Cobra leads
- *  a song's difficulty while its bounty is open. [at]: when the score was set, since one from before the bounty, or from before the player unlocked it, is no win. */
+/** A bounty is won only by a run started from its own page (see bountyBeaten). A higher score from the song's page, a 1v1 or a challenge is a record like any other and leaves the bounty open. */
 const outKey = id => me() + '|' + id;
-async function bountyCheck() {
-  if (!bountiesOn() || boss()) return; const songs = await allSongs();
+/** Pays the coins that were kept back for a win that somebody else was faster with. */
+function bountyCheck() {
+  if (!bountiesOn() || boss()) return;
   for (const id in coinHold) { const b = bounties.find(x => x.id === id); if (coinHold[id].who === me() && !bountyOut[outKey(id)] && (!b || b.off || b.win)) bountyCoins(id, 'late'); }      // it was over before this phone could ask
-  for (const b of bounties) { if (b.off || b.win || bountyOut[outKey(b.id)] || !bountyIsOpen(b)) continue;
-    const song = songs.find(x => x.id === b.song), best = song && (song.best || {})[b.key]; if (!best || !(best.at > Math.max(b.at, openAt[me() + '|' + b.id] || 0)) || !(best.score > b.score) || !bountiesOf(song).includes(b)) continue;
-    bountyOut[outKey(b.id)] = { who: me(), beat: b.score, score: best.score, at: best.at }; keep('bountyOut', bountyOut); }
 }
-/** The run that won a bounty goes next to it, as won-run.json, so that Bounty Spectate shows it from then on. Won in a 1v1 or without a connection, it is the player's own best run. */
+/** The run that won a bounty goes next to it, as won-run.json, so that Bounty Spectate shows it from then on. Without one kept here, it is the player's own best run. */
 let wonBusy = false; const wonTried = new Set();
 async function wonSend(t) {
   if (!bountiesOn() || wonBusy || boss()) return; wonBusy = true;
@@ -3575,8 +3572,8 @@ async function startPlay(song, diff, plain, watch) {
   let ghost = null;      // no answer within a few seconds, or no connection: the song is played without
   if (chal) ghost = { foe: { who: chal.c.from, name: chalName(chal.c) }, run: chal.run };
   else if (song.lesson == null && !duel && !watch && ghostOn()) try { ghost = await Promise.race([ghostFor(song, keyOf(diff, mode, rate !== 1), quick ? QUICK_OLD : 0), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {}
-  let prize = song.lesson == null && !duel && !chal && !plain && from && !watch && !boss() ? bountyFor(song, diff + (rate === 1 ? '' : '@1.5')) : null; if (prize && prize.win) prize = null;
-  if (prize) {      // a run at a bounty: always against its ghost, whatever the ghost button says
+  let prize = song.lesson == null && !duel && !chal && from && !watch && !boss() ? bountyFor(song, diff + (rate === 1 ? '' : '@1.5')) : null; if (prize && prize.win) prize = null;
+  if (prize && !plain) {      // a run at a bounty: always against its ghost, whatever the ghost button says
     let got = null; try { got = await Promise.race([bountyStart(prize, quick ? QUICK_OLD : 0), new Promise(ok => setTimeout(ok, 12000))]); } catch (e) {}
     if (!$('game').classList.contains('on')) return;
     if (got === 'over') { const w = (bounties.find(x => x.id === prize.id) || {}).win; shade(`<h2>This bounty is over</h2><div class="dim">${w ? esc(shownName(w.who, w.name)) + ' beat the score first.' : 'It was taken back.'}</div><button id="x">Back to bounties</button>`); $('x').onclick = () => { shade(null); showBounties(); }; return; }
@@ -4097,7 +4094,7 @@ async function record(p, cut) {
   const passed = others.filter(o => o.score < e.score && (!old || o.score >= old.score)).sort((a, b) => b.score - a.score);
   const higher = !!p.goal && e.score > p.goal.score; if (p.duel || higher || p.prize && e.score > p.prize.score) {} else if (isBest && e.score > 0 && passed.length && now < was) cheer({ place: now, passed, score: e.score });
   else if (isBest && old && e.score > 0) cheer({ score: e.score, gain: e.score - old.score });
-  p.hit = isBest || p.prize ? bountyHit(p, isBest) : null;
+  p.hit = bountyHit(p);
   if (climb && !p.short) gotKeep(p.song.id, p.song.levelsHash, e.score);
   if (p.short) {} else if (climb ? e.score > had : isBest && e.score > 0) tokenWin(p, climb ? had ? { score: had } : null : old, e.score, old).catch(() => {}); else if (p.duel) tokenRun(p, 0); else if ((p.chalTry || p.beatBoss) && e.score > 0) tokenPay(p, TOKEN_PAY.first, COIN_TRY);      // every finished try at a challenge that is still to be beaten earns something. A run that ends in dying never comes here, but for Speed Climb (climbCounts)
   if (higher && !p.duel) raisedShow(p);
