@@ -991,7 +991,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 338;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 339;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2551,6 +2551,8 @@ const barAway = (p, half) => { const e = p.engine, px = barPx(p), ms = Math.max(
 /** Is the sound clock really going? An iPhone can say its sound is running while the clock stands still, and then the whole game would. */
 async function clockMoves(ms) { const c = ctx, was = c.currentTime, end = performance.now() + ms; while (performance.now() < end) { await new Promise(ok => setTimeout(ok, 20)); if (c.state === 'running' && c.currentTime > was) return true; } return false; }
 /** The sound output made anew, in place of one that is stuck. */
+// An iPhone on silent mode mutes the sound a page makes itself on its speaker (not in earbuds), and a song counts as such. Said to be what this app is for, it plays like any music app's.
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
 function newSound() { const old = ctx; ctx = new (window.AudioContext || window.webkitAudioContext)(); tick.gap = null; lagSeen.list = []; if (old) { old.onstatechange = null; Promise.resolve().then(() => old.close()).catch(() => {}); } }
 /** Gets the sound going, and only comes back once its clock moves: by waking it, by stopping and starting it, by making it anew, and at last
  *  by asking for a tap. [gone]: says that it is no longer needed. Gives false then. */
@@ -4865,7 +4867,7 @@ async function diagTail() {
 function diagStart() {
   if (startWas && startWas.at) diag('crash', 'the start at ' + new Date(startWas.at).toISOString().slice(5, 19) + ' (version ' + startWas.v + ') ended by itself after ' + startWas.ms + ' ms, on: ' + startWas.on, true);
   const old = diagLines[diagLines.length - 1]; if (old && old[1] !== 'away' && Date.now() - (old[4] || old[0]) < 86400000) diag('note', 'the last time ended without a goodbye (closed at once, crashed or reloaded)');
-  diag('open', { version: VERSION, app: matchMedia('(display-mode: standalone)').matches || !!navigator.standalone, screen: innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio, net: navigator.connection ? (navigator.connection.type || '') + ' ' + (navigator.connection.effectiveType || '') : '', online: navigator.onLine, dropped: document.wasDiscarded || undefined, how: ((performance.getEntriesByType('navigation')[0] || {}).type) }); diagKeep();
+  diag('open', { version: VERSION, session: navigator.audioSession ? navigator.audioSession.type : undefined, app: matchMedia('(display-mode: standalone)').matches || !!navigator.standalone, screen: innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio, net: navigator.connection ? (navigator.connection.type || '') + ' ' + (navigator.connection.effectiveType || '') : '', online: navigator.onLine, dropped: document.wasDiscarded || undefined, how: ((performance.getEntriesByType('navigation')[0] || {}).type) }); diagKeep();
   document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('button,a,input,select,label,[role=button],[data-id]'); if (b) diag('button', (b.id ? '#' + b.id + ' ' : '') + (/^(INPUT|SELECT)$/.test(b.tagName) ? '' : (b.getAttribute('aria-label') || b.textContent || '').slice(0, 60))); }, true);
   addEventListener('error', ev => diag('error', ev.message ? ev.message + ' at line ' + ev.lineno + ':' + ev.colno + ' ' + ((ev.error && ev.error.stack) || '').split('\n').slice(1, 4).join(' < ') : 'something did not load', true));
   addEventListener('unhandledrejection', ev => { const r = ev.reason || {}; diag('error', 'promise: ' + (r.message || r) + ' ' + (r.stack || '').split('\n').slice(1, 4).join(' < '), true); });
