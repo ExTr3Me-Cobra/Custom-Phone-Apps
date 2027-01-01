@@ -325,6 +325,14 @@
   :is(#askBox, #payStuck) h3 { margin: 0 0 6px; font-size: 19px; line-height: 1.25; }
   .badge b { display: block; color: #fff6be; font-size: 16px; } .badge .sub { color: #e6cf7a; font-size: 13px; }
   .badge .pts { margin-left: auto; flex: none; font-size: 22px; font-weight: 800; color: #f5d547; font-variant-numeric: tabular-nums; }
+  /* The same badge once somebody beat that score: red, in pieces, with their picture where the place was. */
+  .badge.broke { border-color: #ff4a4a; background: #1c0406; animation-name: brokeGlow; } .badge.broke::after { background: linear-gradient(90deg, transparent, rgba(255,120,110,.4), transparent); }
+  .badge.broke > svg { position: absolute; inset: 0; width: 100%; height: 100%; } .badge.broke polygon { transform-box: fill-box; transform-origin: center; animation: brokeShard 2.6s ease-in-out infinite; }
+  .badge.broke > :is(div) { position: relative; z-index: 1; } .badge.broke b { color: #fff; } .badge.broke .sub { color: #ffc2ba; } .badge.broke .pts { color: #ffdcd6; } .badge.broke :is(b, .sub, .pts) { text-shadow: 0 1px 3px #1c0406, 0 0 6px #1c0406; }
+  .badge.broke .medal { background: #1c0406; box-shadow: 0 0 14px rgba(255,60,60,.9); animation-name: brokeFace; } .badge.broke .medal img { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; border: 2px solid #ff4a4a; box-sizing: border-box; }
+  @keyframes brokeGlow { 0%, 100% { box-shadow: 0 0 10px rgba(255,60,60,.25); } 50% { box-shadow: 0 0 28px rgba(255,60,60,.75); } }
+  @keyframes brokeShard { 0%, 100% { transform: none; opacity: 1; } 50% { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: .72; } }
+  @keyframes brokeFace { 0%, 100% { transform: none; } 50% { transform: scale(1.08); } }
   @keyframes badgeGlow { 0%, 100% { box-shadow: 0 0 10px rgba(245,213,71,.25); } 50% { box-shadow: 0 0 28px rgba(245,213,71,.7); } }
   @keyframes badgeShine { 0% { left: -40%; } 55%, 100% { left: 120%; } }
   @keyframes medal { 0%, 100% { transform: rotate(-8deg) scale(1); } 50% { transform: rotate(8deg) scale(1.1); } }
@@ -983,7 +991,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 335;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 336;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1214,6 +1222,10 @@ let cards = stored('cards', {});          // player -> their card: { name, proud
 const proudOf = card => (card && !(card.at >= WIPED_AT)) ? [] : [(card || {}).proud, (card || {}).proud2].filter(p => p && p.id && p.key);
 /** This player's Profile Highlights, up to two. One chosen before there could be two is the first. */
 const proudPicks = () => { const old = stored('proud', null); return (stored('prouds', null) || [old]).filter(p => p && p.id && p.key).slice(0, 2); };
+/** A highlight as it is chosen: with who was above that score already (over), so that only someone who passes it later has broken it. Chosen again, it keeps what it had. */
+const proudNew = (id, key, title, score) => { const had = proudPicks().find(p => p.id === id && p.key === key), over = had ? had.over : ((board[id] || {})[key] || []).filter(o => o.who !== me() && o.score > score).map(o => o.who); return { id, key, title, ...(over && over.length ? { over } : {}) }; };
+/** Who broke this highlight: the highest of those who passed [score] since it was chosen. Nobody, and it shines. */
+const brokeBy = (pick, who, score) => ((board[pick.id] || {})[pick.key] || []).filter(o => o.who !== who && o.score > score && !(pick.over || []).includes(o.who)).sort((a, b) => b.score - a.score)[0] || null;
 const proudKeep = picks => { keep('prouds', picks); localStorage.proudAt = Math.max(Date.now(), (+localStorage.proudAt || 0) + 1); };
 let goneBy = stored('goneBy', {});        // player -> what their best scores on deleted songs come to: { n, songs, top: { score, k, title } }
 let gamesBy = stored('gamesBy', {});      // player -> finished games, as last read from the game logs
@@ -1333,7 +1345,7 @@ async function people(t, pack) {
       if ((card.at || 0) > at || (!at && !picks.length)) { picks = proudOf(card); if (picks.length || card.at) { keep('prouds', picks); if (card.at) localStorage.proudAt = card.at; } }
       else {
         const songs = await allSongs(), title = p => (songs.find(x => x.id === p.id) || p).title || (proudOf(card).find(q => q.id === p.id) || {}).title;
-        const want = picks.map(p => ({ id: p.id, key: p.key, title: title(p) })).filter(p => p.title);
+        const want = picks.map(p => ({ id: p.id, key: p.key, title: title(p), ...(p.over ? { over: p.over } : {}) })).filter(p => p.title);
         if ((want.length || at) && JSON.stringify(proudOf(card)) !== JSON.stringify(want)) {
           const next = { name: localStorage.who, proud: want[0] || null, ...(want[1] ? { proud2: want[1] } : {}), at };
           if (await putFile('people/' + me() + '.json', textBytes(JSON.stringify(next)), t['people/' + me() + '.json'])) by[me()] = next;
@@ -1545,7 +1557,7 @@ async function outCheck(t) {
   location.reload(); return true;
 }
 /** Puts this player on everyone's list from the moment they sign in, by an empty card. One that is there already is never touched. */
-const present = () => putFile('people/' + me() + '.json', textBytes(JSON.stringify({ name: localStorage.who, proud: null, at: 0 })));
+const present = async () => (await tree(60000))['people/' + me() + '.json'] || putFile('people/' + me() + '.json', textBytes(JSON.stringify({ name: localStorage.who, proud: null, at: 0 })));
 const presentOnce = () => { const who = me(); if (localStorage.shownAs !== who) present().then(() => { localStorage.shownAs = who; }).catch(() => {}); };      // on opening too, for those who signed in before this and are still in the tutorial
 // ---------------------------------------------------------------- choosing a profile picture
 const pic = { img: null, zoom: 1, x: 0, y: 0, first: false, touches: new Map(), turn: 0 };
@@ -1680,7 +1692,7 @@ async function wipeOld() {
   if (!localStorage.beforeWipe && localStorage.who && (Object.keys(best).length || plays.length || Object.keys(runs).length)) keep('beforeWipe', { who: localStorage.who, at: Date.now(), best, plays, ghosts: runs, prouds: proudPicks() });
   for (const id in best) await patchSong(id, cur => ({ ...cur, best: {} }));
   plays = []; board = {}; leaders = {}; statsBy = {}; gamesBy = {}; goneBy = {}; cards = {}; scoreDocs = {}; ghostOut = {}; touchSent = {}; wonRuns = {};
-  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'touchSent', 'wonRuns', 'playSums3', 'goneDocs2', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
+  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'touchSent', 'wonRuns', 'brokeSeen', 'playSums3', 'goneDocs2', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
   localStorage.wipedExpert = localStorage.liftedFast = localStorage.wiped = '1';
 }
 /** Sends what this device had before the wipe to be kept with the rest. */
@@ -1773,6 +1785,7 @@ async function songsGet(t, wanted) {
   for (const m of far) if (making(m)) farNotes[m.id] = 'Its levels are being made'; else if (farNow !== m.id) delete farNotes[m.id];
   const drawn = far.map(m => m.id + (farNotes[m.id] || '') + failed.has(m.id)).join();
   if ($('home').classList.contains('on') && !busy && (!wanted && syncing !== 'songs' || drawn !== farDrawn)) await listSongs();
+  brokeTell();
   farDrawn = drawn; let got = false;
   const onBounty = x => bountiesOn() && bounties.some(b => b.song === x.id && !b.off && !b.win);      // the song of an open bounty comes before the rest
   for (const m of far.slice().sort((a, b) => (b.id === wanted) - (a.id === wanted) || onBounty(b) - onBounty(a))) {
@@ -3270,7 +3283,7 @@ function payToHtml(who) {
 /** Something to tell each player once and never again, whatever device or browser they open the app in. [at]: the screen it belongs on; [only]: who it is for, by the library's files. It counts as seen when it is closed,
  *  and that is kept in the library too, told/<player>/<key>.json: a device that does not know yet asks there first, and shows nothing while the library cannot be reached. Only for those who have bounties (see BOUNTIES). */
 const TOLD = ['welcome22', 'coinsHow', 'purge1231'], toldAt = (key, who) => 'told/' + who + '/' + key + '.json', toldBy = (key, who) => stored(key, []).includes(who), toldKeep = (key, who) => { if (!toldBy(key, who)) keep(key, [...stored(key, []), who]); };
-function toldFlush(t, all) { for (const key of TOLD) { const who = me(), path = toldAt(key, who); if (t[path]) toldKeep(key, who); else if (toldBy(key, who) && mySave()) all.push({ path, bytes: textBytes(JSON.stringify({ at: Date.now() })), was: undefined, done: sha => { t[path] = sha; } }); } }
+function toldFlush(t, all) { for (const key of [...TOLD, ...Object.entries(stored('brokeSeen', {})).filter(([k]) => k.startsWith(me() + '|')).map(([, v]) => v)]) { const who = me(), path = toldAt(key, who); if (t[path]) toldKeep(key, who); else if (toldBy(key, who) && mySave()) all.push({ path, bytes: textBytes(JSON.stringify({ at: Date.now() })), was: undefined, done: sha => { t[path] = sha; } }); } }
 async function tellOnce(key, at, title, text, yes, only) {
   const first = me(); if (!localStorage.who || !bountiesOn() || toldBy(key, first)) return; let t; try { t = await tree(60000); } catch (e) { return; }
   if (me() !== first) return; if (t[toldAt(key, first)]) return toldKeep(key, first); if (only && !only(t, first)) return;
@@ -4094,7 +4107,7 @@ async function highlightAsk(p) {
     return `<button class="slot" data-slot="${i}"><small>Highlight ${i + 1}${here ? ' · this one' : ''}</small>${k ? `${esc((song || k).title || 'Your pick')}<i>${esc(keyName(k.key))}${had ? ' · ' + had.score.toLocaleString() : ''}</i>` : 'Empty<i>Tap to use this one</i>'}</button>`; };
   box.innerHTML = `<div class="card"><h3>Profile Highlight</h3><div class="dim" style="margin-bottom:14px;line-height:1.4">Where should ${esc(p.song.title)} · ${esc(keyName(key))} go?${best.score > p.engine.score ? ' Your best on it is shown: ' + best.score.toLocaleString() + '.' : ''}</div>${row(0)}${row(1)}<button class="line" id="askNo" style="margin:2px 0 0">Cancel</button></div>`;
   box.classList.add('on'); $('askNo').onclick = close; box.onclick = ev => { if (ev.target === box) return close();
-    const b = ev.target.closest('[data-slot]'); if (!b) return; const i = +b.dataset.slot, one = { id, key, title: p.song.title }, now = proudPicks(), at = now.findIndex(k => k.id === id && k.key === key);
+    const b = ev.target.closest('[data-slot]'); if (!b) return; const i = +b.dataset.slot, one = proudNew(id, key, p.song.title, best.score), now = proudPicks(), at = now.findIndex(k => k.id === id && k.key === key);
     if (at >= 0 && at !== i && now[i]) now[at] = now[i];      // it had the other place: the two change places
     else if (at >= 0 && at !== i) now.splice(at, 1);
     now[Math.min(i, now.length)] = one; proudKeep(now); close(); sync();
@@ -5063,7 +5076,7 @@ async function sampleStart(song) {
 document.addEventListener('visibilitychange', () => { if (document.hidden) sampleStop(); }); addEventListener('pagehide', () => sampleStop());
 let hearing = null;       // the sample being listened to on a song's page
 const hush = () => { if (hearing) { try { hearing.pause(); URL.revokeObjectURL(hearing.src); } catch (e) {} hearing = null; } };
-async function showHome() { hush(); backTo = ''; bountyAt = ''; bountyBar(); show('home'); welcome().then(purged); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await newAgain(); asksResume(); await listSongs(); sync(); lootShow(); deviceTest(); if (Date.now() - nagAt > 20000) nagAt = 0; pushNag(); }
+async function showHome() { hush(); backTo = ''; bountyAt = ''; bountyBar(); show('home'); welcome().then(purged).then(brokeTell); current = null; $('sources').innerHTML = ''; window.scrollTo(0, 0); await newAgain(); asksResume(); await listSongs(); sync(); lootShow(); deviceTest(); if (Date.now() - nagAt > 20000) nagAt = 0; pushNag(); }
 // The favorite mark: a full, rounded heart with a dark edge so it reads on any cover.
 const HEART = '<svg viewBox="0 0 24 23" aria-hidden="true"><path d="M12 21.2C5.4 16.3 1.5 12.6 1.5 7.9 1.5 4.5 4.1 2 7.3 2c1.9 0 3.6.9 4.7 2.4C13.1 2.9 14.8 2 16.7 2c3.2 0 5.8 2.5 5.8 5.9 0 4.7-3.9 8.4-10.5 13.3z" fill="#ff3b5c" stroke="#0a0f0c" stroke-width="1.6" stroke-linejoin="round"/><path d="M6.2 6.9c.3-1.3 1.2-2 2.3-2.1" fill="none" stroke="#ffc2cd" stroke-width="1.3" stroke-linecap="round"/></svg>';
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true }) || (a.artist || '').localeCompare(b.artist || '');
@@ -7585,6 +7598,43 @@ $('openRanks').onclick = () => { show('ranks'); showRanks(0); sync(); };
 /** Where a score stands on its song and difficulty: 1 for the best, counted from everyone's best scores as last read. */
 const proudPlace = (id, key, who, score) => 1 + ((board[id] || {})[key] || []).filter(o => o.who !== who && o.score > score).length;
 const nthMedal = n => `<div class="medal nth">${placeWord(n)}</div>`;
+/** A Profile Highlight as a badge. Gold with the place it holds, or broken: red and in pieces, cracked from where the picture of whoever beat it sits. */
+function proudBadge(pick, who, score, title, sub, more = '') {
+  const foe = brokeBy(pick, who, score);
+  return `<div class="badge${foe ? ' broke' : ''}"${more}>${foe ? shards() + `<div class="medal"><img src="${faceOf(foe.who)}" alt="Broken by ${esc(foe.name)}"></div>` : nthMedal(proudPlace(pick.id, pick.key, who, score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</b><span class="sub">${esc(sub)}</span></div><div class="pts">${score.toLocaleString()}</div></div>`;
+}
+/** The pieces: cracks that run from the picture to the edge, and across. Always the same ones. */
+let shardsKept = '';
+function shards() {
+  if (shardsKept) return shardsKept; const W = 340, H = 72, cx = 39, cy = 36, edge = [[0, 0], [30, 0], [78, 0], [150, 0], [236, 0], [W, 0], [W, 30], [W, H], [262, H], [170, H], [104, H], [58, H], [16, H], [0, 50], [0, 22]], red = ['#7d151b', '#a11f25', '#5f0e14', '#8d1a20', '#b52a2e', '#6c1117'];
+  const rnd = k => { const x = Math.sin(k * 12.9898) * 43758.5453; return x - Math.floor(x); }, cuts = edge.map(([x, y], i) => { const n = Math.max(1, Math.round(Math.hypot(x - cx, y - cy) / 62)); return [0, 1, 2, 3, 4, 5, 6].map(k => { const f = k >= n ? 1 : Math.max(0, (k + (k ? 0.5 * rnd(i * 7 + k) - 0.25 : 0)) / n); return [cx + (x - cx) * f, cy + (y - cy) * f]; }); });
+  let out = '', n = 0; edge.forEach((_, i) => { const A = cuts[i], B = cuts[(i + 1) % edge.length]; for (let k = 0; k < 6; k++) { const P = [A[k], A[k + 1], B[k + 1], B[k]], mx = P.reduce((s, p) => s + p[0], 0) / 4, my = P.reduce((s, p) => s + p[1], 0) / 4; n++;
+    const size = Math.abs(P.reduce((s, p, j) => { const q = P[(j + 1) % 4]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2; if (size < 12) continue;
+    const pts = P.map(([x, y]) => { const d = Math.hypot(x - mx, y - my) || 1, f = Math.max(0, 1 - 1.6 / d); return (mx + (x - mx) * f).toFixed(1) + ',' + (my + (y - my) * f).toFixed(1); }).join(' ');
+    out += `<polygon points="${pts}" fill="${red[n % 6]}" stroke="rgba(255,130,115,.55)" stroke-width=".7" style="--x:${(rnd(n) * 4 - 2).toFixed(1)}px;--y:${(rnd(n + 50) * 4 - 2).toFixed(1)}px;--r:${(rnd(n + 90) * 5 - 2.5).toFixed(1)}deg;animation-delay:-${(rnd(n + 20) * 2.6).toFixed(2)}s"/>`; } });
+  return shardsKept = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${out}</svg>`;
+}
+/** Tells this player, on the main page, that someone broke one of their highlights: who, and with what score against theirs. Once for each time it is broken, on whichever device: told/<player>/broke-....json. */
+let brokeBusy = false;
+async function brokeTell() {
+  const first = me(), el = $('askBox'), free = () => localStorage.who && me() === first && !picking && !play && !test && !busy && !el.classList.contains('on') && $('home').classList.contains('on'); if (brokeBusy || !signedIn() || !free()) return; brokeBusy = true;
+  try {
+    const songs = await allSongs(), seen = stored('brokeSeen', {}), picks = proudPicks(); let next = null, moved = false;
+    for (const pick of picks) {
+      const song = songs.find(x => x.id === pick.id), list = (board[pick.id] || {})[pick.key] || [], own = list.find(o => o.who === first), score = Math.max(song && (song.best || {})[pick.key] ? song.best[pick.key].score : 0, own ? own.score : 0), spot = first + '|' + pick.id + '|' + pick.key; if (!score) continue;
+      if (pick.over) { const still = pick.over.filter(w => !list.some(o => o.who === w && o.score <= score)); if (still.length < pick.over.length) { if (still.length) pick.over = still; else delete pick.over; moved = true; } }      // passed since: if they come back above, that breaks it
+      const foe = brokeBy(pick, first, score), key = 'broke-' + pick.id + '-' + pick.key.replace(/[^A-Za-z0-9.]/g, '-') + '-' + score;
+      if (!foe) { delete seen[spot]; continue; } if (seen[spot]) { if (seen[spot] !== key) { seen[spot] = key; toldKeep(key, first); } continue; }      // still the same break, their own score only got better
+      if (!next) next = { foe, key, spot, score, title: song ? song.title : pick.title, pick };
+    }
+    keep('brokeSeen', seen); if (moved) proudKeep(picks); if (!next) return;
+    const done = () => { keep('brokeSeen', { ...stored('brokeSeen', {}), [next.spot]: next.key }); toldKeep(next.key, first); }; let t; try { t = await tree(60000); } catch (e) { return; }
+    if (toldBy(next.key, first) || t[toldAt(next.key, first)]) { done(); setTimeout(brokeTell, 50); return; } if (!free()) return;
+    const { foe, score, title, pick } = next, row = (who, name, n, color) => `<div style="display:flex;align-items:center;gap:12px;padding:8px 0;text-align:left"><img src="${faceOf(who)}" alt="" style="width:44px;height:44px;border-color:${color};flex:none"><b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(name)}</b><b style="font-size:20px;color:${color};font-variant-numeric:tabular-nums">${n.toLocaleString()}</b></div>`;
+    el.onclick = null; el.innerHTML = `<div class="card" style="border-color:#ff4a4a;box-shadow:0 0 26px rgba(255,60,60,.35)"><h3 style="font-size:22px">Your record was broken!</h3><div style="margin:8px 0 10px;line-height:1.45;font-size:16px;color:#d7e2dc">${esc(foe.name)} beat your Profile Highlight on ${esc(title)} · ${esc(keyName(pick.key))}.</div>${row(foe.who, foe.name, foe.score, '#ff6b6b')}${row(first, 'You', score, '#f5d547')}<button id="askYes" style="margin-top:12px">OK</button></div>`; el.classList.add('on');
+    $('askYes').onclick = () => { el.classList.remove('on'); el.innerHTML = ''; done(); sync(); setTimeout(brokeTell, 300); deviceTest(); };
+  } finally { brokeBusy = false; }
+}
 /** A small question in the middle of the screen. Gives true for the first button. With no second button it is only a notice. */
 /** The same small window with a line to type in. Gives what was typed, or null when it was cancelled. */
 function askText(title, text, value, most, past) {
@@ -7648,7 +7698,7 @@ async function showProfile(who) {
   for (const pick of picks) {
     const song = songs.find(x => x.id === pick.id), on = ((board[pick.id] || {})[pick.key] || []).find(o => o.who === who);
     const score = mine && song && (song.best || {})[pick.key] ? song.best[pick.key].score : on ? on.score : null, title = song ? song.title : pick.title;
-    if (title && score != null) badges.push({ pick, html: `<div class="badge" data-proud="${badges.length}"${mine ? '' : ' style="cursor:pointer"'}>${nthMedal(proudPlace(pick.id, pick.key, who, score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</b><span class="sub">${esc(keyName(pick.key))}</span></div><div class="pts">${N(score)}</div></div>` });
+    if (title && score != null) badges.push({ pick, html: proudBadge(pick, who, +score, title, keyName(pick.key), ` data-proud="${badges.length}"${mine ? '' : ' style="cursor:pointer"'}`) });
   }
   const badge = badges.length ? `<div style="display:flex;flex-direction:column;gap:10px">${badges.map(b => b.html).join('')}</div>` : '<div class="dim">No Profile Highlight chosen yet.</div>';
   // Scores, from everyone's best scores.
@@ -7782,7 +7832,7 @@ async function showProud() {
   const picks = proudPicks(), songs = await allSongs(); let html = picks.length ? '' : '<div class="dim">Pick up to two of your best scores to show off. They shine on your profile as your badges.</div>';
   picks.forEach((pick, i) => {
     const song = songs.find(x => x.id === pick.id), best = song && (song.best || {})[pick.key], tiles = best && (((song.levels || {}).levels || {})[pick.key.split('@')[0]] || []).length;
-    html += best ? `<div class="badge"${i ? ' style="margin-top:14px"' : ''}>${nthMedal(proudPlace(pick.id, pick.key, me(), best.score))}<div style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(song.title)}</b><span class="sub">${esc(keyName(pick.key))}${best.accuracy ? ' · ' + best.accuracy + '%' : ''}${tiles ? ' · ' + tiles + ' tiles' : ''}</span></div><div class="pts">${best.score}</div></div>`
+    html += best ? proudBadge(pick, me(), +best.score, song.title, keyName(pick.key) + (best.accuracy ? ' · ' + best.accuracy + '%' : '') + (tiles ? ' · ' + tiles + ' tiles' : ''), i ? ' style="margin-top:14px"' : '')
       : `<div class="dim"${i ? ' style="margin-top:14px"' : ''}>${esc((song || pick).title || 'Your pick')} · ${esc(keyName(pick.key))}: this score is not on this phone.</div>`;
     html += `<div style="display:flex;gap:10px;margin-top:8px"><button class="line" data-change="${i}" style="flex:1;margin:0">Change</button><button class="line" data-drop="${i}" style="flex:1;margin:0">Remove</button></div>`;
   });
@@ -7799,7 +7849,7 @@ function proudSong(song) {
   const slot = picking.slot, cash = picking.bounty, keys = proudKeys(song); if (!keys.length) return; if (picking.chal) return pickFrom('Which run?', keys.map(k => [k, keyName(k) + ' · ' + song.best[k].score.toLocaleString()]), null, key => chalOld(song, key));
   pickFrom('Which score?', keys.map(k => [k, keyName(k) + ' · ' + song.best[k].score.toLocaleString()]), null, key => {
     if (cash) { $('openSettings').click(); $('bountySet').scrollIntoView({ block: 'center' }); bountyMake(song, key); return; }
-    const picks = proudPicks(); picks[Math.min(slot, picks.length)] = { id: song.id, key, title: song.title }; proudKeep(picks); $('openSettings').click(); sync();
+    const picks = proudPicks(); picks[Math.min(slot, picks.length)] = proudNew(song.id, key, song.title, song.best[key].score); proudKeep(picks); $('openSettings').click(); sync();
   });
 }
 // Settings shows whether the motion sensor can be read (the gold bar needs it), with a live meter to try a jerk on.
