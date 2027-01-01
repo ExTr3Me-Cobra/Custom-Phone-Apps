@@ -977,7 +977,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 331;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 332;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -1228,8 +1228,7 @@ for (const k in BOTS) BOTS[k].face = 'data:image/svg+xml,' + encodeURIComponent(
 const faceOf = who => BOTS[who] ? BOTS[who].face : (faces[who] && faces[who].url) || FACE;
 /** A player's picture with a crown on it. */
 const crowned = (lead, size) => `<span class="who" title="${esc(lead.name || lead.who)}"${size ? ` style="width:${size}px;height:${size}px"` : ''}><img src="${faceOf(lead.who)}" alt=""><i style="background-image:url(&quot;${CROWN}&quot;)"></i></span>`;
-/** Who leads a song: the highest score on any of its difficulties. */
-/** Who wears a song's crown on the main list: the player whose best scores on all its difficulties add up to the most. */
+/** Who wears a song's crown on the main list: the player whose best scores on all its difficulties, in all three modes, add up to the most. */
 function topOf(id) {
   const sums = {}, of = board[id] || {};
   for (const k in of) if (MAIN_KEY(k)) for (const o of of[k]) { const at = sums[o.who] = sums[o.who] || { who: o.who, name: o.name, score: 0 }; at.score += o.score; }
@@ -1304,16 +1303,16 @@ async function people(t, pack) {
     }
     for (const who in stats) games[who] = gamesIn(stats[who]); keep('playSums3', now); localStorage.removeItem('playSums2'); gamesBy = games; keep('gamesBy', games); longSongs = long; statsBy = stats; keep('statsBy', stats); }
   // Best scores on songs that have since been deleted (plays/<player>/deleted-<song>.json): they still count for their player.
-  { const had = stored('goneDocs', {}), now = {}, by = {}; let whole = true;
+  { const had = stored('goneDocs2', {}), now = {}, by = {}; let whole = true;
     for (const path in t) {
       const m = /^plays\/([a-z0-9-]{1,24})\/deleted-([A-Za-z0-9_-]{4,64})\.json$/.exec(path); if (!m || isAcc(m[2]) || t['songs/' + m[2] + '/audio.m4a']) continue;      // (added again since: the song's own scores count)
       let one = had[t[path]];
       if (!one) try { const doc = await (await gh('/contents/' + path, { raw: true })).json(); one = { title: String(doc.title || '').slice(0, 120), best: {} }; if (!(doc.deleted >= WIPED_AT)) doc.best = {};
-        for (const [k, v] of Object.entries(doc.best || {})) if (/^(NORMAL|HARD|EXPERT|EXTREME)(@1\.5)?$/.test(k) && v > 0 && v <= 5e7) one.best[k] = +v; } catch (e) { whole = false; continue; }
+        for (const [k, v] of Object.entries(doc.best || {})) if (CHAL_KEY.test(k) && v > 0 && v <= 5e7) one.best[k] = +v; } catch (e) { whole = false; continue; }
       now[t[path]] = one; const g = by[m[1]] = by[m[1]] || { n: 0, songs: 0, top: null }; if (Object.keys(one.best).length) g.songs++;
       for (const k in one.best) { g.n += one.best[k]; if (!g.top || one.best[k] > g.top.score) g.top = { score: one.best[k], k, title: one.title }; }
     }
-    keep('goneDocs', whole ? now : { ...had, ...now }); if (whole) { goneBy = by; keep('goneBy', by); } }
+    localStorage.removeItem('goneDocs'); keep('goneDocs2', whole ? now : { ...had, ...now }); if (whole) { goneBy = by; keep('goneBy', by); } }
   // Each player's card, people/<player>.json: the score they chose as their Profile Highlight, for their profile.
   try {
     const had = stored('cardDocs', {}), now = {}, by = {};
@@ -1675,7 +1674,7 @@ async function wipeOld() {
   if (!localStorage.beforeWipe && localStorage.who && (Object.keys(best).length || plays.length || Object.keys(runs).length)) keep('beforeWipe', { who: localStorage.who, at: Date.now(), best, plays, ghosts: runs, prouds: proudPicks() });
   for (const id in best) await patchSong(id, cur => ({ ...cur, best: {} }));
   plays = []; board = {}; leaders = {}; statsBy = {}; gamesBy = {}; goneBy = {}; cards = {}; scoreDocs = {}; ghostOut = {}; touchSent = {}; wonRuns = {};
-  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'touchSent', 'wonRuns', 'playSums3', 'goneDocs', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
+  for (const k of ['plays', 'board', 'leaders', 'statsBy', 'gamesBy', 'goneBy', 'cards', 'scoreDocs', 'ghostOut', 'touchSent', 'wonRuns', 'playSums3', 'goneDocs2', 'cardDocs', 'prouds', 'proud', 'proudAt']) localStorage.removeItem(k);
   localStorage.wipedExpert = localStorage.liftedFast = localStorage.wiped = '1';
 }
 /** Sends what this device had before the wipe to be kept with the rest. */
@@ -1687,8 +1686,10 @@ async function wipeSend() {
  *  [files]: the score files in the library, already brought up. A score here that equals the library's was learnt from it and is left. */
 const FAST_KEY = /@1\.5$/;
 // A song alone comes in three modes, each with scores of its own: Traditional (HARD, HARD@1.5), Battle (HARD@battle, HARD@battle@1.5) and Speed Climb (NORMAL@climb).
-// MAIN_KEY: the scores that count on the main screen and the leaderboards, which are the Traditional ones only. Battle and Speed Climb have their places on the song's own page.
-const MAIN_KEY = k => !/^EASY/.test(k) && !/@(battle|climb)/.test(k);
+// MAIN_KEY: the scores that count on the main screen, the leaderboards and the profiles: all three modes alike. PRIZE_KEY: those a bounty can be put on, which are the Traditional ones.
+const MAIN_KEY = k => !/^EASY/.test(k), PRIZE_KEY = k => MAIN_KEY(k) && !/@(battle|climb)/.test(k);
+/** Whether this player has finished a song in any mode. A Speed Climb keeps its score after dying too, so there it has to have come as far as what earns coins. */
+const isDone = s => Object.keys(s.best || {}).some(k => MAIN_KEY(k) && (!isClimb(k) || climbGot[gotKey(s.id, s.levelsHash)] > 0));
 let songMode = null;      // the mode picked on a song's page: { id, mode }. A song opened from a list starts on Traditional
 const modeFor = song => songMode && song && songMode.id === song.id ? songMode.mode : '';
 /** What a score is kept under. */
@@ -2851,7 +2852,7 @@ async function bountiesRead(t) {
   for (const path in t) {
     const m = BOUNTY_AT.exec(path); if (!m) continue; const at = 'bounties/' + m[1] + '/won.json';
     try {
-      const d = await read(path), w = t[at] ? await read(at) : null; if (!d || typeof d.song !== 'string' || !CHAL_KEY.test(d.key) || !MAIN_KEY(d.key) || !(d.score > 0) || !(d.dollars > 0)) continue;
+      const d = await read(path), w = t[at] ? await read(at) : null; if (!d || typeof d.song !== 'string' || !CHAL_KEY.test(d.key) || !PRIZE_KEY(d.key) || !(d.score > 0) || !(d.dollars > 0)) continue;
       list.push({ id: m[1], song: d.song, title: String(d.title || 'a song').slice(0, 120), key: d.key, score: +d.score, dollars: Math.min(1e6, +d.dollars), levels: String(d.levels || ''), at: +d.at || 0, off: !!d.off, tokens: Math.max(0, Math.min(9999, Math.round(+d.tokens) || 0)),
         win: w && /^[a-z0-9-]{1,24}$/.test(w.who) ? { who: w.who, name: String(w.name || w.who).slice(0, 24), score: +w.score || 0, at: +w.at || 0 } : null });
     } catch (e) { const old = bounties.find(b => b.id === m[1]); if (old) list.push(old); }
@@ -4978,7 +4979,7 @@ const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined
 const rowSong = new Map();      // song -> its details as they were listed last. The rows look here: a row that did not change is used again, and must not hold on to old details (or to the sound)
 function songRow(s, favs, had) {
   const id = s.id; rowSong.set(id, s);
-  const top = topOf(id), played = Object.keys(s.best || {}).some(MAIN_KEY), look = (s.fresh ? 'row fresh' : 'row') + (isAcc(s) ? ' acc' : ''), th = s.levels.theme || [141, 150];
+  const top = topOf(id), played = isDone(s), look = (s.fresh ? 'row fresh' : 'row') + (isAcc(s) ? ' acc' : ''), th = s.levels.theme || [141, 150];
   const html = `${favs.includes(s.id) ? '<span class="heart">' + HEART + '</span>' : ''}<div class="swatch" style="background:linear-gradient(${hsv(th[1], .6, .3)},${hsv(th[0], .78, .92)})">${artTag(s)}<div class="playTap"><svg class="go" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg class="stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></div></div><div class="grow"><b>${esc(s.title)}${isAcc(s) ? '<span class="accTag">ACCURATE</span>' : ''}${s.fresh ? '<span class="new">New</span>' : ''}</b><span class="dim">${esc(s.artist)}</span></div>${top ? crowned(top) : ''}<span class="done">${played ? '✓' : ''}</span>`;
   const old = had && had.get(id); if (old && old.made === look + html && (!html.includes('<img') || old.querySelector('.swatch img'))) return old;
   const row = document.createElement('div'); row.className = look; row.dataset.song = id; row.innerHTML = html; row.made = look + html;
@@ -7699,7 +7700,7 @@ $('proud').onclick = ev => { const b = ev.target.closest('button'); if (!b) retu
   if (b.dataset.drop != null) { proudKeep(proudPicks().filter((p, i) => i !== +b.dataset.drop)); showProud(); sync(); } else { proudSlot = +b.dataset.change; proudChoose(); } };
 // Picking one uses the main page, with only the songs this player has a score on.
 /** The scores of a song that can be picked just now: the best ones first by difficulty, without the one already chosen. */
-const proudKeys = x => { const o = picking && picking.other, runs = picking && picking.chal; return isAcc(x) || runs && bountiesOf(x).length ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && (!runs || chalHas(x.id, k)) && !(o && o.id === x.id && o.key === k) && !(picking && picking.bounty && (!MAIN_KEY(k) || !bossLeads(x.id, k) || bountiesOf(x).some(b => b.key === k)))).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
+const proudKeys = x => { const o = picking && picking.other, runs = picking && picking.chal; return isAcc(x) || runs && bountiesOf(x).length ? [] : Object.keys(x.best || {}).filter(k => !/^EASY/.test(k) && x.best[k].score > 0 && (!runs || chalHas(x.id, k)) && !(o && o.id === x.id && o.key === k) && !(picking && picking.bounty && (!PRIZE_KEY(k) || !bossLeads(x.id, k) || bountiesOf(x).some(b => b.key === k)))).sort((a, b) => DIFFS.indexOf(a.split('@')[0]) - DIFFS.indexOf(b.split('@')[0]) || a.length - b.length); };
 function proudChoose() { picking = { proud: true, slot: proudSlot, other: proudPicks()[1 - proudSlot] }; showHome(); }
 function proudSong(song) {
   const slot = picking.slot, cash = picking.bounty, keys = proudKeys(song); if (!keys.length) return; if (picking.chal) return pickFrom('Which run?', keys.map(k => [k, keyName(k) + ' · ' + song.best[k].score.toLocaleString()]), null, key => chalOld(song, key));
