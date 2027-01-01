@@ -646,6 +646,10 @@
   <button class="line" id="tapTest" style="margin-top:10px">Audio Sync Test</button>
   </div>
   <div class="set">
+  <button id="anims" class="flip" role="switch"><span>Board animations</span><i></i></button>
+  <div class="dim" style="margin-top:8px">Off: no gold or rainbow backgrounds, no changing tile colors, no bursts when you hit a Perfect. Attacks still show. Anyone who watches you, or a run you played with this off, sees it that way too.</div>
+  </div>
+  <div class="set">
   <label id="buzzRow" style="margin-top:18px"><input type="checkbox" id="buzz" style="width:auto;margin-right:8px">Buzz on a mistake</label>
   </div>
   <div class="set">
@@ -813,6 +817,7 @@ const prefs = {
   get sides() { return localStorage.barSides === '1'; }, set sides(v) { localStorage.barSides = v ? '1' : '0'; },      // they are caught by pressing both of their ends at once, not by a jerk
   get buzz() { return localStorage.buzz !== '0'; }, set buzz(v) { localStorage.buzz = v ? '1' : '0'; },
   get duck() { return localStorage.duck !== '0'; }, set duck(v) { localStorage.duck = v ? '1' : '0'; },      // on unless switched off
+  get still() { return localStorage.still === '1'; }, set still(v) { localStorage.still = v ? '1' : '0'; },      // the board without its animations (see stillOn)
 };
 
 // ---------------------------------------------------------------- saved songs (IndexedDB, on this device only)
@@ -978,7 +983,7 @@ async function importPack(file) {
 // library, which holds the songs and their levels. Songs are never kept on this site. A Spotify or YouTube link is
 // left in the library as a request; the owner's PC looks there, fetches the song and puts it in the library.
 const REPO = 'ExTr3Me-Cobra/cobra-keys-library', SITE = 'https://extr3me-cobra.github.io/Custom-Phone-Apps/';
-const VERSION = 334;     // shown at the bottom of the screens; goes up by one with every change that is published
+const VERSION = 335;     // shown at the bottom of the screens; goes up by one with every change that is published
 const signedIn = () => !!localStorage.libKey;
 const repo = () => localStorage.repo || REPO;
 // The library takes one change at a time: a second one that comes while it works on the first is refused, a second is lost, and it has to be sent again.
@@ -2373,8 +2378,10 @@ const ghostRuns = new Map();      // fingerprint of a ghost's file -> the run in
 let ghostOut = stored('ghostOut', {});      // runs still to be sent to the library
 /** A finished run as it is written in the library. */
 /** How this player has their board: where the Perfect line is and how thick, how thick the bars are, and whether they are caught by pressing both ends. Whoever watches sees it that way. */
-const myLook = () => [prefs.line, prefs.thick, prefs.barThick, prefs.sides ? 1 : 0];
-function lookRead(x) { if (!Array.isArray(x) || x.length < 4 || !x.every(Number.isFinite)) return null; const in2 = (v, a, b) => Math.max(a, Math.min(b, v)); return { line: in2(x[0], 50, 90) / 100, thick: in2(x[1], 1, 12), bar: in2(x[2], 1, 24), sides: !!x[3] }; }
+const myLook = () => [prefs.line, prefs.thick, prefs.barThick, prefs.sides ? 1 : 0, prefs.still ? 1 : 0];
+function lookRead(x) { if (!Array.isArray(x) || x.length < 4 || !x.every(Number.isFinite)) return null; const in2 = (v, a, b) => Math.max(a, Math.min(b, v)); return { line: in2(x[0], 50, 90) / 100, thick: in2(x[1], 1, 12), bar: in2(x[2], 1, 24), sides: !!x[3], still: !!x[4] }; }
+/** Is this board drawn without its animations? The player's own choice goes with the run, so whoever watches it sees what the player saw. */
+const stillOn = p => p.look0 ? p.look0.still : !p.show && p === play && prefs.still;
 function ghostDoc(p) {
   const r = p.engine.run, run = []; for (let i = 0; i < r.length; i += 2) run.push(r[i] - (i ? r[i - 2] : 0), r[i + 1] - (i ? r[i - 1] : 0));      // written as steps, which is much shorter
   return { levels: p.song.levelsHash, score: p.engine.score, rule: 2, key: p.scoreKey, stats: duelStats(p), run, look: myLook(), at: Date.now(), ...(p.tape ? { fingers: tapeOf(p.tape), gold: p.engine.goldAt == null ? [] : [p.engine.goldAt, p.engine.goldState === 1 ? Math.round(p.engine.goldFrom) : 0, p.engine.goldStands ? 1 : 0] } : {}) };
@@ -4359,17 +4366,17 @@ function draw(p, now) {
     k = p.look = { h: H, dpr: DPR, bg, wear: p === play && p.song.lesson == null ? wearNow() : {}, key: hsv(keyHue, 0.78, 0.92), keyDeep: hsv(keyHue, 0.82, 0.68), line: hsv(keyHue, 0.78, 0.92, 0.55), thick: p.look0 ? p.look0.thick : prefs.thick,
       slideHue: [165, 120, 210, 90, 250].map(d => (keyHue + d) % 360).find(h => h >= 95 && h <= 335) }; }
   const key = k.key, keyDeep = k.keyDeep, slideHue = k.slideHue;
-  const boost = e.boosted(now), worn = k.wear;
+  const boost = e.boosted(now), worn = k.wear, still = stillOn(p), lit = boost && !still, calm = still ? 0 : clock;      // lit: the tiles change colour; calm: the clock of everything that only moves to look good
 
-  if (worn.back) backArt(worn.back.id, W, H, clock); else { g.fillStyle = k.bg; g.fillRect(0, 0, W, H); }
-  if (boost && e.mult >= 4) {       // x4: the background becomes a rainbow that keeps rolling down the screen (gold, when it runs too, is laid over it)
+  if (worn.back) backArt(worn.back.id, W, H, calm); else { g.fillStyle = k.bg; g.fillRect(0, 0, W, H); }
+  if (lit && e.mult >= 4) {       // x4: the background becomes a rainbow that keeps rolling down the screen (gold, when it runs too, is laid over it)
     const rb = g.createLinearGradient(0, 0, 0, H), roll = clock * 0.09;
     for (let k = 0; k <= 6; k++) rb.addColorStop(k / 6, hsv(((roll - k * 60) % 360 + 360) % 360, 0.85, 0.42));
     const fade = Math.min(1, (now - e.boostFrom) / 400);
     g.globalAlpha = 0.85 * (fade < 0 ? 1 : fade); g.fillStyle = rb; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
   }
   const gold = e.golden(now);
-  if (gold) {       // gold: the background becomes rolling gold, with glints rising through it
+  if (gold && !still) {       // gold: the background becomes rolling gold, with glints rising through it
     // Two full runs of the gold shades over twice the screen's height, slid down by up to one screen: the pattern
     // repeats exactly once per screen, so it rolls without a seam or a jump.
     const roll = (clock * 0.0006) % 1, gb = g.createLinearGradient(0, (roll - 1) * H, 0, (roll + 1) * H), shades = ['#5a3d00', '#c8940a', '#ffe27a', '#c8940a'];
@@ -4411,12 +4418,12 @@ function draw(p, now) {
   if (open > 0) { g.fillStyle = hsv(keyHue, 0.35, 1, 0.13 * open); g.fillRect(laneX(MID, open), 0, laneWide(MID, open), H); }      // the middle lane is lighter: it is for either thumb
   for (const l of lanes) {
     const age = now - e.flashAt[l];
-    if (age >= 0 && age <= 220) { const w = laneWide(l, open), x = laneX(l, open); if (worn.glow && !e.flashBad[l]) { glowArt(worn.glow.id, flip < 0 ? W - x - w : x, w, hitY, H, age / 220, clock); continue; } g.fillStyle = e.flashBad[l] ? RED(0.16 * (1 - age / 220)) : hsv(keyHue, 0.78, 0.92, 0.16 * (1 - age / 220)); g.fillRect(flip < 0 ? W - x - w : x, 0, w, H); }
+    if (age >= 0 && age <= 220 && (!still || e.flashBad[l])) { const w = laneWide(l, open), x = laneX(l, open); if (worn.glow && !e.flashBad[l]) { glowArt(worn.glow.id, flip < 0 ? W - x - w : x, w, hitY, H, age / 220, clock); continue; } g.fillStyle = e.flashBad[l] ? RED(0.16 * (1 - age / 220)) : hsv(keyHue, 0.78, 0.92, 0.16 * (1 - age / 220)); g.fillRect(flip < 0 ? W - x - w : x, 0, w, H); }
   }
   g.fillStyle = 'rgba(255,255,255,.19)'; for (const l of lanes) if (l) g.fillRect(laneX(l, open) - 0.5, 0, 1, H);
   if (flip < 1) { const k = Math.abs(flip) < 0.02 ? 0.02 : flip; g.setTransform(DPR * k, 0, 0, DPR, DPR * W / 2 * (1 - k), 0); }      // a mirror: the board turns over like a page, left to right
   sloped();
-  if (worn.line) lineArt(worn.line.id, hitY, W, k.thick, clock); else { g.fillStyle = k.line; g.fillRect(0, hitY - k.thick / 2, W, k.thick); }
+  if (worn.line) lineArt(worn.line.id, hitY, W, k.thick, calm); else { g.fillStyle = k.line; g.fillRect(0, hitY - k.thick / 2, W, k.thick); }
 
   // Beat lines: one for every beat, a brighter one where a bar starts.
   const firstT = e.tiles.length ? e.tiles[0].t : 0;
@@ -4436,11 +4443,11 @@ function draw(p, now) {
     if (headY < -tapH - tile.hold * pxPerMs - 40) return true;
     if (trail && tile.state !== PENDING && tile.state !== HOLDING) return;
     if (tile.spent) return;
-    if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, tH, pxPerMs, slideHue, boost, clock, fade, trail); return; }
+    if (tile.slide) { drawSlide(p, tile, now, laneW, hitY, tH, pxPerMs, slideHue, lit, clock, fade, trail); return; }
     const wide = laneWide(tile.lane, open) - pad * 2, left = laneX(tile.lane, open) + pad; if (wide <= 0) return;
     let bottom = headY + tH / 2; const top = headY - tH / 2 - tile.hold * pxPerMs;
-    const art = worn.tile && tile.state === PENDING && !tile.dead && !boost && !morph && !trail ? worn.tile : null;      // a look from the store
-    let color = art ? art.deep : tile.dead ? ASH : boost ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
+    const art = worn.tile && tile.state === PENDING && !tile.dead && !lit && !morph && !trail ? worn.tile : null;      // a look from the store
+    let color = art ? art.deep : tile.dead ? ASH : lit ? boostColor(clock, tile.t, tile.hold > 0) : tile.hold > 0 ? keyDeep : key, alpha = 1;
     if (tile.state === HIT) { const age = now - tile.at; if (age > 160) return; alpha = 1 - age / 160; color = GOLD(alpha); }
     else if (tile.state === HOLDING) { color = GOLD(); bottom = Math.min(bottom, hitY + tH / 2); }
     else if (tile.state === HELD) { const age = now - (tile.t + tile.held); if (age > 200) return; alpha = 1 - Math.max(0, age) / 200; color = GOLD(alpha); bottom = Math.min(bottom, hitY + tH / 2); }
@@ -4465,7 +4472,7 @@ function draw(p, now) {
     let across = 1;      // how much of its width a tile has at its stripe
     if (morph) {      // a shapeshifter: every tile has a shape of its own. A hold's body is narrower, so the shape at its foot shows
       const tall = Math.max(tH, wide * 0.62); g.fillStyle = color;
-      if (tile.hold > 0) { const inset = wide * 0.2 * morph; rr(left + inset, top, wide - 2 * inset, Math.max(4, (tile.state === PENDING ? headY : bottom) - top), corner); if (tile.state === PENDING) { g.fillStyle = tile.dead ? ASH : boost ? boostColor(clock, tile.t, false) : key; across = shape(p, tile, morph, left + wide / 2, headY, wide / 2, tall / 2); } }
+      if (tile.hold > 0) { const inset = wide * 0.2 * morph; rr(left + inset, top, wide - 2 * inset, Math.max(4, (tile.state === PENDING ? headY : bottom) - top), corner); if (tile.state === PENDING) { g.fillStyle = tile.dead ? ASH : lit ? boostColor(clock, tile.t, false) : key; across = shape(p, tile, morph, left + wide / 2, headY, wide / 2, tall / 2); } }
       else across = shape(p, tile, morph, left + wide / 2, headY, wide / 2, tall / 2);
     } else if (art && !(tile.hold > 0)) tileArt(art.id, left, top, wide, bottom - top, corner); else { g.fillStyle = color; rr(left, top, wide, bottom - top, corner); }
     if (trail) { g.globalAlpha = 1; return; }      // only the colour of it: the stripe and the dot are the real tile's
@@ -4474,7 +4481,7 @@ function draw(p, now) {
       if (tile.hold > 0) {
         const mid = left + wide / 2;
         if (bottom - tH * 0.5 > top + 14) { g.fillStyle = WHITE(0.16); rr(mid - 3, top + 14, 6, bottom - tH * 0.5 - top - 14, 3); }
-        if (art) tileArt(art.id, left, bottom - tH, wide, tH, corner); else if (tile.state === PENDING) { g.fillStyle = tile.dead ? ASH : boost ? boostColor(clock, tile.t, false) : key; rr(left, bottom - tH, wide, tH, corner); }
+        if (art) tileArt(art.id, left, bottom - tH, wide, tH, corner); else if (tile.state === PENDING) { g.fillStyle = tile.dead ? ASH : lit ? boostColor(clock, tile.t, false) : key; rr(left, bottom - tH, wide, tH, corner); }
       }
     }
     if (tile.dead) { if (tile.state === PENDING) cracks(left, headY, wide, tH, tile.lane); }
@@ -4512,6 +4519,7 @@ function draw(p, now) {
   // Hit effects on the line: a ring in the key's colour; for a Perfect a gold burst with a beam and sparks.
   while (p.seen < e.sparks.length) { const s = e.sparks[p.seen++]; p.bursts.push({ lane: s[0], judge: s[1], at: clock }); }
   while (p.bursts.length && clock - p.bursts[0].at >= 430) p.bursts.shift();
+  if (still) p.bursts.length = 0;
   for (const b of p.bursts) { if (clock - b.at >= (b.judge === 1 ? 430 : 280)) continue;
     const perfect = b.judge === 1, q = (clock - b.at) / (perfect ? 430 : 280), bx = laneX(b.lane, open), bw = laneWide(b.lane, open), cx = bx + bw / 2, out = 1 - (1 - q) * (1 - q);
     if (perfect) { if (worn.hit) hitArt(worn.hit.id, q, cx, hitY, bigH, b.at); else hitPlain(q, cx, hitY, bigH, bx, bw, H); }
@@ -4539,11 +4547,11 @@ function draw(p, now) {
   if (e.goldAt != null && e.goldState !== 1) {
     const y = hitY - (e.goldAt - now) * pxPerMs, THICK = e.goldThick || 12, TRAIL = Math.min(170, H * 0.24);
     if (y > -20 && y < H + TRAIL + 20) {
-      const fadeOut = e.goldState === 2 ? Math.max(0, 1 - (now - e.goldAt - e.goldWithin) / 300) : 1, pulse = 0.75 + 0.25 * Math.sin(clock * 0.012);
+      const fadeOut = e.goldState === 2 ? Math.max(0, 1 - (now - e.goldAt - e.goldWithin) / 300) : 1, pulse = 0.75 + 0.25 * Math.sin(calm * 0.012);
       // The trail: a soft gold haze above the bar, and glitter that twinkles and thins out the further behind it is.
       const haze = g.createLinearGradient(0, y - TRAIL, 0, y); haze.addColorStop(0, 'rgba(255,210,60,0)'); haze.addColorStop(1, 'rgba(255,210,60,.3)');
-      g.globalAlpha = fadeOut; g.fillStyle = haze; g.fillRect(0, y - TRAIL, W, TRAIL);
-      for (let k = 0, all = fewer(110, 26); k < all; k++) {
+      g.globalAlpha = fadeOut; g.fillStyle = haze; if (!still) g.fillRect(0, y - TRAIL, W, TRAIL);
+      for (let k = 0, all = still ? 0 : fewer(110, 26); k < all; k++) {
         const life = ((clock * (0.00045 + (k % 7) * 0.00009) + k * 0.137) % 1), back = life * life * TRAIL;      // 0 at the bar, TRAIL far behind
         const gx = ((k * 53.7 + 11) % W + Math.sin(clock * 0.004 + k) * 6 + W) % W, tw = 0.45 + 0.55 * Math.sin(clock * 0.02 + k * 2.1), size = (1 - life * 0.7) * (1.6 + (k % 4) * 1.1);
         g.globalAlpha = fadeOut * Math.min(1, (1 - life) * 1.5) * Math.max(0, tw); g.fillStyle = k % 3 ? '#ffe27a' : '#fff8d6';
@@ -4551,9 +4559,9 @@ function draw(p, now) {
         else { g.beginPath(); g.arc(gx, y - back, size, 0, 6.3); g.fill(); }
       }
       g.globalAlpha = fadeOut; g.shadowColor = '#ffd23c'; g.shadowBlur = glowOf(22 * pulse);
-      const bar = g.createLinearGradient(0, 0, W, 0), sh = (clock * 0.0012) % 1;
+      const bar = g.createLinearGradient(0, 0, W, 0), sh = still ? 0.5 : (clock * 0.0012) % 1;
       bar.addColorStop(0, '#b8860b'); bar.addColorStop(Math.max(0.01, sh - 0.12), '#e6b422'); bar.addColorStop(sh, '#fff3b0'); bar.addColorStop(Math.min(0.99, sh + 0.12), '#e6b422'); bar.addColorStop(1, '#b8860b');
-      g.fillStyle = bar; g.fillRect(0, y - THICK / 2, W, THICK); g.shadowBlur = 0; if (e.sides) drawEnds(e.pads, y, now, open, ['#fff3b0', '#d99a06', '#ffd23c'], clock);
+      g.fillStyle = bar; g.fillRect(0, y - THICK / 2, W, THICK); g.shadowBlur = 0; if (e.sides) drawEnds(e.pads, y, now, open, ['#fff3b0', '#d99a06', '#ffd23c'], calm);
       g.globalAlpha = 1;
     }
   }
@@ -4572,22 +4580,22 @@ function draw(p, now) {
     g.shadowColor = '#f5d547'; g.shadowBlur = glowOf(e.goldState === 0 ? 6 : 0); g.fillRect(gx - 1.5, y0 - 1, 3, 9); g.shadowBlur = 0;
   }
   g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '800 34px -apple-system,Roboto,sans-serif';
-  if (worn.score) scoreArt(worn.score.id, String(e.score), W / 2, y0 + 46, clock); else g.fillText(String(e.score), W / 2, y0 + 46);
+  if (worn.score) scoreArt(worn.score.id, String(e.score), W / 2, y0 + 46, calm); else g.fillText(String(e.score), W / 2, y0 + 46);
   if (e.combo >= 3) { g.font = '700 16px -apple-system,Roboto,sans-serif'; g.fillStyle = GOLD(); g.fillText(e.combo + ' in a row', W / 2, y0 + 68); }
   if (p.song.lesson == null) {      // life, along the very bottom of the screen: green, then yellow, then red and throbbing when it is nearly gone
     const life = Math.max(0, Math.min(1, e.life / 100)), low = life < 0.3, lh = 7, cy = H - safeBot - 12, ly = cy - lh / 2, lx = 30, lw = W - 60;
     g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, cy - 12, W, H - cy + 12);
     g.fillStyle = 'rgba(255,255,255,.16)'; rr(lx, ly, lw, lh, 3.5);
-    g.fillStyle = low ? '#ff4d4d' : life < 0.6 ? '#ffd23c' : '#2ee66b'; g.globalAlpha = low ? 0.65 + 0.35 * Math.sin(clock * 0.015) : 1;
+    g.fillStyle = low ? '#ff4d4d' : life < 0.6 ? '#ffd23c' : '#2ee66b'; g.globalAlpha = low ? 0.65 + 0.35 * Math.sin(calm * 0.015) : 1;
     if (life > 0) rr(lx, ly, Math.max(lh, lw * life), lh, 3.5); g.globalAlpha = 1;
     // A skull at the empty end, a heart at the full end.
-    { const sx = 15, k = low ? 1 + 0.12 * Math.sin(clock * 0.015) : 1; g.save(); g.translate(sx, cy); g.scale(k, k);
+    { const sx = 15, k = low ? 1 + 0.12 * Math.sin(calm * 0.015) : 1; g.save(); g.translate(sx, cy); g.scale(k, k);
       g.fillStyle = low ? '#ff6b6b' : '#e8eee9'; g.beginPath(); g.arc(0, -1.5, 6.5, 0, 6.3); g.fill(); rr(-3.8, 2, 7.6, 5, 1.5);
       g.fillStyle = '#0a0f0c'; g.beginPath(); g.arc(-2.6, -1.6, 1.9, 0, 6.3); g.arc(2.6, -1.6, 1.9, 0, 6.3); g.fill();
       g.beginPath(); g.moveTo(0, 0.6); g.lineTo(-1.1, 2.6); g.lineTo(1.1, 2.6); g.fill(); g.fillRect(-1.7, 4.2, 0.9, 2.8); g.fillRect(0.8, 4.2, 0.9, 2.8); g.restore(); }
-    { const hx = W - 15, k = 1 + 0.07 * Math.sin(clock * 0.006); g.save(); g.translate(hx, cy - 0.5); g.scale(k * 0.62, k * 0.62);
+    { const hx = W - 15, k = 1 + 0.07 * Math.sin(calm * 0.006); g.save(); g.translate(hx, cy - 0.5); g.scale(k * 0.62, k * 0.62);
       g.fillStyle = '#ff3b5c'; g.beginPath(); g.moveTo(0, 10); g.bezierCurveTo(-13, 1, -11, -10, -5, -10); g.bezierCurveTo(-2, -10, 0, -8, 0, -6); g.bezierCurveTo(0, -8, 2, -10, 5, -10); g.bezierCurveTo(11, -10, 13, 1, 0, 10); g.fill(); g.restore(); }
-    if (low) { const edge = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.75); edge.addColorStop(0, 'rgba(255,0,0,0)'); edge.addColorStop(1, `rgba(255,0,0,${(0.3 - life) * (0.7 + 0.3 * Math.sin(clock * 0.015))})`); g.fillStyle = edge; g.fillRect(0, 0, W, H); }
+    if (low) { const edge = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.75); edge.addColorStop(0, 'rgba(255,0,0,0)'); edge.addColorStop(1, `rgba(255,0,0,${(0.3 - life) * (0.7 + 0.3 * Math.sin(calm * 0.015))})`); g.fillStyle = edge; g.fillRect(0, 0, W, H); }
   }
   if (p.duel && p.duel.party) drawParty(p, y0, clock);
   else if (p.duel || p.ghost) {      // 1v1, or a ghost: a bar with a marker that leans toward whoever is ahead. Right is the opponent.
@@ -4606,17 +4614,18 @@ function draw(p, now) {
       try { if (img && img.complete && img.naturalWidth) g.drawImage(img, cx - 11, y0 + by - 11, 22, 22); } catch (x) {}
       g.restore(); g.strokeStyle = ring; g.lineWidth = 2; g.beginPath(); g.arc(cx, y0 + by, 11, 0, 6.3); g.stroke(); });
   }
+  if (p.ghost) placeBadge(ghostPlace(p), W - 29, y0 + 127, 0.6, (w, s) => `${w} ${s}px -apple-system,Roboto,sans-serif`);
   if (p.duel && p.duel.battle) { drawBattle(p, now, hitY, y0, clock); drawFlash(p, now); }
    else if (p.hits) { g.textAlign = 'center'; if (p.extremeAt != null) drawDifficulty(clock - p.extremeAt, H * 0.4, (w, s) => `${w} ${s}px -apple-system,Roboto,sans-serif`); drawFlash(p, now); }
   if (boost || gold) {      // what points are worth now, and a ten-second bar for each bonus that is running
-    const shadeC = boostColor(clock, 0, false), GOLDC = '#ffd23c';
+    const shadeC = still ? key : boostColor(clock, 0, false), GOLDC = '#ffd23c';
     g.fillStyle = gold ? GOLDC : shadeC; g.font = '800 26px -apple-system,Roboto,sans-serif'; g.fillText('x' + e.times(now), W / 2 + 96, y0 + 46);
     if (boost) { const left = Math.max(0, Math.min(1, (e.boostUntil - now) / e.boostMs)); g.fillStyle = shadeC; g.fillRect(W / 2 - 60 * left, y0 + 76, 120 * left, 4); }
     if (gold) { const left = Math.max(0, Math.min(1, (e.goldUntil - now) / e.boostMs)); g.fillStyle = GOLDC; g.fillRect(W / 2 - 60 * left, y0 + (boost ? 83 : 76), 120 * left, 4); }
     const age = Math.max(0, now - e.boostFrom), gage = now - e.goldFrom;
     // The big number when a bonus starts. With both running it is what they come to together: x4 or x8, gold with a rainbow edge.
     const pop = Math.min(gage >= 0 ? gage : 1e9, boost && age >= 0 ? age : 1e9);
-    if (pop <= 900) {
+    if (pop <= 900 && !still) {
       const size = 70 + 60 * pop / 900; g.font = `800 ${size}px -apple-system,Roboto,sans-serif`;
       if (boost && gold) {
         g.globalAlpha = (1 - pop / 900) * 0.95; g.lineWidth = 5; g.lineJoin = 'round';
@@ -4642,8 +4651,13 @@ function draw(p, now) {
     const k = age / 420, word = ['', 'Perfect', 'Great', 'Good', 'Miss'][e.lastJudge];
     g.globalAlpha = 1 - k * k; g.font = '800 26px -apple-system,Roboto,sans-serif';
     g.fillStyle = [0, GOLD(), key, 'rgb(184,216,198)', RED()][e.lastJudge];
-    g.fillText(word, W / 2, hitY + bigH / 2 + 44 - k * 8); g.globalAlpha = 1;
+    g.fillText(word, W / 2, hitY + bigH / 2 + 44 - (still ? 0 : k * 8)); g.globalAlpha = 1;
   }
+}
+/** The place that the player whose ghost runs along holds right now on this difficulty's board. */
+function ghostPlace(p) {
+  const G = p.ghost; if (G.placed === board) return G.place; G.placed = board; const all = (board[p.song.id] || {})[p.scoreKey] || [], own = all.find(o => o.who === G.opp), score = own ? G.own ? Math.max(own.score, G.final.score) : own.score : G.final.score;
+  return G.place = 1 + all.filter(o => o.who !== G.opp && o.score > score).length;
 }
 /** The stripe across a tile where it is to be hit: the moment to tap is when this meets the Perfect line, not the tile's edge. */
 function hitStripe(x, y, wide, tH) {
@@ -7392,7 +7406,7 @@ function partyPotato(p, d) {
 const PLACE = { 1: ['#fff3b0', '#ffc91f', '#c98a00', '#4a3300'], 2: ['#ffffff', '#c6ced4', '#8b969e', '#2b3338'], 3: ['#f6c79c', '#cd7f3c', '#8a4a17', '#3a1c05'] };
 /** A medal with a place on it: gold, silver or bronze. */
 function placeBadge(n, x, y, size, F) {
-  const [hi, mid, low, ink] = PLACE[n], w = 84 * size, h = 40 * size; g.save(); g.translate(x, y); const f = g.createLinearGradient(0, -h / 2, 0, h / 2); f.addColorStop(0, hi); f.addColorStop(0.45, mid); f.addColorStop(1, low);
+  const [hi, mid, low, ink] = PLACE[n] || ['#5b6b62', '#3a4a41', '#26332c', '#e8f5ec'], w = 84 * size, h = 40 * size; g.save(); g.translate(x, y); const f = g.createLinearGradient(0, -h / 2, 0, h / 2); f.addColorStop(0, hi); f.addColorStop(0.45, mid); f.addColorStop(1, low);
   g.shadowColor = mid; g.shadowBlur = glowOf(14 * size); g.fillStyle = f; rr(-w / 2, -h / 2, w, h, h / 2); g.shadowBlur = 0; g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 2 * size; g.beginPath(); g.roundRect(-w / 2 + 2 * size, -h / 2 + 2 * size, w - 4 * size, h - 4 * size, h / 2); g.stroke();
   g.textAlign = 'center'; g.fillStyle = ink; g.font = F(900, Math.round(25 * size)); g.fillText(placeWord(n), 0, 9 * size); g.restore();
 }
@@ -7819,6 +7833,7 @@ $('openSettings').onclick = () => { keepShow();
   const sync = () => {
     $('lineV').textContent = prefs.line; $('lineN').textContent = prefs.line + '% down, ' + prefs.thick + ' thick'; $('thickV').textContent = prefs.thick; $('thickShow').style.height = prefs.thick + 'px';
     $('barThickV').textContent = prefs.barThick; $('barShow').style.height = prefs.barThick + 'px'; $('goldN').textContent = (prefs.sides ? 'press both sides, ' : 'jerk, ') + prefs.barThick + ' thick';
+    $('anims').classList.toggle('on', !prefs.still); $('anims').setAttribute('aria-checked', !prefs.still);
     $('sides').classList.toggle('on', prefs.sides); $('sides').setAttribute('aria-checked', prefs.sides); $('barPrev').classList.toggle('sides', prefs.sides); $('motionSet').style.display = prefs.sides ? 'none' : '';
     const o = prefs.offset; $('offsetV').textContent = o === 0 ? 'no change' : o > 0 ? `tiles ${o} ms later` : `tiles ${-o} ms earlier`;
   };
@@ -7832,6 +7847,7 @@ $('faceChange').onclick = () => showFace(false);
 if (!navigator.vibrate) $('buzzRow').closest('.set').style.display = 'none';
 $('buzz').checked = prefs.buzz; $('buzz').onchange = ev => { prefs.buzz = ev.target.checked; };
 if (localStorage.quick) { if (localStorage.quick === '0') localStorage.removeItem('sideNo'); localStorage.removeItem('quick'); }      // there was a switch for the 120 pictures a second once: everyone has them now
+$('anims').onclick = () => { prefs.still = !prefs.still; $('anims').classList.toggle('on', !prefs.still); $('anims').setAttribute('aria-checked', !prefs.still); };
 $('duck').checked = prefs.duck; $('duck').onchange = ev => { prefs.duck = ev.target.checked; };
 
 // The tap test: clicks play at a steady beat for as long as the player likes to listen. Counting starts with their
